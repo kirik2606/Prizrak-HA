@@ -32,19 +32,19 @@ final class CloudScreen {
  WebSocket ws; int seq,gen,attempt; boolean active,ready,attached,blocked,all,queued,photoPicking;
  String selected,message="Не подключено"; long last; String routeKey=""; boolean backupRoute,fallbackMain; EditText wifiEditor; boolean pickNearby;
  LinearLayout actions,data,vehicleStatus,heroCar,heroMetrics; SwipeCard hero; TextView heroDots,primaryTab,allTab; boolean metricsPage=false; TextView name,status,doorSummary; VehicleDiagram diagram; String actionSignature=""; 
- static final long BURST_MS=30000,POLL_MS=2000,READ_TIMEOUT_MS=8000,MANUAL_TIMEOUT_MS=15000;
+ static final long ACTION_WAIT_MS=20000,BURST_MS=30000,POLL_MS=2000,READ_TIMEOUT_MS=8000,MANUAL_TIMEOUT_MS=15000;
  long burstUntil=0;boolean manualRefresh=false;int refreshRequest=-1;
  static final class PendingAction {
-  final String key,device,entity,baseline;final int session;boolean accepted;
-  PendingAction(String k,String d,String e,String b,int s){key=k;device=d;entity=e;baseline=b;session=s;}
+  final String key,device,entity,baseline;final int session;final long deadline;int request=-1;boolean accepted;
+  PendingAction(String k,String d,String e,String b,int s){key=k;device=d;entity=e;baseline=b;session=s;deadline=SystemClock.elapsedRealtime()+ACTION_WAIT_MS;}
  }
  PendingAction pendingAction;
- final Runnable actionTimeout=()->endAction(false,"Результат не подтверждён","Проверьте состояние автомобиля перед повторной командой.");
+ final Runnable actionTimeout=()->clearAction();
  String confirmationEntity(String key){String domain=key.startsWith("guard_")?"binary_sensor":"sensor",sensor=key.startsWith("guard_")?"guard":"rpm";String found=null;for(JSONObject e:entities.values()){if(!belongs(e))continue;String id=e.optString("entity_id"),uid=e.optString("unique_id");if(id.startsWith(domain+".")&&(uid.endsWith("_"+sensor)||id.endsWith("_"+sensor))){if(found!=null)return "";found=id;}}return found==null?"":found;}
- void beginAction(String key){String entity=confirmationEntity(key);JSONObject s=states.get(entity);pendingAction=new PendingAction(key,selected,entity,s==null?"":s.optString("last_changed",""),gen);ui.removeCallbacks(actionTimeout);ui.postDelayed(actionTimeout,40000);}
- void clearAction(){pendingAction=null;ui.removeCallbacks(actionTimeout);queue();}
+ void beginAction(String key){String entity=confirmationEntity(key);JSONObject s=states.get(entity);pendingAction=new PendingAction(key,selected,entity,s==null?"":s.optString("last_changed",""),gen);ui.removeCallbacks(actionTimeout);ui.postDelayed(actionTimeout,ACTION_WAIT_MS);}
+ void clearAction(){PendingAction old=pendingAction;pendingAction=null;if(old!=null&&old.session==gen&&old.request>=0&&"command".equals(requests.get(old.request)))requests.remove(old.request);ui.removeCallbacks(actionTimeout);queue();}
  void endAction(boolean success,String title,String detail){if(pendingAction==null)return;clearAction();if(active)a.banner(title,detail,success);}
- void checkAction(){PendingAction action=pendingAction;if(action==null||!action.accepted||action.session!=gen||!action.device.equals(selected)||!ready||!"on".equals(stateOf("binary_sensor","connection")))return;
+ void checkAction(){PendingAction action=pendingAction;if(action!=null&&SystemClock.elapsedRealtime()>=action.deadline){clearAction();return;}if(action==null||!action.accepted||action.session!=gen||!action.device.equals(selected)||!ready||!"on".equals(stateOf("binary_sensor","connection")))return;
   JSONObject state=states.get(action.entity);if(state==null||action.baseline.isEmpty())return;String changed=state.optString("last_changed","");if(changed.isEmpty()||changed.compareTo(action.baseline)<=0)return;
   String v=state.optString("state","");boolean target=false;String result="";
   switch(action.key){case "guard_on":target="on".equals(v);result="Охрана включена";break;case "guard_off":target="off".equals(v);result="Охрана выключена";break;case "autolaunch_on":case "autolaunch_off":
@@ -118,7 +118,7 @@ final class CloudScreen {
  void wifiPermissionResult(){if(!"cloud_settings".equals(a.page))return;if(a.granted(android.Manifest.permission.ACCESS_FINE_LOCATION))chooseWifi(pickNearby);else a.notice("Без точного разрешения Wi-Fi определяется не всегда. Используется основной адрес.");}
 
  void close(){pause();client.dispatcher().executorService().shutdown();client.connectionPool().evictAll();}
- void disconnect(String m){endAction(false,"Результат не подтверждён","Соединение прервано. Проверьте состояние автомобиля.");gen++;refreshRequest=-1;if(ws!=null)ws.cancel();ws=null;ready=false;requests.clear();message=m;queue();}
+ void disconnect(String m){clearAction();gen++;refreshRequest=-1;if(ws!=null)ws.cancel();ws=null;ready=false;requests.clear();message=m;queue();}
  String token()throws Exception{
   String iv=p.getString("cloud_iv",""),c=p.getString("cloud_cipher","");if(iv.isEmpty()||c.isEmpty())return "";
   Cipher x=Cipher.getInstance("AES/GCM/NoPadding");x.init(Cipher.DECRYPT_MODE,a.key(),new GCMParameterSpec(128,Base64.decode(iv,Base64.NO_WRAP)));return new String(x.doFinal(Base64.decode(c,Base64.NO_WRAP)),"UTF-8");
@@ -189,7 +189,7 @@ final class CloudScreen {
    if("auth_ok".equals(type)){req("config/device_registry/list","devices");req("config/entity_registry/list","entities");return;}
    if("result".equals(type)){
     String kind=requests.remove(j.optInt("id"));if(kind==null)return;boolean ok=j.optBoolean("success",false);
-    if("command".equals(kind)){if(ok){startBurst();if(pendingAction!=null){pendingAction.accepted=true;ui.removeCallbacks(actionTimeout);ui.postDelayed(actionTimeout,BURST_MS+2000);checkAction();}}else{stopBurst();endAction(false,"Команда отклонена","Home Assistant не подтвердил выполнение.");}queue();return;}
+    if("command".equals(kind)){if(pendingAction==null||pendingAction.session!=gen||pendingAction.request!=j.optInt("id")){queue();return;}if(SystemClock.elapsedRealtime()>=pendingAction.deadline){clearAction();return;}if(ok){startBurst();pendingAction.accepted=true;checkAction();}else{stopBurst();endAction(false,"Команда отклонена","Home Assistant вернул ошибку выполнения.");}queue();return;}
     if("refresh_states".equals(kind)){refreshRequest=-1;JSONArray snapshot=j.optJSONArray("result");if(ok&&snapshot!=null){for(int i=0;i<snapshot.length();i++){JSONObject s=snapshot.optJSONObject(i);if(s!=null&&entities.containsKey(s.optString("entity_id")))putState(s);}checkAction();finishManual(true,null);queue();}else finishManual(false,"Home Assistant отклонил обновление");return;}
     if(!ok){blocked=true;disconnect("API отклонил запрос "+kind+". Проверьте права токена.");return;}
     JSONArray arr=j.optJSONArray("result");
@@ -221,7 +221,7 @@ final class CloudScreen {
   final int session=gen;final String device=selected;
   Runnable sendNow=()->{
    checkRoute();if(session!=gen||!device.equals(selected)||!ready||!"on".equals(stateOf("binary_sensor","connection"))||!id.equals(command(key))||!available(id)||(pendingAction!=null||requests.containsValue("command"))||dynamicCommand(group)!=expected){a.notice("Состояние изменилось. Выберите действие заново.");queue();return;}
-   try{beginAction(key);req("call_service","command","domain","button","service","press","target",obj("entity_id",id));startBurst();queue();final int g=gen,request=seq;ui.postDelayed(()->{if(g==gen&&"command".equals(requests.remove(request))){endAction(false,"Нет ответа на команду","Проверьте состояние автомобиля перед повторной отправкой.");queue();}},20000);}catch(Exception e){failed("Не удалось отправить команду");}
+   try{beginAction(key);pendingAction.request=seq+1;req("call_service","command","domain","button","service","press","target",obj("entity_id",id));startBurst();queue();}catch(Exception e){endAction(false,"Не удалось отправить команду","Проверьте подключение к Home Assistant.");failed("Не удалось отправить команду");}
   };
   if(direct)sendNow.run();else new UiDialog(a).setTitle(label+"?").setMessage(display(selected)+" · Home Assistant"+("autolaunch_on".equals(key)?"\nНе запускайте двигатель в закрытом помещении.":"")).setNegativeButton("Отмена",null).setPositiveButton("Отправить",(d,w)->sendNow.run()).show();
  }
@@ -253,7 +253,7 @@ final class CloudScreen {
   StringBuilder signature=new StringBuilder(selected).append("|").append(ready).append("|").append((pendingAction!=null||requests.containsValue("command"))).append("|").append(p.getBoolean("hold_to_send",true)).append("|").append(cars().toString());
   final int engineAction=engineCommand(),guardAction=guardCommand();signature.append("|").append(engineAction).append("|").append(guardAction).append("|").append(stateOf("binary_sensor","central_lock")).append("|").append(stateOf("binary_sensor","connection"));
   for(String key:KEYS){String id=command(key);signature.append("|").append(id).append(":").append(id!=null&&available(id));}
-  boolean rebuild=!signature.toString().equals(actionSignature);if(rebuild){actionSignature=signature.toString();actions.removeAllViews();ArrayList<String> ids=cars();if(ids.size()>1){Button choose=a.button("Выбрать автомобиль",false);actions.addView(choose);choose.setOnClickListener(v->{String[] names=new String[ids.size()];for(int i=0;i<names.length;i++)names[i]=display(ids.get(i));new UiDialog(a).setTitle("Автомобиль").setItems(names,(d,k)->{endAction(false,"Результат не подтверждён","Выбран другой автомобиль.");selected=ids.get(k);p.edit().putString("cloud_device",selected).apply();render();}).show();});}
+  boolean rebuild=!signature.toString().equals(actionSignature);if(rebuild){actionSignature=signature.toString();actions.removeAllViews();ArrayList<String> ids=cars();if(ids.size()>1){Button choose=a.button("Выбрать автомобиль",false);actions.addView(choose);choose.setOnClickListener(v->{String[] names=new String[ids.size()];for(int i=0;i<names.length;i++)names[i]=display(ids.get(i));new UiDialog(a).setTitle("Автомобиль").setItems(names,(d,k)->{clearAction();selected=ids.get(k);p.edit().putString("cloud_device",selected).apply();render();}).show();});}
   boolean hold=p.getBoolean("hold_to_send",true);LinearLayout row=new LinearLayout(a);actions.addView(row);
   for(int n=0;n<2;n++){final int group=n;final int k=n==0?engineAction:guardAction;final int fallback=n==0?2:0;Button b=a.tile(k>=0?k:fallback);b.setText(dynamicLabel(group,k));b.setContentDescription(k>=0?LABELS[k]:(group==0?"Выбрать действие двигателя":"Выбрать действие охраны"));boolean enabled=k>=0?usableCommand(k):(usableCommand(fallback)||usableCommand(fallback+1));b.setEnabled(enabled);b.setAlpha(enabled?1f:.45f);
    android.graphics.drawable.Drawable icon=b.getCompoundDrawables()[1];if(icon!=null)icon.setTint(k<0?MainActivity.MUTED:k==3||k==0?VehicleDiagram.SYMBOL_WARN:VehicleDiagram.SYMBOL_GOOD);
