@@ -31,7 +31,7 @@ final class CloudScreen {
  final HashMap<Integer,String> requests=new HashMap<>();
  WebSocket ws; int seq,gen,attempt; boolean active,ready,attached,blocked,all,queued,photoPicking;
  String selected,message="Не подключено"; long last; String routeKey=""; boolean backupRoute,fallbackMain; EditText wifiEditor; boolean pickNearby;
- LinearLayout actions,data,vehicleStatus,heroCar,heroMetrics; SwipeCard hero; TextView heroDots,primaryTab,allTab; boolean metricsPage=false; TextView name,status,doorSummary; VehicleDiagram diagram; String actionSignature=""; 
+ LinearLayout actions,data,vehicleStatus,heroCar,heroMetrics; SwipeCard hero; TextView heroDots,primaryTab,allTab; boolean metricsPage=false; TextView name,status,doorSummary; VehicleDiagram diagram; String actionSignature="";int animatedEngine=-2,animatedGuard=-2; 
  static final long ACTION_WAIT_MS=20000,BURST_MS=30000,POLL_MS=2000,READ_TIMEOUT_MS=8000,MANUAL_TIMEOUT_MS=15000;
  long burstUntil=0;boolean manualRefresh=false;int refreshRequest=-1;
  static final class PendingAction {
@@ -71,7 +71,7 @@ final class CloudScreen {
   a.base("cloud","Автомобиль","");attached=true;all=true;
   name=a.screenTitle;status=a.screenSubtitle;
   boolean wide=a.wide();FoldPanes panes=a.createDashboardPanes();panes.onRefresh=()->manualUpdate();LinearLayout left=panes.controls,right=panes.sensors;
-  hero=new SwipeCard(a,delta->{metricsPage=delta>0;switchHero();});hero.setOrientation(LinearLayout.VERTICAL);hero.setBackground(a.panel(MainActivity.PANEL,20));hero.setPadding(a.dp(5),a.dp(5),a.dp(5),a.dp(5));left.addView(hero);
+  hero=new SwipeCard(a,delta->{metricsPage=!metricsPage;updateHeroDots();});hero.setBackground(a.panel(MainActivity.PANEL,20));hero.setPadding(a.dp(5),a.dp(5),a.dp(5),a.dp(5));left.addView(hero,new LinearLayout.LayoutParams(-1,-2));
   heroCar=a.vertical();hero.addView(heroCar);
   ImageView photo=new ImageView(a);photo.setScaleType(ImageView.ScaleType.FIT_CENTER);photo.setContentDescription("Автомобиль");
   File f=new File(a.getFilesDir(),"car_photo.jpg");Bitmap b=f.exists()?BitmapFactory.decodeFile(f.getPath()):null;if(b!=null)photo.setImageBitmap(b);else photo.setImageResource(R.drawable.car_default);
@@ -79,19 +79,20 @@ final class CloudScreen {
   diagram=new VehicleDiagram(a);heroCar.addView(diagram,new LinearLayout.LayoutParams(-1,a.dp(180)));left.addOnLayoutChangeListener((view,ll,tt,rr,bb,ol,ot,orr,ob)->{int width=rr-ll;if(width<=0||diagram==null||!attached||view!=panes.controls)return;int target=Math.max(a.dp(150),Math.min(a.dp(280),(int)(width*.62f)));int windowHeight=panes.getHeight();if(windowHeight>0)target=Math.min(target,Math.max(a.dp(110),(int)(windowHeight*.56f)));if(diagram.getLayoutParams().height!=target){diagram.getLayoutParams().height=target;diagram.requestLayout();}if(rr-ll!=orr-ol)queue();});
   doorSummary=a.text("",13,MainActivity.MUTED);doorSummary.setGravity(Gravity.CENTER);heroCar.addView(doorSummary);
   heroMetrics=a.vertical();hero.addView(heroMetrics);
-  heroDots=a.text("",12,MainActivity.ACCENT);heroDots.setGravity(Gravity.CENTER);heroDots.setPadding(0,a.dp(2),0,a.dp(2));left.addView(heroDots);heroDots.setOnClickListener(v->{metricsPage=!metricsPage;switchHero();});switchHero();
+  heroDots=a.text("",12,MainActivity.ACCENT);heroDots.setGravity(Gravity.CENTER);heroDots.setPadding(0,a.dp(2),0,a.dp(2));left.addView(heroDots);heroDots.setOnClickListener(v->{if(hero!=null)hero.advance(1);});switchHero();
 
-  actionSignature="";actions=a.vertical();left.addView(actions);
+  actionSignature="";animatedEngine=-2;animatedGuard=-2;actions=a.vertical();left.addView(actions);
   Button expand=a.button("Все параметры",false);right.addView(expand,new LinearLayout.LayoutParams(-1,a.dp(48)));data=a.vertical();right.addView(data);
-  boolean expanded=p.getBoolean("parameters_expanded",wide);data.setVisibility(expanded?View.VISIBLE:View.GONE);expand.setText(expanded?"Все параметры  ▴":"Все параметры  ▾");expand.setContentDescription(expanded?"Свернуть все параметры":"Раскрыть все параметры");expand.setOnClickListener(v->{boolean open=data.getVisibility()!=View.VISIBLE;data.setVisibility(open?View.VISIBLE:View.GONE);expand.setText(open?"Все параметры  ▴":"Все параметры  ▾");expand.setContentDescription(open?"Свернуть все параметры":"Раскрыть все параметры");p.edit().putBoolean("parameters_expanded",open).apply();render();});panes.post(()->panes.arrange());render();if(active&&ws==null&&!blocked)connect();
+  boolean expanded=p.getBoolean("parameters_expanded",wide);data.setVisibility(expanded?View.VISIBLE:View.GONE);expand.setText(expanded?"Все параметры  ▴":"Все параметры  ▾");expand.setContentDescription(expanded?"Свернуть все параметры":"Раскрыть все параметры");expand.setOnClickListener(v->{boolean open=data.getVisibility()!=View.VISIBLE;data.setVisibility(open?View.VISIBLE:View.GONE);expand.setText(open?"Все параметры  ▴":"Все параметры  ▾");expand.setContentDescription(open?"Свернуть все параметры":"Раскрыть все параметры");p.edit().putBoolean("parameters_expanded",open).apply();render();if(open)MotionUi.reveal(data,a.dp(8));else MotionUi.reset(data);MotionUi.state(expand);});panes.post(()->panes.arrange());render();if(active&&ws==null&&!blocked)connect();
  }
  void updateSensorTabs(){
   if(primaryTab==null||allTab==null)return;TextView[] tabs={primaryTab,allTab};for(int i=0;i<tabs.length;i++){TextView tab=tabs[i];boolean chosen=all==(i==1);tab.setSelected(chosen);tab.setTextColor(chosen?MainActivity.onAccent(MainActivity.ACCENT):MainActivity.MUTED);tab.setBackground(new android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(a.ripple()),a.panel(chosen?MainActivity.ACCENT:MainActivity.PANEL,12),null));tab.setContentDescription(tab.getText()+(chosen?", выбрано":""));}
  }
- void switchHero(){if(heroCar==null||heroMetrics==null)return;heroCar.setVisibility(metricsPage?View.GONE:View.VISIBLE);heroMetrics.setVisibility(metricsPage?View.VISIBLE:View.GONE);heroDots.setText(metricsPage?"○  ●   Датчики · свайп вправо":"●  ○   Автомобиль · свайп влево");}
- void detach(){finishManual(false,null);attached=false;ui.removeCallbacks(redraw);queued=false;data=null;actions=null;vehicleStatus=null;diagram=null;doorSummary=null;heroCar=null;heroMetrics=null;hero=null;heroDots=null;primaryTab=null;allTab=null;actionSignature="";}
+ void switchHero(){if(hero!=null)hero.setPage(metricsPage?1:0);updateHeroDots();}
+ void updateHeroDots(){if(heroDots==null)return;heroDots.setText(metricsPage?"○  ●   Датчики":"●  ○   Автомобиль");heroDots.setContentDescription((metricsPage?"Датчики":"Автомобиль")+" · следующая карточка, свайп в любую сторону");}
+ void detach(){if(hero!=null)hero.cancelMotion();if(data!=null)MotionUi.reset(data);finishManual(false,null);attached=false;ui.removeCallbacks(redraw);queued=false;data=null;actions=null;vehicleStatus=null;diagram=null;doorSummary=null;heroCar=null;heroMetrics=null;hero=null;heroDots=null;primaryTab=null;allTab=null;actionSignature="";}
  void resume(){active=true;routeKey=networkKey();fallbackMain=false;ui.removeCallbacks(networkWatch);ui.post(networkWatch);if(ws==null&&!blocked)connect();}
- void pause(){active=false;clearAction();stopBurst();finishManual(false,null);ui.removeCallbacks(networkWatch);ui.removeCallbacks(retry);disconnect("Соединение приостановлено");}
+ void pause(){if(hero!=null)hero.cancelMotion();if(data!=null)MotionUi.reset(data);active=false;clearAction();stopBurst();finishManual(false,null);ui.removeCallbacks(networkWatch);ui.removeCallbacks(retry);disconnect("Соединение приостановлено");}
  Network activeNetwork(){try{ConnectivityManager manager=(ConnectivityManager)a.getSystemService(Context.CONNECTIVITY_SERVICE);return manager.getActiveNetwork();}catch(Exception e){return null;}}
  String currentSsid(){
   if(!a.granted(android.Manifest.permission.ACCESS_FINE_LOCATION))return "";
@@ -259,7 +260,7 @@ final class CloudScreen {
   boolean hold=p.getBoolean("hold_to_send",true);LinearLayout row=new LinearLayout(a);actions.addView(row);
   for(int n=0;n<2;n++){final int group=n;final int k=n==0?engineAction:guardAction;final int fallback=n==0?2:0;Button b=a.tile(k>=0?k:fallback);b.setText(dynamicLabel(group,k));b.setContentDescription(k>=0?LABELS[k]:(group==0?"Выбрать действие двигателя":"Выбрать открытие или закрытие"));boolean enabled=k>=0?usableCommand(k):(usableCommand(fallback)||usableCommand(fallback+1));b.setEnabled(enabled);b.setAlpha(enabled?1f:.45f);
    android.graphics.drawable.Drawable icon=b.getCompoundDrawables()[1];if(icon!=null)icon.setTint(k<0?MainActivity.MUTED:k==3||k==0?VehicleDiagram.SYMBOL_WARN:VehicleDiagram.SYMBOL_GOOD);
-   LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,a.dp(76),1);lp.setMargins(a.dp(4),a.dp(4),a.dp(4),a.dp(4));row.addView(b,lp);
+   LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,a.dp(76),1);lp.setMargins(a.dp(4),a.dp(4),a.dp(4),a.dp(4));row.addView(b,lp);int previous=n==0?animatedEngine:animatedGuard;if(previous>=0&&k>=0&&previous!=k&&enabled)MotionUi.state(b);if(n==0)animatedEngine=k;else animatedGuard=k;
    if(k<0)((HoldButton)b).configure(false,()->chooseUnknown(group),()->{});else ((HoldButton)b).configure(hold,()->invoke(KEYS[k],LABELS[k],false,group,k),()->invoke(KEYS[k],LABELS[k],true,group,k));
   }
   actions.addView(a.text(hold?"Касание — подтверждение · удержание 1,5 с — отправка":"Касание — подтверждение команды",12,MainActivity.MUTED));actions.addView(a.text("Не запускайте двигатель в закрытом помещении.",12,MainActivity.MUTED));}
