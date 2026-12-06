@@ -12,19 +12,18 @@ import java.util.*;
 public abstract class VehicleWidgets extends AppWidgetProvider {
  static final String CACHE="vehicle_widget_snapshot",REFRESH="ru.prizrak.sms.WIDGET_REFRESH";
  static final String[] KEYS={"driver_door","front_pass_door","rear_left_door","rear_right_door","hood","trunk","central_lock","guard","rpm","connection","last_device_exchange_time"};
- static final Class<?>[] PROVIDERS={Large.class,Car.class,Open.class,Close.class,Start.class,Stop.class};
+ static final Class<?>[] PROVIDERS={Large.class,Car.class,Open.class,Start.class};
  static final String[] ACTIONS={"open","close","start","stop"}, LABELS={"Открыть","Закрыть","Автозапуск","Остановить"};
  static final int[] ICONS={R.drawable.ic_unlock,R.drawable.ic_lock,R.drawable.ic_engine,R.drawable.ic_stop};
  static final int[] BUTTONS={R.id.widget_guard_action,R.id.widget_engine_action}, BUTTON_ICONS={R.id.widget_guard_icon,R.id.widget_engine_icon}, BUTTON_LABELS={R.id.widget_guard_label,R.id.widget_engine_label};
  public static final class Large extends VehicleWidgets{int kind(){return 0;}}
  public static final class Car extends VehicleWidgets{int kind(){return 1;}}
  public static final class Open extends VehicleWidgets{int kind(){return 2;}}
- public static final class Close extends VehicleWidgets{int kind(){return 3;}}
- public static final class Start extends VehicleWidgets{int kind(){return 4;}}
- public static final class Stop extends VehicleWidgets{int kind(){return 5;}}
+ // Retain the Open and Start component names so installed widgets of these types upgrade in place.
+ public static final class Start extends VehicleWidgets{int kind(){return 3;}}
  abstract int kind();
- @Override public void onUpdate(Context c,AppWidgetManager m,int[] ids){for(int id:ids)draw(c,m,id,kind());if(kind()<2)WidgetRead.request(c,goAsync());}
- @Override public void onReceive(Context c,Intent i){if(REFRESH.equals(i.getAction())){WidgetRead.request(c,goAsync());WidgetRefreshWork.burst(c);return;}super.onReceive(c,i);}
+ @Override public void onUpdate(Context c,AppWidgetManager m,int[] ids){for(int id:ids)draw(c,m,id,kind());WidgetRead.request(c,goAsync());}
+ @Override public void onReceive(Context c,Intent i){if(Intent.ACTION_MY_PACKAGE_REPLACED.equals(i.getAction())){refresh(c);WidgetRead.request(c,goAsync());return;}if(REFRESH.equals(i.getAction())){WidgetRead.request(c,goAsync());WidgetRefreshWork.burst(c);return;}super.onReceive(c,i);}
  @Override public void onAppWidgetOptionsChanged(Context c,AppWidgetManager m,int id,Bundle options){draw(c,m,id,kind());}
  static void refresh(Context c){AppWidgetManager manager=AppWidgetManager.getInstance(c);for(int k=0;k<PROVIDERS.length;k++)for(int id:manager.getAppWidgetIds(new ComponentName(c,PROVIDERS[k])))draw(c,manager,id,k);}
  static void clear(Context c){c.getSharedPreferences(CACHE,0).edit().clear().commit();refresh(c);}
@@ -42,6 +41,7 @@ public abstract class VehicleWidgets extends AppWidgetProvider {
   m.updateAppWidget(id,layout(c,id,kind,minW>0?minW:fallback,minH>0?minH:fallback));
  }
  static String formatExchange(String value){try{String normalized=value.replaceFirst("(\\.\\d+)(?=Z|[+-]\\d{2}:?\\d{2}$)","").replace("Z","+0000").replaceFirst("([+-]\\d{2}):(\\d{2})$","$1$2");SimpleDateFormat parser=new SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ssZ",Locale.US);parser.setLenient(false);Date date=parser.parse(normalized);return date==null?"":new SimpleDateFormat("dd.MM HH:mm:ss",Locale.getDefault()).format(date);}catch(Exception e){return "";}}
+ static int desiredAction(int group,boolean stale,String guard,int engine){if(stale)return -1;if(group==0)return "on".equals(guard)?0:"off".equals(guard)?1:-1;return engine==1?3:engine==0?2:-1;}
  static RemoteViews layout(Context c,int id,int kind,float width,float height){
   SharedPreferences p=c.getSharedPreferences(CACHE,0);String device=p.getString("device","");long time=p.getLong("received",0);String selected=c.getSharedPreferences("settings",0).getString("cloud_device","");
   boolean valid=!device.isEmpty()&&device.equals(selected)&&time>0;boolean commandBusy=WidgetCommand.busy(c);String commandAction=p.getString("command_action",""),commandResult=p.getLong("result_until",0)>System.currentTimeMillis()?p.getString("command_result",""):"";String resultAction=p.getString("result_action","");boolean resultSuccess=p.getBoolean("result_success",false);boolean busy=WidgetRead.running.get()||commandBusy,failed=p.getBoolean("read_failed",false);boolean stale=!valid||failed||p.getBoolean("stale",true)||System.currentTimeMillis()-time>120000||System.currentTimeMillis()<time;String guard=valid?p.getString("guard",""):"",lock=valid?p.getString("central_lock",""):"";
@@ -75,7 +75,7 @@ public abstract class VehicleWidgets extends AppWidgetProvider {
    else if(resource==R.layout.widget_large){bh=Math.max(44,Math.min(availableWidth*.36f,availableHeight*.28f));bw=Math.max(40,Math.min((availableWidth-8)/2,bh*1.85f));}
    else{bh=Math.max(32,Math.min(availableHeight-8,(availableWidth-8)/2*.85f));bw=Math.max(40,Math.min((availableWidth-8)/2,bh*1.85f));}
    if(Build.VERSION.SDK_INT>=31){int unit=android.util.TypedValue.COMPLEX_UNIT_DIP;float font=Math.max(10,Math.min(22,Math.min(bh*.21f,bw*.14f)));float icon=Math.max(18,Math.min(56,Math.min(bh*(horizontal?.46f:.42f),bw*.38f)));for(int group=0;group<2;group++){v.setViewLayoutWidth(BUTTONS[group],bw,unit);v.setViewLayoutHeight(BUTTONS[group],bh,unit);v.setViewLayoutWidth(BUTTON_ICONS[group],icon,unit);v.setViewLayoutHeight(BUTTON_ICONS[group],icon,unit);v.setTextViewTextSize(BUTTON_LABELS[group],android.util.TypedValue.COMPLEX_UNIT_SP,font);}}
-   int guardIndex=stale?-1:"on".equals(guard)?0:"off".equals(guard)?1:-1;int engineIndex=stale||engine<0?-1:engine==1?3:2;
+   int guardIndex=desiredAction(0,stale,guard,engine),engineIndex=desiredAction(1,stale,guard,engine);
    for(int group=0;group<2;group++){int i=group==0?guardIndex:engineIndex;int resultIndex=WidgetCommand.index(resultAction),pendingIndex=WidgetCommand.index(commandAction);boolean pending=commandBusy&&pendingIndex>=0&&(group==0?pendingIndex<2:pendingIndex>=2);boolean result=!commandResult.isEmpty()&&resultIndex>=0&&(group==0?resultIndex<2:resultIndex>=2);
     String label=i<0?(group==0?"Открыть / закрыть":"Двигатель"):LABELS[i];
     int icon=i<0?(group==0?R.drawable.ic_lock:R.drawable.ic_engine):ICONS[i];if(pending)icon=ICONS[pendingIndex];
@@ -86,7 +86,18 @@ public abstract class VehicleWidgets extends AppWidgetProvider {
     v.setInt(BUTTONS[group],"setBackgroundResource",pending?R.drawable.widget_command_pending:result?(resultSuccess?R.drawable.widget_command_success:R.drawable.widget_command_pending):R.drawable.widget_button_bg);
     v.setOnClickPendingIntent(BUTTONS[group],i<0||commandBusy?read(c,id,kind):launch(c,id,ACTIONS[i],selected));
    }}
-  if(kind>=2){int i=kind-2;if(Build.VERSION.SDK_INT>=31){float glyph=Math.max(24,Math.min(76,shortSide*(resource==R.layout.widget_button_icon?.58f:.40f)));v.setViewLayoutWidth(R.id.widget_button_icon,glyph,android.util.TypedValue.COMPLEX_UNIT_DIP);v.setViewLayoutHeight(R.id.widget_button_icon,glyph,android.util.TypedValue.COMPLEX_UNIT_DIP);}v.setImageViewResource(R.id.widget_button_icon,ICONS[i]);v.setContentDescription(R.id.widget_button_root,LABELS[i]);if(resource!=R.layout.widget_button_icon){v.setTextViewText(R.id.widget_button,commandBusy&&ACTIONS[i].equals(commandAction)?"Ожидание…":LABELS[i]);v.setTextViewTextSize(R.id.widget_button,android.util.TypedValue.COMPLEX_UNIT_SP,Math.max(11,Math.min(24,shortSide*.16f)));}v.setInt(R.id.widget_button_root,"setBackgroundResource",commandBusy&&ACTIONS[i].equals(commandAction)?R.drawable.widget_command_pending:!commandResult.isEmpty()&&ACTIONS[i].equals(resultAction)?(resultSuccess?R.drawable.widget_command_success:R.drawable.widget_command_pending):R.drawable.widget_panel);v.setOnClickPendingIntent(R.id.widget_button_root,launch(c,id,ACTIONS[i],selected));}
+  if(kind>=2){int group=kind-2,i=desiredAction(group,stale,guard,engine),pendingIndex=WidgetCommand.index(commandAction),resultIndex=WidgetCommand.index(resultAction);
+   boolean pending=commandBusy&&pendingIndex>=0&&(group==0?pendingIndex<2:pendingIndex>=2),result=!commandResult.isEmpty()&&resultIndex>=0&&(group==0?resultIndex<2:resultIndex>=2);
+   String label=i<0?(WidgetRead.running.get()?"Обновление…":"Обновить"):LABELS[i];
+   int icon=i<0?R.drawable.ic_widget_refresh:ICONS[i];if(pending){label="Ожидание…";icon=ICONS[pendingIndex];}
+   if(Build.VERSION.SDK_INT>=31){float glyph=Math.max(24,Math.min(76,shortSide*(resource==R.layout.widget_button_icon?.58f:.40f)));v.setViewLayoutWidth(R.id.widget_button_icon,glyph,android.util.TypedValue.COMPLEX_UNIT_DIP);v.setViewLayoutHeight(R.id.widget_button_icon,glyph,android.util.TypedValue.COMPLEX_UNIT_DIP);}
+   v.setImageViewResource(R.id.widget_button_icon,icon);v.setInt(R.id.widget_button_icon,"setColorFilter",i<0&&!pending?0xff84939e:0xff69baff);
+   v.setContentDescription(R.id.widget_button_root,(group==0?"Замок · ":"Двигатель · ")+label+(result?" · "+commandResult:""));
+   if(resource!=R.layout.widget_button_icon){v.setTextViewText(R.id.widget_button,label);v.setTextViewTextSize(R.id.widget_button,android.util.TypedValue.COMPLEX_UNIT_SP,Math.max(11,Math.min(24,shortSide*.16f)));}
+   v.setInt(R.id.widget_button_root,"setBackgroundResource",pending?R.drawable.widget_command_pending:result?(resultSuccess?R.drawable.widget_command_success:R.drawable.widget_command_pending):R.drawable.widget_panel);
+   // A pending intent freezes the displayed action; the authorized transport rechecks its state before sending.
+   v.setOnClickPendingIntent(R.id.widget_button_root,i<0||commandBusy?read(c,id,kind):launch(c,id,ACTIONS[i],selected));
+  }
   return v;
  }
 }
