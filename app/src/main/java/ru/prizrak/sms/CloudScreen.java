@@ -25,7 +25,7 @@ final class CloudScreen {
  final HashMap<Integer,String> requests=new HashMap<>();
  WebSocket ws; int seq,gen,attempt; boolean active,ready,attached,blocked,all,queued,photoPicking;
  String selected,message="Не подключено"; long last;
- LinearLayout actions,data,vehicleStatus; TextView name,status,doorSummary; VehicleDiagram diagram; String actionSignature=""; 
+ LinearLayout actions,data,vehicleStatus,heroCar,heroMetrics; SwipeCard hero; TextView heroDots; boolean metricsPage=false; TextView name,status,doorSummary; VehicleDiagram diagram; String actionSignature=""; 
  final Runnable retry=()->connect(), redraw=()->{queued=false;render();};
  static final String[] KEYS={"guard_on","guard_off","autolaunch_on","autolaunch_off"}, LABELS={"На охрану","Снять с охраны","Автозапуск / продлить","Остановить автозапуск"};
  CloudScreen(MainActivity activity){a=activity;p=a.prefs;selected=p.getString("cloud_device","");}
@@ -33,11 +33,15 @@ final class CloudScreen {
   a.base("cloud","Автомобиль","Home Assistant · Cloud");attached=true;all=false;
   name=a.text("Автомобиль",23,MainActivity.TEXT);a.root.addView(name);
   status=a.text(message,14,MainActivity.MUTED);a.root.addView(status);
+  hero=new SwipeCard(a,delta->{metricsPage=delta>0;switchHero();});hero.setOrientation(LinearLayout.VERTICAL);hero.setBackground(a.panel(MainActivity.PANEL,20));hero.setPadding(a.dp(5),a.dp(5),a.dp(5),a.dp(5));a.root.addView(hero);
+  heroCar=a.vertical();hero.addView(heroCar);
   ImageView photo=new ImageView(a);photo.setScaleType(ImageView.ScaleType.FIT_CENTER);photo.setContentDescription("Автомобиль");
   File f=new File(a.getFilesDir(),"car_photo.jpg");Bitmap b=f.exists()?BitmapFactory.decodeFile(f.getPath()):null;if(b!=null)photo.setImageBitmap(b);else photo.setImageResource(R.drawable.car_default);
-  if(b!=null)a.root.addView(photo,new LinearLayout.LayoutParams(-1,a.dp(130)));
-  diagram=new VehicleDiagram(a);a.root.addView(diagram,new LinearLayout.LayoutParams(-1,a.dp(210)));
-  doorSummary=a.text("",13,MainActivity.MUTED);doorSummary.setGravity(Gravity.CENTER);a.root.addView(doorSummary);
+  if(b!=null)heroCar.addView(photo,new LinearLayout.LayoutParams(-1,a.dp(130)));
+  diagram=new VehicleDiagram(a);heroCar.addView(diagram,new LinearLayout.LayoutParams(-1,a.dp(210)));
+  doorSummary=a.text("",13,MainActivity.MUTED);doorSummary.setGravity(Gravity.CENTER);heroCar.addView(doorSummary);
+  heroMetrics=a.vertical();hero.addView(heroMetrics);
+  heroDots=a.text("",12,MainActivity.ACCENT);heroDots.setGravity(Gravity.CENTER);heroDots.setPadding(0,a.dp(8),0,a.dp(8));a.root.addView(heroDots);heroDots.setOnClickListener(v->{metricsPage=!metricsPage;switchHero();});switchHero();
   vehicleStatus=new LinearLayout(a);a.root.addView(vehicleStatus);
   actionSignature="";actions=a.vertical();a.root.addView(actions);
   LinearLayout bar=new LinearLayout(a);Button toggle=a.button("Все датчики",false),settings=a.button("Подключение",false);
@@ -45,7 +49,8 @@ final class CloudScreen {
   toggle.setOnClickListener(v->{all=!all;toggle.setText(all?"Основные":"Все датчики");render();});settings.setOnClickListener(v->settings());
   data=a.vertical();a.root.addView(data);render();if(active&&ws==null&&!blocked)connect();
  }
- void detach(){attached=false;ui.removeCallbacks(redraw);queued=false;data=null;actions=null;vehicleStatus=null;diagram=null;doorSummary=null;actionSignature="";}
+ void switchHero(){if(heroCar==null||heroMetrics==null)return;heroCar.setVisibility(metricsPage?View.GONE:View.VISIBLE);heroMetrics.setVisibility(metricsPage?View.VISIBLE:View.GONE);heroDots.setText(metricsPage?"○  ●   Датчики · свайп вправо":"●  ○   Автомобиль · свайп влево");}
+ void detach(){attached=false;ui.removeCallbacks(redraw);queued=false;data=null;actions=null;vehicleStatus=null;diagram=null;doorSummary=null;heroCar=null;heroMetrics=null;hero=null;heroDots=null;actionSignature="";}
  void resume(){active=true;if(ws==null&&!blocked)connect();}
  void pause(){active=false;ui.removeCallbacks(retry);disconnect("Соединение приостановлено");}
  void close(){pause();client.dispatcher().executorService().shutdown();client.connectionPool().evictAll();}
@@ -62,10 +67,10 @@ final class CloudScreen {
   String path=u.getPath();if(path!=null&&!path.isEmpty()&&!"/".equals(path))throw new Exception();
   return ("https".equals(s)?"wss":"ws")+"://"+u.getEncodedAuthority()+"/api/websocket";
  }
- EditText field(String label,String hint,String value,int type){a.root.addView(a.text(label,15,MainActivity.TEXT));EditText e=new EditText(a);e.setSingleLine(true);e.setInputType(type);e.setHint(hint);e.setText(value);a.root.addView(e);return e;}
+ EditText field(String label,String hint,String value,int type){a.root.addView(a.text(label,15,MainActivity.TEXT));EditText e=new EditText(a);e.setSingleLine(true);e.setInputType(type);e.setHint(hint);e.setText(value);a.styleField(e);a.root.addView(e);return e;}
  void settings(){
   a.base("cloud_settings","Подключение","Home Assistant · адрес и токен");
-  EditText address=field("Адрес Home Assistant","https://ha.example.org",p.getString("cloud_url",""),InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_URI);
+  int from=a.root.getChildCount();EditText address=field("Адрес Home Assistant","https://ha.example.org",p.getString("cloud_url",""),InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_URI);
   EditText secret=field("Токен доступа",p.contains("cloud_cipher")?"Токен сохранён; пустое поле — не менять":"Долгосрочный токен HA","",InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD);
   Switch lan=new Switch(a);lan.setText("Разрешить HTTP в доверенной сети / VPN");lan.setTextColor(MainActivity.TEXT);lan.setChecked(p.getBoolean("cloud_http",false));a.root.addView(lan);
   a.root.addView(a.text("HTTPS рекомендуется. HTTP передаёт токен без TLS. Не открывайте HTTP в интернете.",13,MainActivity.MUTED));
@@ -78,10 +83,10 @@ final class CloudScreen {
    if(changed){e.remove("cloud_device");selected="";states.clear();entities.clear();devices.clear();last=0;}
    if(!e.commit())throw new Exception();secret.setText("");blocked=false;attempt=0;ui.removeCallbacks(retry);disconnect("Подключение");show();
   }catch(Exception e){a.notice("Проверьте адрес, разрешение HTTP и токен");}});
-  Button pick=a.button("Выбрать фото автомобиля",false);a.root.addView(pick);pick.setOnClickListener(v->{Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT);i.setType("image/*");i.addCategory(Intent.CATEGORY_OPENABLE);a.startActivityForResult(i,83);});
+  a.wrapCard(from,"Подключение",R.drawable.ic_signal);from=a.root.getChildCount();Button pick=a.button("Выбрать фото автомобиля",false);a.root.addView(pick);pick.setOnClickListener(v->{Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT);i.setType("image/*");i.addCategory(Intent.CATEGORY_OPENABLE);a.startActivityForResult(i,83);});
   Button clear=a.button("Стандартное изображение",false);a.root.addView(clear);clear.setOnClickListener(v->{new File(a.getFilesDir(),"car_photo.jpg").delete();a.notice("Стандартное изображение выбрано");});
-  Button forget=a.button("Удалить подключение",false);a.root.addView(forget);forget.setOnClickListener(v->new AlertDialog.Builder(a).setTitle("Удалить адрес и токен?").setNegativeButton("Отмена",null).setPositiveButton("Удалить",(d,k)->{p.edit().remove("cloud_url").remove("cloud_iv").remove("cloud_cipher").remove("cloud_device").apply();selected="";states.clear();entities.clear();devices.clear();last=0;ui.removeCallbacks(retry);disconnect("Не подключено");settings();}).show());
-  Button back=a.button("К автомобилю",false);a.root.addView(back);back.setOnClickListener(v->show());
+  a.wrapCard(from,"Изображение автомобиля",R.drawable.ic_nav_car);from=a.root.getChildCount();Button forget=a.button("Удалить подключение",false);a.root.addView(forget);forget.setOnClickListener(v->new AlertDialog.Builder(a).setTitle("Удалить адрес и токен?").setNegativeButton("Отмена",null).setPositiveButton("Удалить",(d,k)->{p.edit().remove("cloud_url").remove("cloud_iv").remove("cloud_cipher").remove("cloud_device").apply();selected="";states.clear();entities.clear();devices.clear();last=0;ui.removeCallbacks(retry);disconnect("Не подключено");settings();}).show());
+  Button back=a.button("К автомобилю",false);a.root.addView(back);back.setOnClickListener(v->show());a.wrapCard(from,"Управление подключением",R.drawable.ic_nav_settings);
  }
  void photoResult(int req,int res,Intent d){
   if(req!=83||res!=Activity.RESULT_OK||d==null||d.getData()==null)return;
@@ -153,7 +158,7 @@ final class CloudScreen {
   card.addView(a.text(title,12,MainActivity.MUTED));TextView v=a.text(value,18,color);v.setTypeface(null,Typeface.BOLD);card.addView(v);card.addView(a.text(detail,12,MainActivity.MUTED));LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-2,1);lp.setMargins(a.dp(4),a.dp(4),a.dp(4),a.dp(4));vehicleStatus.addView(card,lp);
  }
  void renderVehicleStatus(){
-  if(vehicleStatus==null)return;vehicleStatus.removeAllViews();int neutral=MainActivity.MUTED,good=MainActivity.ACCENT,amber=0xffffc477;
+  if(vehicleStatus==null)return;vehicleStatus.removeAllViews();int neutral=MainActivity.MUTED,good=MainActivity.GOOD,amber=MainActivity.WARN;
   String conn=stateOf("binary_sensor","connection"),lock=stateOf("binary_sensor","central_lock"),guard=stateOf("binary_sensor","guard"),ignition=stateOf("binary_sensor","ignition"),rpm=stateOf("sensor","rpm");
   boolean stale=!ready||!"on".equals(conn);
   if(diagram!=null){String[] doors=new String[6];String[] keys={"driver_door","front_pass_door","rear_left_door","rear_right_door","hood","trunk"};String[] labels={"водительская","передняя правая","задняя левая","задняя правая","капот","багажник"};ArrayList<String> open=new ArrayList<>();int known=0;for(int i=0;i<keys.length;i++){doors[i]=stateOf("binary_sensor",keys[i]);if("on".equals(doors[i])){open.add(labels[i]);known++;}else if("off".equals(doors[i]))known++;}
@@ -184,7 +189,7 @@ final class CloudScreen {
   for(int i=0;i<4;i++){final int k=i;if(i%2==0){row=new LinearLayout(a);actions.addView(row);}Button b=a.tile(i);b.setText(LABELS[i]);String id=command(KEYS[i]);b.setEnabled(ready&&id!=null&&available(id)&&!requests.containsValue("command"));b.setAlpha(b.isEnabled()?1f:.45f);LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,a.dp(106),1);lp.setMargins(a.dp(4),a.dp(4),a.dp(4),a.dp(4));row.addView(b,lp);if(hold){b.setOnClickListener(v->a.notice("Удерживайте кнопку"));b.setOnLongClickListener(v->{invoke(KEYS[k],LABELS[k]);return true;});}else b.setOnClickListener(v->invoke(KEYS[k],LABELS[k]));}
   actions.addView(a.text(hold?"Удерживайте кнопку команды":"Нажмите кнопку команды",12,MainActivity.MUTED));}
   data.removeAllViews();
-  renderDashboard();
+  renderDashboard();renderHeroMetrics();
  }
  static final String[][] METRICS={
  {"battery_voltage","Аккумулятор","0","sensor"},{"fuel_level","Топливо","0","sensor"},{"odometer","Пробег","0","sensor"},{"speed","Скорость","0","sensor"},{"rpm","Обороты","0","sensor"},
@@ -203,6 +208,13 @@ final class CloudScreen {
   if("connection".equals(k))return on?"На связи":"Нет связи";if("gps".equals(k))return on?"Актуален":"Неактуален";if("guard".equals(k))return on?"Включена":"Выключена";if("alarm".equals(k))return on?"Тревога":"Нет тревоги";return on?"Вкл.":"Выкл.";
  }JSONObject at=s.optJSONObject("attributes");String u=at==null?"":at.optString("unit_of_measurement","");return v+(valid(u)?" "+u:"");}
  int metricIcon(String[] m){if(m==null)return R.drawable.ic_nav_inbox;String k=m[0];if(k.contains("temperature")||k.contains("heating"))return R.drawable.ic_heat;if(k.equals("battery_voltage"))return R.drawable.ic_battery;if(k.equals("fuel_level"))return R.drawable.ic_fuel;if(k.equals("gsm_level")||k.equals("connection")||k.equals("sim_vendor"))return R.drawable.ic_signal;if(k.contains("door")||k.equals("hood")||k.equals("trunk"))return R.drawable.ic_nav_car;if(k.equals("guard")||k.equals("central_lock"))return R.drawable.ic_lock;if(k.equals("rpm")||k.equals("ignition"))return R.drawable.ic_engine;if(k.equals("gps")||k.equals("satellites"))return R.drawable.ic_search;return R.drawable.ic_gauge;}
+ void renderHeroMetrics(){
+  if(heroMetrics==null)return;heroMetrics.removeAllViews();String[] keys={"battery_voltage","fuel_level","odometer","temperature","engine_temperature","outside_temperature","gsm_level","speed"};
+  int n=0;LinearLayout row=null;boolean stale=!ready||!"on".equals(stateOf("binary_sensor","connection"));
+  for(String key:keys){JSONObject e=null;for(JSONObject candidate:entities.values()){String[] m=metric(candidate);if(belongs(candidate)&&m!=null&&key.equals(m[0])){e=candidate;break;}}if(e==null)continue;JSONObject s=states.get(e.optString("entity_id"));if(s==null||!valid(s.optString("state","")))continue;String[] m=metric(e);
+   if(n%2==0){row=new LinearLayout(a);heroMetrics.addView(row);}LinearLayout card=a.vertical();card.setBackground(a.panel(MainActivity.BG,12));card.setPadding(a.dp(10),a.dp(6),a.dp(10),a.dp(6));ImageView im=new ImageView(a);im.setImageResource(metricIcon(m));im.setColorFilter(MainActivity.ACCENT);card.addView(im,new LinearLayout.LayoutParams(a.dp(20),a.dp(20)));card.addView(a.text(metricValue(s,m),18,stale?MainActivity.MUTED:MainActivity.TEXT));card.addView(a.text(m[1],11,MainActivity.MUTED));LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-2,1);lp.setMargins(a.dp(3),a.dp(3),a.dp(3),a.dp(3));row.addView(card,lp);n++;
+  }if(n%2==1)row.addView(new View(a),new LinearLayout.LayoutParams(0,1,1));if(n==0)heroMetrics.addView(a.text("Ожидание показаний",14,MainActivity.MUTED));if(stale&&n>0)heroMetrics.addView(a.text("Последние показания",12,MainActivity.MUTED));
+ }
  void renderDashboard(){
   ArrayList<JSONObject> ss=new ArrayList<>();for(JSONObject e:entities.values()){String id=e.optString("entity_id");JSONObject s=states.get(id);if(belongs(e)&&!id.startsWith("button.")&&s!=null&&valid(s.optString("state","")))ss.add(e);}
   String[] groups={"Показатели автомобиля","Температура","Мобильная связь","Навигация","Безопасность и двери","Комфорт и обогрев","Служебные данные","Другие датчики"};
