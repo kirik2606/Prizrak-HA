@@ -2,7 +2,6 @@ package ru.rak.ha;
 
 import android.content.Context;
 import android.content.SharedPreferences;
-import android.view.View;
 import android.widget.Button;
 import android.widget.TextView;
 import java.io.ByteArrayOutputStream;
@@ -28,7 +27,7 @@ final class LegalScreen {
   if(a.gate!=null&&a.gate.locked)return;
   String terms=read(a,"DISCLAIMER.md"),privacy=read(a,"PRIVACY.md");
   a.base(required?"legal_accept":"legal","Условия использования",required?"Перед началом работы":"Правовая информация · редакция "+REVISION);
-  if(required){a.navigation.setVisibility(View.GONE);}else a.settingsBack(()->a.settings());
+  if(!required)a.settingsBack(()->a.settings());
   int from=a.root.getChildCount();
   a.root.addView(a.text("Независимый проект",20,MainActivity.TEXT));
   a.root.addView(a.text("RAK HA не является официальным приложением производителя. Используйте только разрешённый доступ к своему автомобилю. Не полагайтесь на приложение как на единственное средство безопасности.",15,MainActivity.TEXT));
