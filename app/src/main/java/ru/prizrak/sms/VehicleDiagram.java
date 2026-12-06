@@ -12,7 +12,15 @@ final class VehicleDiagram extends View {
  int color(int i){if(stale)return 0xff53616b;return "on".equals(states[i])?MainActivity.WARN:"off".equals(states[i])?MainActivity.GOOD:0xff53616b;}
  void panel(Canvas c,int i,float l,float t,float r,float b){rect(c,l,t,r,b,5,color(i));}
  void drawLabel(Canvas c,String label,float x,float y,int col){p.setStyle(Paint.Style.FILL);p.setTextAlign(Paint.Align.CENTER);p.setTextSize(10);p.setColor(col);c.drawText(label,x,y,p);}
- void drawSymbol(Canvas c,int res,float x,float y,int color){rect(c,x-15,y-15,x+15,y+15,9,0xff14232e);android.graphics.drawable.Drawable icon=getContext().getDrawable(res).mutate();icon.setTint(color);icon.setBounds((int)x-10,(int)y-10,(int)x+10,(int)y+10);icon.draw(c);}
+ static final int SYMBOL_IDLE=0xff84939e,SYMBOL_GOOD=0xff67e0b0,SYMBOL_WARN=0xffffb366;
+ void drawSymbol(Canvas c,int res,float x,float y,int color,boolean highlighted){
+  // Semantic colors remain independent of the selected UI accent.
+  if(highlighted){p.setStyle(Paint.Style.FILL);p.setShader(new RadialGradient(x,y,24,new int[]{(color&0xffffff)|0x66000000,(color&0xffffff)|0x18000000,color&0xffffff},new float[]{0f,.65f,1f},Shader.TileMode.CLAMP));c.drawCircle(x,y,24,p);p.setShader(null);}
+  int fill=highlighted?(color==SYMBOL_WARN?0xff493424:0xff174238):0xff28343e;
+  rect(c,x-17,y-17,x+17,y+17,10,fill);
+  p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(highlighted?1.8f:1f);p.setColor(highlighted?color:0xff596874);c.drawRoundRect(x-16,y-16,x+16,y+16,9,9,p);p.setStyle(Paint.Style.FILL);
+  android.graphics.drawable.Drawable icon=getContext().getDrawable(res).mutate();icon.setTint(color);icon.setBounds((int)x-12,(int)y-12,(int)x+12,(int)y+12);icon.draw(c);
+ }
  @Override protected void onDraw(Canvas c){super.onDraw(c);float scale=Math.min(getWidth()/320f,getHeight()/210f);c.save();c.translate((getWidth()-320*scale)/2,(getHeight()-210*scale)/2);c.scale(scale,scale);
   rect(c,109,14,211,196,29,0xff293c4b);rect(c,117,19,203,191,24,0xff41586a);
   rect(c,102,37,115,74,5,0xff080e14);rect(c,205,37,218,74,5,0xff080e14);rect(c,102,139,115,176,5,0xff080e14);rect(c,205,139,218,176,5,0xff080e14);
@@ -25,8 +33,8 @@ final class VehicleDiagram extends View {
   if(running){for(float x:new float[]{134,186}){p.setStyle(Paint.Style.FILL);p.setShader(new RadialGradient(x,17,14,new int[]{0x99fff0b0,0x33ffe9a0,0x00ffe9a0},new float[]{0f,.45f,1f},Shader.TileMode.CLAMP));c.drawCircle(x,17,14,p);p.setShader(null);}}
   int frontLamp=running?0xffffedb3:0xff53616b, rearLamp=running?0xffd26c70:0xff583f49;
   rect(c,126,17,142,22,3,frontLamp);rect(c,178,17,194,22,3,frontLamp);rect(c,126,188,142,193,3,rearLamp);rect(c,178,188,194,193,3,rearLamp);
-  if(engine>=0){int col=stale?0xffa8bac9:engine==1?0xff67d9b6:engine==2?0xffffc477:0xffb4c3ce;drawSymbol(c,R.drawable.ic_engine,160,40,col);drawLabel(c,engineLabel,257,39,stale?MainActivity.MUTED:engine==1?MainActivity.GOOD:engine==2?MainActivity.WARN:MainActivity.MUTED);line(c,179,40,208,40,MainActivity.MUTED,1);}
-  if("on".equals(lock)||"off".equals(lock)){boolean closed="off".equals(lock);drawSymbol(c,closed?R.drawable.ic_lock:R.drawable.ic_unlock,160,109,stale?0xffa8bac9:closed?0xff67d9b6:0xffffc477);drawLabel(c,closed?"Закрыт":"Открыт",257,108,stale?MainActivity.MUTED:closed?MainActivity.GOOD:MainActivity.WARN);line(c,179,109,208,109,MainActivity.MUTED,1);}
+  if(engine>=0){boolean highlighted=!stale&&(engine==1||engine==2);int col=stale?SYMBOL_IDLE:engine==1?SYMBOL_GOOD:engine==2?SYMBOL_WARN:SYMBOL_IDLE;drawSymbol(c,R.drawable.ic_engine,160,40,col,highlighted);drawLabel(c,engineLabel,257,39,stale?MainActivity.MUTED:engine==1?MainActivity.GOOD:engine==2?MainActivity.WARN:MainActivity.MUTED);line(c,181,40,208,40,MainActivity.MUTED,1);}
+  if("on".equals(lock)||"off".equals(lock)){boolean closed="off".equals(lock);drawSymbol(c,closed?R.drawable.ic_lock:R.drawable.ic_unlock,160,109,stale?SYMBOL_IDLE:closed?SYMBOL_GOOD:SYMBOL_WARN,!stale);drawLabel(c,closed?"Закрыт":"Открыт",257,108,stale?MainActivity.MUTED:closed?MainActivity.GOOD:MainActivity.WARN);line(c,181,109,208,109,MainActivity.MUTED,1);}
   if("on".equals(guard)||"off".equals(guard)){boolean armed="on".equals(guard);drawLabel(c,armed?"Под охраной":"Снят с охраны",257,125,stale?MainActivity.MUTED:armed?MainActivity.GOOD:MainActivity.MUTED);}
   p.setStyle(Paint.Style.FILL);p.setTextSize(10);p.setTextAlign(Paint.Align.CENTER);p.setColor(MainActivity.MUTED);c.drawText("ПЕРЕД",160,10,p);c.drawText("ЗАД",160,207,p);
   c.restore();
