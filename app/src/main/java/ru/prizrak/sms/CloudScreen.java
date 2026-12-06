@@ -179,11 +179,13 @@ final class CloudScreen {
  boolean belongs(JSONObject e){return !selected.isEmpty()&&selected.equals(e.optString("device_id"));}
  String command(String key){String found=null;for(JSONObject e:entities.values()){if(!belongs(e))continue;String id=e.optString("entity_id"),uid=e.optString("unique_id");if(id.startsWith("button.")&&(uid.endsWith("_"+key)||id.endsWith("_"+key))){if(found!=null)return null;found=id;}}return found;}
  boolean available(String id){JSONObject s=states.get(id);return s!=null&&!"unavailable".equals(s.optString("state"));}
- void invoke(String key,String label){checkRoute();String id=command(key);if(!ready||id==null||!available(id)||requests.containsValue("command")){a.notice("Команда сейчас недоступна");return;}
-  new AlertDialog.Builder(a).setTitle(label+"?").setMessage(display(selected)+" · Home Assistant"+("autolaunch_on".equals(key)?"\nНе запускайте двигатель в закрытом помещении.":"")).setNegativeButton("Отмена",null).setPositiveButton("Отправить",(d,w)->{
-   checkRoute();if(!ready||!id.equals(command(key))||!available(id)||requests.containsValue("command")){a.notice("Соединение изменилось. Повторите вручную.");return;}
+ void invoke(String key,String label,boolean direct){checkRoute();String id=command(key);if(!ready||id==null||!available(id)||requests.containsValue("command")){a.notice("Команда сейчас недоступна");return;}
+  final int session=gen;final String device=selected;
+  Runnable sendNow=()->{
+   checkRoute();if(session!=gen||!device.equals(selected)||!ready||!id.equals(command(key))||!available(id)||requests.containsValue("command")){a.notice("Соединение изменилось. Повторите вручную.");return;}
    try{req("call_service","command","domain","button","service","press","target",obj("entity_id",id));a.notice("Команда передана в Home Assistant");queue();final int g=gen,request=seq;ui.postDelayed(()->{if(g==gen&&"command".equals(requests.remove(request))){a.notice("Нет ответа. Проверьте состояние, не повторяйте автоматически.");queue();}},20000);}catch(Exception e){failed("Не удалось отправить команду");}
-  }).show();
+  };
+  if(direct)sendNow.run();else new AlertDialog.Builder(a).setTitle(label+"?").setMessage(display(selected)+" · Home Assistant"+("autolaunch_on".equals(key)?"\nНе запускайте двигатель в закрытом помещении.":"")).setNegativeButton("Отмена",null).setPositiveButton("Отправить",(d,w)->sendNow.run()).show();
  }
  void queue(){if(attached&&!queued){queued=true;ui.postDelayed(redraw,300);}}
  int rank(JSONObject e){String id=e.optString("unique_id").toLowerCase(Locale.ROOT);String[] keys={"guard","engine","battery","fuel","temperature","gsm","door","gps"};for(int i=0;i<keys.length;i++)if(id.contains(keys[i]))return i;return 99;}
@@ -212,8 +214,8 @@ final class CloudScreen {
   for(String key:KEYS){String id=command(key);signature.append("|").append(id).append(":").append(id!=null&&available(id));}
   boolean rebuild=!signature.toString().equals(actionSignature);if(rebuild){actionSignature=signature.toString();actions.removeAllViews();ArrayList<String> ids=cars();if(ids.size()>1){Button choose=a.button("Выбрать автомобиль",false);actions.addView(choose);choose.setOnClickListener(v->{String[] names=new String[ids.size()];for(int i=0;i<names.length;i++)names[i]=display(ids.get(i));new AlertDialog.Builder(a).setTitle("Автомобиль").setItems(names,(d,k)->{selected=ids.get(k);p.edit().putString("cloud_device",selected).apply();render();}).show();});}
   boolean hold=p.getBoolean("hold_to_send",true);LinearLayout row=null;
-  for(int i=0;i<4;i++){final int k=i;if(i%2==0){row=new LinearLayout(a);actions.addView(row);}Button b=a.tile(i);b.setText(LABELS[i]);String id=command(KEYS[i]);b.setEnabled(ready&&id!=null&&available(id)&&!requests.containsValue("command"));b.setAlpha(b.isEnabled()?1f:.45f);LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,a.dp(106),1);lp.setMargins(a.dp(4),a.dp(4),a.dp(4),a.dp(4));row.addView(b,lp);if(hold){b.setOnClickListener(v->a.notice("Удерживайте кнопку"));b.setOnLongClickListener(v->{invoke(KEYS[k],LABELS[k]);return true;});}else b.setOnClickListener(v->invoke(KEYS[k],LABELS[k]));}
-  actions.addView(a.text(hold?"Удерживайте кнопку команды":"Нажмите кнопку команды",12,MainActivity.MUTED));}
+  for(int i=0;i<4;i++){final int k=i;if(i%2==0){row=new LinearLayout(a);actions.addView(row);}Button b=a.tile(i);b.setText(LABELS[i]);String id=command(KEYS[i]);b.setEnabled(ready&&id!=null&&available(id)&&!requests.containsValue("command"));b.setAlpha(b.isEnabled()?1f:.45f);LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,a.dp(106),1);lp.setMargins(a.dp(4),a.dp(4),a.dp(4),a.dp(4));row.addView(b,lp);((HoldButton)b).configure(hold,()->invoke(KEYS[k],LABELS[k],false),()->invoke(KEYS[k],LABELS[k],true));}
+  actions.addView(a.text(hold?"Касание — подтверждение · удержание 1,5 с — отправка":"Касание — подтверждение команды",12,MainActivity.MUTED));actions.addView(a.text("Не запускайте двигатель в закрытом помещении.",12,MainActivity.MUTED));}
   data.removeAllViews();
   renderDashboard();renderHeroMetrics();
  }

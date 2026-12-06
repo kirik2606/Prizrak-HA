@@ -93,9 +93,10 @@ public class MainActivity extends Activity {
   cloud=new CloudScreen(this);String restore=b==null?"":b.getString("page","");if("settings".equals(restore))settings();else if("cloud_settings".equals(restore))cloud.settings();else if("sms_settings".equals(restore))smsSettings();else if("controls".equals(restore))controls();else if("inbox".equals(restore))showInbox();else cloud.show();
  }
  @Override protected void onResume(){super.onResume();if(cloud!=null)cloud.resume();observe();if("inbox".equals(page))loadInbox();}
- @Override protected void onPause(){super.onPause();if(cloud!=null)cloud.pause();if(observing){getContentResolver().unregisterContentObserver(observer);observing=false;}}
+ @Override protected void onPause(){cancelHolds(root);super.onPause();if(cloud!=null)cloud.pause();if(observing){getContentResolver().unregisterContentObserver(observer);observing=false;}}
  @Override protected void onDestroy(){super.onDestroy();if(cloud!=null)cloud.close();if(receiver!=null)unregisterReceiver(receiver);}
  @Override protected void onActivityResult(int request,int result,Intent data){super.onActivityResult(request,result,data);if(cloud!=null)cloud.photoResult(request,result,data);}
+ void cancelHolds(View v){if(v instanceof HoldButton)((HoldButton)v).cancelHold();if(v instanceof android.view.ViewGroup){android.view.ViewGroup group=(android.view.ViewGroup)v;for(int i=0;i<group.getChildCount();i++)cancelHolds(group.getChildAt(i));}}
  void observe(){if(!observing&&granted(Manifest.permission.READ_SMS))try{getContentResolver().registerContentObserver(Telephony.Sms.CONTENT_URI,true,observer);observing=true;}catch(SecurityException ignored){}}
  boolean granted(String p){return checkSelfPermission(p)==PackageManager.PERMISSION_GRANTED;}
  int dp(float x){return (int)(getResources().getDisplayMetrics().density*x+.5f);}
@@ -117,39 +118,35 @@ public class MainActivity extends Activity {
  static final int[] ICONS={R.drawable.ic_lock,R.drawable.ic_unlock,R.drawable.ic_engine,R.drawable.ic_stop,R.drawable.ic_heat,R.drawable.ic_heat,R.drawable.ic_snow,R.drawable.ic_trunk,R.drawable.ic_search,R.drawable.ic_search_off,R.drawable.ic_alarm,R.drawable.ic_alarm_off,R.drawable.ic_shield_lock,R.drawable.ic_shield_unlock,R.drawable.ic_tool,R.drawable.ic_tool_off,R.drawable.ic_wallet};
  static final String[] TILE_LABELS={"На охрану","Снять с охраны","Автозапуск / продлить","Остановить автозапуск","Запуск с прогревом","Включить отопитель","Выключить отопитель","Открыть багажник","Поиск автомобиля","Остановить поиск","Включить тревогу","Выключить тревогу","Включить блокировку","Выключить блокировку","Сервисный режим: вкл.","Сервисный режим: выкл.","Баланс SIM"};
  Button tile(int index){
-  Button b=new Button(this);b.setAllCaps(false);b.setText(TILE_LABELS[index]);b.setContentDescription(COMMANDS[index][0]);b.setTextSize(14);b.setTextColor(TEXT);b.setGravity(Gravity.CENTER);b.setPadding(dp(8),dp(15),dp(8),dp(12));b.setMinHeight(dp(104));b.setMinimumHeight(dp(104));b.setStateListAnimator(null);
+  Button b=new HoldButton(this);b.setAllCaps(false);b.setText(TILE_LABELS[index]);b.setContentDescription(COMMANDS[index][0]);b.setTextSize(14);b.setTextColor(TEXT);b.setGravity(Gravity.CENTER);b.setPadding(dp(8),dp(15),dp(8),dp(12));b.setMinHeight(dp(104));b.setMinimumHeight(dp(104));b.setStateListAnimator(null);
   GradientDrawable bg=new GradientDrawable();bg.setColor(PANEL);bg.setCornerRadius(dp(16));bg.setStroke(dp(1),BORDER);
   b.setBackground(new RippleDrawable(ColorStateList.valueOf(ripple()),bg,null));
   Drawable icon=getDrawable(ICONS[index]).mutate();icon.setBounds(0,0,dp(34),dp(34));icon.setTint(ACCENT);
   b.setCompoundDrawables(null,icon,null,null);b.setCompoundDrawablePadding(dp(9));return b;
  }
  void controls(){
-  String n=prefs.getString("number","");base("controls","Управление","SMS → "+(n.isEmpty()?"номер не задан":n));final boolean hold=prefs.getBoolean("hold_to_send",true);status=text(hold?"Удерживайте кнопку для отправки SMS.":"Нажмите кнопку для отправки SMS.",14,MUTED);root.addView(status);
+  String n=prefs.getString("number","");base("controls","Управление","SMS → "+(n.isEmpty()?"номер не задан":n));final boolean hold=prefs.getBoolean("hold_to_send",true);status=text(hold?"Касание — подтверждение. Удержание 1,5 с — отправка SMS.":"Касание — подтверждение отправки SMS.",14,MUTED);root.addView(status);
   LinearLayout tiles=null;int col=0;
   for(int j=0;j<COMMANDS.length;j++){
    String heading=j==0?"Охрана":j==2?"Двигатель и отопитель":j==7?"Дополнительные команды":j==16?"Информация":null;
    if(heading!=null){if(tiles!=null&&col==1){View filler=new View(this);tiles.addView(filler,new LinearLayout.LayoutParams(0,1,1));}section(heading);col=0;}
    if(col==0){tiles=new LinearLayout(this);tiles.setOrientation(LinearLayout.HORIZONTAL);root.addView(tiles,new LinearLayout.LayoutParams(-1,-2));}
    final String[] c=COMMANDS[j];Button b=tile(j);LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,dp(112),1);lp.setMargins(dp(4),dp(4),dp(4),dp(4));tiles.addView(b,lp);col=(col+1)%2;
-   Runnable activate=()->{
-    if(prefs.getString("number","").isEmpty()){settings();return;}
-    if("1".equals(c[2]))new AlertDialog.Builder(this).setTitle(c[0]+"?").setMessage("Отправить команду сигнализации?"+(c[1].equals("825#On")?" Блокировка только на безопасно остановленном автомобиле.":c[1].equals("835#")||c[1].equals("834#")?" Не запускайте двигатель в закрытом помещении.":"")).setNegativeButton("Отмена",null).setPositiveButton("Отправить",(d,w)->requestSend(c[1],c[0])).show();else requestSend(c[1],c[0]);
-   };
-   if(hold){
-    b.setOnClickListener(v->notice("Удерживайте кнопку для отправки SMS."));
-    b.setOnLongClickListener(v->{activate.run();return true;});
-   }else{b.setOnClickListener(v->activate.run());b.setLongClickable(false);}
+   Runnable sendNow=()->{if(prefs.getString("number","").isEmpty()){smsSettings();return;}requestSend(c[1],c[0]);};
+   Runnable confirm=()->{if(prefs.getString("number","").isEmpty()){smsSettings();return;}
+    new AlertDialog.Builder(this).setTitle(c[0]+"?").setMessage("Отправить SMS сигнализации?"+(c[1].equals("825#On")?" Блокировка только на безопасно остановленном автомобиле.":c[1].equals("835#")||c[1].equals("834#")?" Не запускайте двигатель в закрытом помещении.":"")).setNegativeButton("Отмена",null).setPositiveButton("Отправить",(d,w)->sendNow.run()).show();};
+   ((HoldButton)b).configure(hold,confirm,sendNow);
 
   }if(tiles!=null&&col==1){View filler=new View(this);tiles.addView(filler,new LinearLayout.LayoutParams(0,1,1));}
-  root.addView(text("Доступность команд зависит от модели сигнализации.",13,MUTED));
+  root.addView(text("Доступность команд зависит от модели сигнализации. Не запускайте двигатель в закрытом помещении. Блокировка — только на безопасно остановленном автомобиле.",13,MUTED));
  }
  void settings(){
   base("settings","Настройки","Подключения и оформление");
   settingsEntry("Home Assistant",prefs.contains("cloud_cipher")?"Адреса сервера · Wi-Fi · токен":"Подключение не настроено",R.drawable.ic_signal,()->cloud.settings());
   settingsEntry("SMS",prefs.contains("cipher")?"Номер SIM · GSM-код · формат SMS":"Резервное управление не настроено",R.drawable.ic_nav_sms,()->smsSettings());
   appearance();int from=root.getChildCount();
-  Switch hold=new Switch(this);hold.setText("Отправка длительным нажатием");hold.setTextColor(TEXT);hold.setChecked(prefs.getBoolean("hold_to_send",true));hold.setMinHeight(dp(52));root.addView(hold);
-  root.addView(text("Защита от случайной отправки команды через Home Assistant и SMS.",13,MUTED));hold.setOnCheckedChangeListener((v,checked)->prefs.edit().putBoolean("hold_to_send",checked).apply());wrapCard(from,"Управление",R.drawable.ic_lock);
+  Switch hold=new Switch(this);hold.setText("Быстрая отправка удержанием");hold.setTextColor(TEXT);hold.setChecked(prefs.getBoolean("hold_to_send",true));hold.setMinHeight(dp(52));root.addView(hold);
+  root.addView(text("Удержание 1,5 секунды с анимацией — без дополнительного подтверждения. Короткое касание всегда открывает подтверждение. Если выключить, остаётся только касание с подтверждением.",13,MUTED));hold.setOnCheckedChangeListener((v,checked)->prefs.edit().putBoolean("hold_to_send",checked).apply());wrapCard(from,"Управление",R.drawable.ic_lock);
  }
  void settingsEntry(String title,String subtitle,int icon,Runnable open){
   LinearLayout card=new LinearLayout(this);card.setGravity(Gravity.CENTER_VERTICAL);card.setPadding(dp(16),dp(14),dp(16),dp(14));GradientDrawable bg=panel(PANEL,18);bg.setStroke(dp(1),BORDER);card.setBackground(new RippleDrawable(ColorStateList.valueOf(ripple()),bg,null));ImageView image=new ImageView(this);image.setImageResource(icon);image.setColorFilter(ACCENT);card.addView(image,new LinearLayout.LayoutParams(dp(28),dp(28)));LinearLayout labels=vertical();labels.setPadding(dp(14),0,dp(8),0);TextView titleView=text(title,18,TEXT);titleView.setTypeface(null,Typeface.BOLD);labels.addView(titleView);labels.addView(text(subtitle,13,MUTED));card.addView(labels,new LinearLayout.LayoutParams(0,-2,1));TextView arrow=text("›",27,MUTED);card.addView(arrow);LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.setMargins(0,dp(5),0,dp(5));root.addView(card,lp);card.setFocusable(true);card.setOnClickListener(v->open.run());
