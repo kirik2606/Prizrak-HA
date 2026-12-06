@@ -25,7 +25,7 @@ final class CloudScreen {
  final HashMap<Integer,String> requests=new HashMap<>();
  WebSocket ws; int seq,gen,attempt; boolean active,ready,attached,blocked,all,queued,photoPicking;
  String selected,message="Не подключено"; long last;
- LinearLayout actions,data; TextView name,status; 
+ LinearLayout actions,data,vehicleStatus; TextView name,status; String actionSignature=""; 
  final Runnable retry=()->connect(), redraw=()->{queued=false;render();};
  static final String[] KEYS={"guard_on","guard_off","autolaunch_on","autolaunch_off"}, LABELS={"На охрану","Снять с охраны","Автозапуск / продлить","Остановить автозапуск"};
  CloudScreen(MainActivity activity){a=activity;p=a.prefs;selected=p.getString("cloud_device","");}
@@ -36,13 +36,14 @@ final class CloudScreen {
   ImageView photo=new ImageView(a);photo.setScaleType(ImageView.ScaleType.FIT_CENTER);photo.setContentDescription("Автомобиль");
   File f=new File(a.getFilesDir(),"car_photo.jpg");Bitmap b=f.exists()?BitmapFactory.decodeFile(f.getPath()):null;if(b!=null)photo.setImageBitmap(b);else photo.setImageResource(R.drawable.car_default);
   a.root.addView(photo,new LinearLayout.LayoutParams(-1,a.dp(160)));
-  actions=a.vertical();a.root.addView(actions);
+  vehicleStatus=new LinearLayout(a);a.root.addView(vehicleStatus);
+  actionSignature="";actions=a.vertical();a.root.addView(actions);
   LinearLayout bar=new LinearLayout(a);Button toggle=a.button("Все датчики",false),settings=a.button("Подключение",false);
   bar.addView(toggle,new LinearLayout.LayoutParams(0,-2,1));bar.addView(settings,new LinearLayout.LayoutParams(0,-2,1));a.root.addView(bar);
   toggle.setOnClickListener(v->{all=!all;toggle.setText(all?"Основные":"Все датчики");render();});settings.setOnClickListener(v->settings());
   data=a.vertical();a.root.addView(data);render();if(active&&ws==null&&!blocked)connect();
  }
- void detach(){attached=false;ui.removeCallbacks(redraw);queued=false;data=null;actions=null;}
+ void detach(){attached=false;ui.removeCallbacks(redraw);queued=false;data=null;actions=null;vehicleStatus=null;actionSignature="";}
  void resume(){active=true;if(ws==null&&!blocked)connect();}
  void pause(){active=false;ui.removeCallbacks(retry);disconnect("Соединение приостановлено");}
  void close(){pause();client.dispatcher().executorService().shutdown();client.connectionPool().evictAll();}
@@ -139,13 +140,41 @@ final class CloudScreen {
  void queue(){if(attached&&!queued){queued=true;ui.postDelayed(redraw,300);}}
  int rank(JSONObject e){String id=e.optString("unique_id").toLowerCase(Locale.ROOT);String[] keys={"guard","engine","battery","fuel","temperature","gsm","door","gps"};for(int i=0;i<keys.length;i++)if(id.contains(keys[i]))return i;return 99;}
  String label(JSONObject e,JSONObject s){JSONObject at=s.optJSONObject("attributes");String n=e.optString("name","");if(n.isEmpty()||"null".equals(n))n=e.optString("original_name","");if(n.isEmpty()||"null".equals(n))n=at==null?s.optString("entity_id"):at.optString("friendly_name",s.optString("entity_id"));return n;}
+ String stateOf(String domain,String key){
+  String found=null;for(JSONObject e:entities.values()){if(!belongs(e))continue;String id=e.optString("entity_id"),uid=e.optString("unique_id");if(!id.startsWith(domain+"."))continue;
+   if(uid.endsWith("_"+key)||id.endsWith("_"+key)){JSONObject s=states.get(id);if(s==null)continue;if(found!=null)return "";found=s.optString("state","");}}
+  return found==null?"":found;
+ }
+ void statusCard(String title,String value,String detail,int icon,int color){
+  LinearLayout card=a.vertical();card.setPadding(a.dp(12),a.dp(10),a.dp(12),a.dp(10));GradientDrawable bg=new GradientDrawable();bg.setColor(MainActivity.PANEL);bg.setCornerRadius(a.dp(14));card.setBackground(bg);
+  ImageView im=new ImageView(a);im.setImageResource(icon);im.setColorFilter(color);card.addView(im,new LinearLayout.LayoutParams(a.dp(28),a.dp(28)));
+  card.addView(a.text(title,12,MainActivity.MUTED));TextView v=a.text(value,18,color);v.setTypeface(null,Typeface.BOLD);card.addView(v);card.addView(a.text(detail,12,MainActivity.MUTED));LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-2,1);lp.setMargins(a.dp(4),a.dp(4),a.dp(4),a.dp(4));vehicleStatus.addView(card,lp);
+ }
+ void renderVehicleStatus(){
+  if(vehicleStatus==null)return;vehicleStatus.removeAllViews();int neutral=MainActivity.MUTED,good=MainActivity.ACCENT,amber=0xffffc477;
+  String conn=stateOf("binary_sensor","connection"),lock=stateOf("binary_sensor","central_lock"),guard=stateOf("binary_sensor","guard"),ignition=stateOf("binary_sensor","ignition"),rpm=stateOf("sensor","rpm");
+  boolean stale=!ready||"off".equals(conn)||"unavailable".equals(conn)||"unknown".equals(conn);
+  String suffix=stale?" · неактуально":"";
+  String lockText="off".equals(lock)?"Закрыт":"on".equals(lock)?"Открыт":"Нет данных";
+  String guardText="on".equals(guard)?"Под охраной":"off".equals(guard)?"Снят с охраны":"Охрана: нет данных";
+  statusCard("Центральный замок",lockText,guardText+suffix,"off".equals(lock)?R.drawable.ic_lock:R.drawable.ic_unlock,stale?neutral:"off".equals(lock)?good:"on".equals(lock)?amber:neutral);
+  String engine="Нет данных",detail="Обороты неизвестны";int color=neutral,icon=R.drawable.ic_engine;
+  try{double speed=Double.parseDouble(rpm);if(!Double.isNaN(speed)&&!Double.isInfinite(speed)&&speed>=0){boolean running=speed>0;engine=running?"Заведён":"Заглушён";color=running?good:neutral;icon=running?R.drawable.ic_engine:R.drawable.ic_stop;detail=rpm+" об/мин";}}
+  catch(NumberFormatException ignored){}
+  if("Нет данных".equals(engine)){if("on".equals(ignition)){engine="Зажигание вкл.";detail="Работа мотора не подтверждена";color=amber;}else if("off".equals(ignition)){engine="Зажигание выкл.";detail="Обороты неизвестны";}}
+  statusCard("Двигатель",engine,detail+suffix,icon,stale?neutral:color);
+ }
  void render(){
   if(!attached||data==null||actions==null)return;String alias=p.getString("cloud_name","");name.setText(alias.isEmpty()?display(selected):alias);
   status.setText(message+(last>0?"\nПолучено: "+new java.text.SimpleDateFormat("dd.MM HH:mm:ss",Locale.getDefault()).format(new Date(last)):"")+(ready?"":" · данные могут устареть"));status.setTextColor(ready?MainActivity.ACCENT:MainActivity.MUTED);
-  actions.removeAllViews();data.removeAllViews();ArrayList<String> ids=cars();if(ids.size()>1){Button choose=a.button("Выбрать автомобиль",false);actions.addView(choose);choose.setOnClickListener(v->{String[] names=new String[ids.size()];for(int i=0;i<names.length;i++)names[i]=display(ids.get(i));new AlertDialog.Builder(a).setTitle("Автомобиль").setItems(names,(d,k)->{selected=ids.get(k);p.edit().putString("cloud_device",selected).apply();render();}).show();});}
+  renderVehicleStatus();
+  StringBuilder signature=new StringBuilder(selected).append("|").append(ready).append("|").append(requests.containsValue("command")).append("|").append(p.getBoolean("hold_to_send",true)).append("|").append(cars().toString());
+  for(String key:KEYS){String id=command(key);signature.append("|").append(id).append(":").append(id!=null&&available(id));}
+  boolean rebuild=!signature.toString().equals(actionSignature);if(rebuild){actionSignature=signature.toString();actions.removeAllViews();ArrayList<String> ids=cars();if(ids.size()>1){Button choose=a.button("Выбрать автомобиль",false);actions.addView(choose);choose.setOnClickListener(v->{String[] names=new String[ids.size()];for(int i=0;i<names.length;i++)names[i]=display(ids.get(i));new AlertDialog.Builder(a).setTitle("Автомобиль").setItems(names,(d,k)->{selected=ids.get(k);p.edit().putString("cloud_device",selected).apply();render();}).show();});}
   boolean hold=p.getBoolean("hold_to_send",true);LinearLayout row=null;
   for(int i=0;i<4;i++){final int k=i;if(i%2==0){row=new LinearLayout(a);actions.addView(row);}Button b=a.tile(i);b.setText(LABELS[i]);String id=command(KEYS[i]);b.setEnabled(ready&&id!=null&&available(id)&&!requests.containsValue("command"));b.setAlpha(b.isEnabled()?1f:.45f);LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,a.dp(106),1);lp.setMargins(a.dp(4),a.dp(4),a.dp(4),a.dp(4));row.addView(b,lp);if(hold){b.setOnClickListener(v->a.notice("Удерживайте кнопку"));b.setOnLongClickListener(v->{invoke(KEYS[k],LABELS[k]);return true;});}else b.setOnClickListener(v->invoke(KEYS[k],LABELS[k]));}
-  actions.addView(a.text(hold?"Удерживайте кнопку команды":"Нажмите кнопку команды",12,MainActivity.MUTED));
+  actions.addView(a.text(hold?"Удерживайте кнопку команды":"Нажмите кнопку команды",12,MainActivity.MUTED));}
+  data.removeAllViews();
   ArrayList<JSONObject> ss=new ArrayList<>();for(JSONObject e:entities.values()){String id=e.optString("entity_id");if(belongs(e)&&!id.startsWith("button.")&&states.containsKey(id))ss.add(e);}Collections.sort(ss,(x,y)->Integer.compare(rank(x),rank(y)));
   data.addView(a.text(all?"Все датчики":"Основные показатели",18,MainActivity.ACCENT));if(ss.isEmpty()){data.addView(a.text("Показания пока недоступны",14,MainActivity.MUTED));return;}
   int n=0;LinearLayout r=null;for(JSONObject e:ss){if(!all&&n>=8)break;JSONObject s=states.get(e.optString("entity_id")),at=s.optJSONObject("attributes");String value=s.optString("state","—");if(at!=null){String unit=at.optString("unit_of_measurement","");if(!unit.isEmpty()&&!"null".equals(unit))value+=" "+unit;}

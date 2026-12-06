@@ -56,8 +56,10 @@ public class MainActivity extends Activity {
   TextView brand=text("ПРИЗРАК / CLOUD",14,ACCENT);brand.setTypeface(null,Typeface.BOLD);shell.addView(brand);
   TextView h=text(title,28,TEXT);h.setTypeface(null,Typeface.BOLD);shell.addView(h);shell.addView(text(sub,14,MUTED));
   ScrollView scroll=new ScrollView(this);scroll.setFillViewport(true);root=vertical();root.setPadding(0,dp(8),0,dp(8));scroll.addView(root);shell.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
-  LinearLayout nav=new LinearLayout(this);String[] names={"Авто","SMS","Входящие","Настр."},ids={"cloud","controls","inbox","settings"};
-  for(int j=0;j<4;j++){final int k=j;Button b=button(names[j],id.equals(ids[j]));b.setTextSize(12);nav.addView(b,new LinearLayout.LayoutParams(0,-2,1));b.setOnClickListener(v->{if(k==0)cloud.show();else if(k==1)controls();else if(k==2)showInbox();else settings();});}
+  LinearLayout nav=new LinearLayout(this);String[] names={"Автомобиль","SMS-команды","Входящие SMS","Настройки"},ids={"cloud","controls","inbox","settings"};int[] icons={R.drawable.ic_nav_car,R.drawable.ic_nav_sms,R.drawable.ic_nav_inbox,R.drawable.ic_nav_settings};
+  View line=new View(this);line.setBackgroundColor(0xff304453);shell.addView(line,new LinearLayout.LayoutParams(-1,dp(1)));
+  for(int j=0;j<4;j++){final int k=j;boolean active=id.equals(ids[j])||(j==3&&id.equals("cloud_settings"));ImageButton b=new ImageButton(this);b.setImageResource(icons[j]);b.setColorFilter(active?ACCENT:MUTED);b.setScaleType(ImageView.ScaleType.CENTER_INSIDE);b.setPadding(dp(13),dp(13),dp(13),dp(13));b.setContentDescription(names[j]);if(Build.VERSION.SDK_INT>=26)b.setTooltipText(names[j]);b.setSelected(active);
+   GradientDrawable bg=new GradientDrawable();bg.setColor(active?PANEL:BG);bg.setCornerRadius(dp(14));b.setBackground(new RippleDrawable(ColorStateList.valueOf(0x4467d9b6),bg,null));LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,dp(58),1);lp.setMargins(dp(4),dp(6),dp(4),dp(2));nav.addView(b,lp);b.setOnClickListener(v->{if(k==0)cloud.show();else if(k==1)controls();else if(k==2)showInbox();else settings();});}
   shell.addView(nav);setContentView(shell);
  }
  void section(String s){TextView t=text(s,17,ACCENT);t.setTypeface(null,Typeface.BOLD);root.addView(t);}
