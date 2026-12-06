@@ -12,11 +12,16 @@ import java.util.*;
 public abstract class VehicleWidgets extends AppWidgetProvider {
  static final String CACHE="vehicle_widget_snapshot",REFRESH="ru.prizrak.sms.WIDGET_REFRESH";
  static final String[] KEYS={"driver_door","front_pass_door","rear_left_door","rear_right_door","hood","trunk","central_lock","guard","rpm","connection"};
- static final Class<?>[] PROVIDERS={Large.class,Car.class,Open.class,Close.class};
+ static final Class<?>[] PROVIDERS={Large.class,Car.class,Open.class,Close.class,Start.class,Stop.class};
+ static final String[] ACTIONS={"open","close","start","stop"}, LABELS={"Открыть","Закрыть","Автозапуск","Остановить"};
+ static final int[] ICONS={R.drawable.ic_unlock,R.drawable.ic_lock,R.drawable.ic_engine,R.drawable.ic_stop};
+ static final int[] BUTTONS={R.id.widget_open,R.id.widget_close,R.id.widget_start,R.id.widget_stop};
  public static final class Large extends VehicleWidgets{int kind(){return 0;}}
  public static final class Car extends VehicleWidgets{int kind(){return 1;}}
  public static final class Open extends VehicleWidgets{int kind(){return 2;}}
  public static final class Close extends VehicleWidgets{int kind(){return 3;}}
+ public static final class Start extends VehicleWidgets{int kind(){return 4;}}
+ public static final class Stop extends VehicleWidgets{int kind(){return 5;}}
  abstract int kind();
  @Override public void onUpdate(Context c,AppWidgetManager m,int[] ids){for(int id:ids)draw(c,m,id,kind());if(kind()<2)WidgetRead.request(c,goAsync());}
  @Override public void onReceive(Context c,Intent i){if(REFRESH.equals(i.getAction())){WidgetRead.request(c,goAsync());return;}super.onReceive(c,i);}
@@ -28,10 +33,32 @@ public abstract class VehicleWidgets extends AppWidgetProvider {
  static PendingIntent launch(Context c,int id,String action,String device){Intent i=new Intent(c,MainActivity.class).setAction("ru.prizrak.sms.WIDGET."+action).setData(android.net.Uri.parse("prizrak-widget://"+id+"/"+action)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_CLEAR_TOP|Intent.FLAG_ACTIVITY_SINGLE_TOP).putExtra("widget_action",action).putExtra("widget_device",device);return PendingIntent.getActivity(c,id,i,PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);}
  static PendingIntent read(Context c,int id,int kind){Intent i=new Intent(c,PROVIDERS[kind]).setAction(REFRESH).setData(android.net.Uri.parse("prizrak-widget://"+id+"/refresh"));return PendingIntent.getBroadcast(c,id,i,PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);}
  static Bitmap image(Context c,String[] doors,boolean stale,String lock,String guard,int engine){VehicleDiagram view=new VehicleDiagram(c);view.update(doors,stale,lock,guard,engine,"");int width=240,height=252;view.measure(View.MeasureSpec.makeMeasureSpec(width,View.MeasureSpec.EXACTLY),View.MeasureSpec.makeMeasureSpec(height,View.MeasureSpec.EXACTLY));view.layout(0,0,width,height);Bitmap b=Bitmap.createBitmap(width,height,Bitmap.Config.ARGB_8888);view.draw(new Canvas(b));return b;}
- static void draw(Context c,AppWidgetManager m,int id,int kind){SharedPreferences p=c.getSharedPreferences(CACHE,0);String device=p.getString("device","");long time=p.getLong("received",0);String selected=c.getSharedPreferences("settings",0).getString("cloud_device","");boolean valid=!device.isEmpty()&&device.equals(selected)&&time>0;boolean stale=!valid||p.getBoolean("stale",true)||System.currentTimeMillis()-time>120000||System.currentTimeMillis()<time;String guard=valid?p.getString("guard",""):"",lock=valid?p.getString("central_lock",""):"";String[] doors=new String[6];for(int i=0;i<6;i++)doors[i]=valid?p.getString(KEYS[i],""):"";int engine=-1;try{double rpm=Double.parseDouble(p.getString("rpm",""));if(valid&&!Double.isNaN(rpm)&&!Double.isInfinite(rpm)&&rpm>=0)engine=rpm>0?1:0;}catch(Exception ignored){}
-  int layout=kind==0?R.layout.widget_large:kind==1?R.layout.widget_car:R.layout.widget_button;RemoteViews v=new RemoteViews(c.getPackageName(),layout);
-  if(kind<=1){v.setImageViewBitmap(R.id.widget_car,image(c,doors,stale,lock,guard,engine));v.setTextViewText(R.id.widget_time,valid?"HA · "+new SimpleDateFormat("dd.MM HH:mm",Locale.getDefault()).format(new Date(time)):"Нет данных");v.setOnClickPendingIntent(R.id.widget_car,read(c,id,kind));v.setOnClickPendingIntent(R.id.widget_time,read(c,id,kind));if(kind==0){v.setOnClickPendingIntent(R.id.widget_open,launch(c,id,"open",selected));v.setOnClickPendingIntent(R.id.widget_close,launch(c,id,"close",selected));}}
-  else{boolean open=kind==2;v.setTextViewText(R.id.widget_button,open?"Открыть":"Закрыть");v.setImageViewResource(R.id.widget_button_icon,open?R.drawable.ic_unlock:R.drawable.ic_lock);v.setOnClickPendingIntent(R.id.widget_button_root,launch(c,id,open?"open":"close",selected));}
-  m.updateAppWidget(id,v);
+ static void draw(Context c,AppWidgetManager m,int id,int kind){
+  Bundle options=m.getAppWidgetOptions(id);
+  if(Build.VERSION.SDK_INT>=31){try{ArrayList<android.util.SizeF> sizes=options.getParcelableArrayList(AppWidgetManager.OPTION_APPWIDGET_SIZES);if(sizes!=null&&!sizes.isEmpty()&&sizes.size()<=16){Map<android.util.SizeF,RemoteViews> layouts=new LinkedHashMap<>();for(android.util.SizeF size:sizes)if(size!=null&&size.getWidth()>0&&size.getHeight()>0)layouts.put(size,layout(c,id,kind,size.getWidth(),size.getHeight()));if(!layouts.isEmpty()){m.updateAppWidget(id,new RemoteViews(layouts));return;}}}catch(Exception ignored){}}
+  float width=options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH,kind==0?220:kind==1?110:56),height=options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT,kind==0?220:kind==1?110:56);
+  m.updateAppWidget(id,layout(c,id,kind,width,height));
+ }
+ static RemoteViews layout(Context c,int id,int kind,float width,float height){
+  SharedPreferences p=c.getSharedPreferences(CACHE,0);String device=p.getString("device","");long time=p.getLong("received",0);String selected=c.getSharedPreferences("settings",0).getString("cloud_device","");
+  boolean valid=!device.isEmpty()&&device.equals(selected)&&time>0;boolean stale=!valid||p.getBoolean("stale",true)||System.currentTimeMillis()-time>120000||System.currentTimeMillis()<time;String guard=valid?p.getString("guard",""):"",lock=valid?p.getString("central_lock",""):"";
+  String[] doors=new String[6];for(int i=0;i<6;i++)doors[i]=valid?p.getString(KEYS[i],""):"";int engine=-1;try{double rpm=Double.parseDouble(p.getString("rpm",""));if(valid&&!Double.isNaN(rpm)&&!Double.isInfinite(rpm)&&rpm>=0)engine=rpm>0?1:0;}catch(Exception ignored){}
+  int resource;boolean hasCar=false,hasTime=false,hasControls=false;
+  if(kind==0){
+   hasControls=true;
+   if(width>=270&&height>=126&&width>height*1.15f){resource=R.layout.widget_adaptive_wide;hasCar=true;hasTime=true;}
+   else if(width>=144&&height>=206){resource=R.layout.widget_large;hasCar=true;hasTime=true;}
+   else if(width>=224&&height<120){resource=R.layout.widget_adaptive_strip;}
+   else resource=R.layout.widget_adaptive_compact;
+  }else if(kind==1){resource=R.layout.widget_car;hasCar=true;hasTime=true;}
+  else if(width>=115&&height<100){resource=R.layout.widget_button_wide;}
+  else if(width<76||height<68){resource=R.layout.widget_button_icon;}
+  else resource=R.layout.widget_button;
+  RemoteViews v=new RemoteViews(c.getPackageName(),resource);
+  if(hasCar){v.setImageViewBitmap(R.id.widget_car,image(c,doors,stale,lock,guard,engine));v.setOnClickPendingIntent(R.id.widget_car,read(c,id,kind));}
+  if(hasTime){v.setTextViewText(R.id.widget_time,valid?"HA · "+new SimpleDateFormat("dd.MM HH:mm",Locale.getDefault()).format(new Date(time)):"Нет данных");v.setOnClickPendingIntent(R.id.widget_time,read(c,id,kind));if(kind==1&&height<74)v.setViewVisibility(R.id.widget_time,View.GONE);}
+  if(hasControls){for(int i=0;i<ACTIONS.length;i++){v.setOnClickPendingIntent(BUTTONS[i],launch(c,id,ACTIONS[i],selected));v.setContentDescription(BUTTONS[i],LABELS[i]);}}
+  if(kind>=2){int i=kind-2;v.setImageViewResource(R.id.widget_button_icon,ICONS[i]);v.setContentDescription(R.id.widget_button_root,LABELS[i]);if(resource!=R.layout.widget_button_icon){v.setTextViewText(R.id.widget_button,LABELS[i]);v.setTextViewTextSize(R.id.widget_button,android.util.TypedValue.COMPLEX_UNIT_SP,width>=150?14:12);}v.setOnClickPendingIntent(R.id.widget_button_root,launch(c,id,ACTIONS[i],selected));}
+  return v;
  }
 }
