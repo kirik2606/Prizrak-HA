@@ -34,7 +34,7 @@ public final class AppUpdates extends Worker {
  static File apk(Context c){return new File(folder(c),"release.apk");}
  static boolean auto(Context c){return prefs(c).getBoolean("auto_check",true);}
  static boolean download(Context c){return prefs(c).getBoolean("auto_download",true);}
- static void schedule(Context c){WorkManager wm=WorkManager.getInstance(c);if(!auto(c)){wm.cancelUniqueWork(DAILY);return;}Constraints constraints=new Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build();wm.enqueueUniquePeriodicWork(DAILY,ExistingPeriodicWorkPolicy.KEEP,new PeriodicWorkRequest.Builder(AppUpdates.class,24,TimeUnit.HOURS).setConstraints(constraints).build());}
+ static void schedule(Context c){WorkManager wm=WorkManager.getInstance(c);if(!LegalScreen.accepted(c)||!auto(c)){wm.cancelUniqueWork(DAILY);return;}Constraints constraints=new Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build();wm.enqueueUniquePeriodicWork(DAILY,ExistingPeriodicWorkPolicy.KEEP,new PeriodicWorkRequest.Builder(AppUpdates.class,24,TimeUnit.HOURS).setConstraints(constraints).build());}
  static void check(Context c,boolean forceDownload){
   OneTimeWorkRequest request=new OneTimeWorkRequest.Builder(AppUpdates.class).setInputData(new Data.Builder().putBoolean("manual",true).putBoolean("download",forceDownload).build()).build();
   prefs(c).edit().putString("manual_work_id",request.getId().toString()).apply();
@@ -63,7 +63,7 @@ public final class AppUpdates extends Worker {
   p.edit().putString("status",message).apply();return Result.success(new Data.Builder().putString("outcome",outcome).putString("message",message).putString("version",version).build());
  }
  void phase(SharedPreferences p,String message){p.edit().putString("status",message).apply();setProgressAsync(new Data.Builder().putString("phase",message).build());}
- @NonNull @Override public Result doWork(){Context c=getApplicationContext();SharedPreferences p=prefs(c);boolean manual=getInputData().getBoolean("manual",false);if(!manual&&!auto(c))return Result.success();synchronized(LOCK){try{
+ @NonNull @Override public Result doWork(){Context c=getApplicationContext();if(!LegalScreen.accepted(c))return Result.success();SharedPreferences p=prefs(c);boolean manual=getInputData().getBoolean("manual",false);if(!manual&&!auto(c))return Result.success();synchronized(LOCK){try{
   cleanup(c);phase(p,"Проверка обновлений…");String current=version(c);JSONObject j;
   try(Response response=HTTP.newCall(new Request.Builder().url(API).header("Accept","application/vnd.github+json").header("User-Agent","RAK-HA").build()).execute()){if(response.code()==404)return finish(p,"error","Релизы GitHub пока недоступны","");if(response.code()==403||response.code()==429)return finish(p,"error","GitHub ограничил число запросов. Попробуйте позже.","");if(!response.isSuccessful()||response.body()==null)throw new IOException();j=new JSONObject(response.body().string());}
   String tag=j.optString("tag_name",""),v=tag.startsWith("v")?tag.substring(1):tag;if(!v.matches("[0-9]{1,6}(\\.[0-9]{1,6}){1,3}")||!current.matches("[0-9]{1,6}(\\.[0-9]{1,6}){1,3}")||j.optBoolean("draft")||j.optBoolean("prerelease"))return finish(p,"error","Не удалось определить версию релиза","");
