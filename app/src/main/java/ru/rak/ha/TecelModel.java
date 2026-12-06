@@ -1,4 +1,4 @@
-package ru.prizrak.sms;
+package ru.rak.ha;
 import org.json.*;
 import java.util.*;
 /** Maps raw server values to the existing dashboard model. No fabricated zero/off. */

@@ -1,4 +1,4 @@
-package ru.prizrak.sms;
+package ru.rak.ha;
 import android.animation.ValueAnimator;
 import android.os.Build;
 import android.view.View;

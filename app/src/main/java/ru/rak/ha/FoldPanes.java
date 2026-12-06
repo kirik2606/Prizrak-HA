@@ -1,4 +1,4 @@
-package ru.prizrak.sms;
+package ru.rak.ha;
 import android.graphics.Rect;
 import android.view.*;
 import android.widget.*;

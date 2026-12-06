@@ -1,4 +1,4 @@
-package ru.prizrak.sms;
+package ru.rak.ha;
 import android.Manifest;
 import android.app.*;
 import android.content.*;
@@ -77,7 +77,7 @@ public class MainActivity extends Activity {
   Button random=button("Случайный цвет",false);layout.addView(random);random.setOnClickListener(v->{hue.setProgress(new Random().nextInt(360));sat.setProgress(65);value.setProgress(90);});
   new UiDialog(this).setTitle("Выбор цвета").setView(layout).setNegativeButton("Отмена",null).setPositiveButton("Применить",(dialog,k)->{int col=android.graphics.Color.HSVToColor(new float[]{hue.getProgress(),sat.getProgress()/100f,value.getProgress()/100f});prefs.edit().putInt("custom_color",col).putBoolean("custom_accent",true).apply();reopenSettings();}).show();
  }
- static final String SENT="ru.prizrak.sms.SENT",KEY="prizrak_gsm_v1";
+ static final String SENT="ru.rak.ha.SENT",KEY="rak_gsm_v1";
  SharedPreferences prefs; LinearLayout root,inbox; TextView status; String page="",lastMainPage="",pendingCode,pendingLabel; NavIsland navigation; boolean observing;
  BroadcastReceiver receiver;
  CloudScreen cloud; AppGate gate;String restorePage="cloud",widgetAction="",widgetDevice="";boolean resumed=false;final Set<Dialog> dialogs=new HashSet<>();final Handler widgetTimer=new Handler(Looper.getMainLooper());final Runnable widgetTimeout=()->{if(!widgetAction.isEmpty()){widgetAction="";notice("Нет свежего состояния автомобиля. Повторите вручную.");}};
@@ -93,7 +93,7 @@ public class MainActivity extends Activity {
   getWindow().setStatusBarColor(BG);getWindow().setNavigationBarColor(BG);getWindow().getDecorView().setSystemUiVisibility(LIGHT?(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR|(Build.VERSION.SDK_INT>=26?View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR:0)):0);getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
   receiver=new BroadcastReceiver(){@Override public void onReceive(Context c,Intent i){boolean ok=getResultCode()==RESULT_OK;if(ok){if("controls".equals(page)&&status!=null)status.setText("SMS отправлена · ответ во входящих");if(cloud!=null)cloud.startBurst();}else banner("SMS не отправлена","Ошибка отправки: "+getResultCode(),false);}};
   if(Build.VERSION.SDK_INT>=33)registerReceiver(receiver,new IntentFilter(SENT),Context.RECEIVER_NOT_EXPORTED);else registerReceiver(receiver,new IntentFilter(SENT));
-  AppUpdates.schedule(this);cloud=new CloudScreen(this);gate=new AppGate(this);if(b!=null){cloud.metricsPage=b.getBoolean("hero_page",false);lastMainPage=b.getString("last_main_page","");}restorePage=b==null?defaultPage():b.getString("page",defaultPage());if("ru.prizrak.sms.OPEN_UPDATES".equals(getIntent().getAction()))restorePage="updates";if("ru.prizrak.sms.OPEN_VEHICLE".equals(getIntent().getAction()))restorePage=haConfigured()?"cloud":"settings";if(gate.locked)gate.show();else restoreScreen();
+  AppUpdates.schedule(this);cloud=new CloudScreen(this);gate=new AppGate(this);if(b!=null){cloud.metricsPage=b.getBoolean("hero_page",false);lastMainPage=b.getString("last_main_page","");}restorePage=b==null?defaultPage():b.getString("page",defaultPage());if("ru.rak.ha.OPEN_UPDATES".equals(getIntent().getAction()))restorePage="updates";if("ru.rak.ha.OPEN_VEHICLE".equals(getIntent().getAction()))restorePage=haConfigured()?"cloud":"settings";if(gate.locked)gate.show();else restoreScreen();
  }
  boolean haConfigured(){return OnlineSettings.direct(prefs)?OnlineSettings.saved(prefs):OnlineSettings.haSaved(prefs);}
  boolean smsConfigured(){return prefs.contains("cipher")&&!prefs.getString("number","").trim().isEmpty();}
@@ -114,7 +114,7 @@ public class MainActivity extends Activity {
  void startUnlocked(){if(!resumed||gate.locked)return;if(haConfigured())cloud.resume();if(smsConfigured())observe();if("inbox".equals(page))loadInbox();if(!widgetAction.isEmpty()){widgetTimer.removeCallbacks(widgetTimeout);widgetTimer.postDelayed(widgetTimeout,15000);cloud.queue();}}
  void afterUnlock(){restoreScreen();startUnlocked();}
  void consumeWidgetAction(){if(gate==null||gate.locked||!resumed||widgetAction.isEmpty()||!cloud.ready||!"cloud".equals(page))return;String action=widgetAction,device=widgetDevice;widgetAction="";widgetTimer.removeCallbacks(widgetTimeout);if(device==null||device.isEmpty()||!device.equals(cloud.selected)){notice("Сначала выберите автомобиль в приложении.");return;}cloud.widgetCommand(action);}
- @Override protected void onNewIntent(Intent intent){super.onNewIntent(intent);if(intent!=null&&"ru.prizrak.sms.OPEN_VEHICLE".equals(intent.getAction())){restorePage=haConfigured()?"cloud":"settings";if(gate!=null&&!gate.locked)restoreScreen();return;}if(intent!=null&&"ru.prizrak.sms.OPEN_UPDATES".equals(intent.getAction())){restorePage="updates";if(gate!=null&&!gate.locked)AppUpdates.show(this);return;}if(intent==null||intent.getStringExtra("widget_action")==null)return;setIntent(new Intent(this,MainActivity.class));if(gate.enabled()){gate.locked=true;clearSystemBack();gate.show();if(resumed)gate.offerBiometric();}return;}
+ @Override protected void onNewIntent(Intent intent){super.onNewIntent(intent);if(intent!=null&&"ru.rak.ha.OPEN_VEHICLE".equals(intent.getAction())){restorePage=haConfigured()?"cloud":"settings";if(gate!=null&&!gate.locked)restoreScreen();return;}if(intent!=null&&"ru.rak.ha.OPEN_UPDATES".equals(intent.getAction())){restorePage="updates";if(gate!=null&&!gate.locked)AppUpdates.show(this);return;}if(intent==null||intent.getStringExtra("widget_action")==null)return;setIntent(new Intent(this,MainActivity.class));if(gate.enabled()){gate.locked=true;clearSystemBack();gate.show();if(resumed)gate.offerBiometric();}return;}
 
  // Android 13+ routes both edge gestures and system back buttons through this callback.
  Object systemBackCallback;

@@ -1,4 +1,4 @@
-package ru.prizrak.sms;
+package ru.rak.ha;
 import android.graphics.*;
 import android.os.SystemClock;
 import android.view.*;

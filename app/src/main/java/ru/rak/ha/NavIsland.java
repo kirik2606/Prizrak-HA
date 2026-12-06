@@ -1,4 +1,4 @@
-package ru.prizrak.sms;
+package ru.rak.ha;
 import android.animation.ValueAnimator;
 import android.content.res.ColorStateList;
 import android.graphics.*;

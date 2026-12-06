@@ -1,4 +1,4 @@
-package ru.prizrak.sms;
+package ru.rak.ha;
 import android.app.KeyguardManager;
 import android.content.Context;
 import android.content.SharedPreferences;

@@ -1,4 +1,4 @@
-package ru.prizrak.sms;
+package ru.rak.ha;
 import android.content.*;
 import android.net.*;
 import android.net.wifi.*;

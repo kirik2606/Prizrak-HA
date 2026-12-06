@@ -1,4 +1,4 @@
-package ru.prizrak.sms;
+package ru.rak.ha;
 import android.os.*;
 import android.util.Base64;
 import java.nio.charset.StandardCharsets;

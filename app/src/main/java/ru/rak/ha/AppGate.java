@@ -1,4 +1,4 @@
-package ru.prizrak.sms;
+package ru.rak.ha;
 import android.app.*;
 import android.content.*;
 import android.graphics.Typeface;
@@ -14,7 +14,7 @@ import javax.crypto.*;
 
 /** Application PIN, separate from the alarm GSM code; system biometric prompt with PIN fallback. */
 final class AppGate {
- static final String KEY="prizrak_app_lock_hmac_v1";
+ static final String KEY="rak_app_lock_hmac_v1";
  final MainActivity a;final SharedPreferences p;boolean locked,offered;CancellationSignal bio;
  EditText field;TextView error;View lockView;
  AppGate(MainActivity a){this.a=a;p=a.prefs;locked=enabled();}
