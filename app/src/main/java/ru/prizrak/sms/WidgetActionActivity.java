@@ -18,7 +18,7 @@ public final class WidgetActionActivity extends Activity {
  @Override protected void onStop(){super.onStop();if(!submitted){cancelBio();finish();}}
  @Override protected void onDestroy(){cancelBio();if(dialog!=null)dialog.dismiss();super.onDestroy();}
  void cancelBio(){CancellationSignal s=bio;bio=null;if(s!=null)s.cancel();}
- void send(){if(submitted||!resumed||!confirmed||prefs.contains("app_pin_mac")&&!authorized||!verifier.equals(prefs.getString("app_pin_mac","")))return;submitted=true;cancelBio();WidgetCommand.dispatch(this,action,device,verifier);if(dialog!=null)dialog.dismiss();finish();overridePendingTransition(0,0);}
+ void send(){if(submitted||!resumed||!confirmed||prefs.contains("app_pin_mac")&&!authorized||!verifier.equals(prefs.getString("app_pin_mac","")))return;submitted=true;cancelBio();if(dialog!=null){dialog.dismiss();dialog=null;}WidgetCommand.dispatch(this,action,device,verifier,()->{if(!isFinishing()){finish();overridePendingTransition(0,0);}});}
  int dp(float x){return (int)(getResources().getDisplayMetrics().density*x+.5f);}
  String label(){return VehicleWidgets.LABELS[WidgetCommand.index(action)];}
  String commandTitle(){switch(action){case "open":return "Снять автомобиль с охраны?";case "close":return "Поставить автомобиль на охрану?";case "start":return "Запустить двигатель?";default:return "Остановить двигатель?";}}
