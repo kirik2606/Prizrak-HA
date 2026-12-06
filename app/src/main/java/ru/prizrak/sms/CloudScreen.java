@@ -30,7 +30,7 @@ final class CloudScreen {
  static final String[] KEYS={"guard_on","guard_off","autolaunch_on","autolaunch_off"}, LABELS={"На охрану","Снять с охраны","Автозапуск / продлить","Остановить автозапуск"};
  CloudScreen(MainActivity activity){a=activity;p=a.prefs;selected=p.getString("cloud_device","");}
  void show(){
-  a.base("cloud","Автомобиль","Home Assistant · Cloud");attached=true;all=false;
+  a.base("cloud","Автомобиль","Home Assistant");attached=true;all=false;
   name=a.text("Автомобиль",23,MainActivity.TEXT);a.root.addView(name);
   status=a.text(message,14,MainActivity.MUTED);a.root.addView(status);
   hero=new SwipeCard(a,delta->{metricsPage=delta>0;switchHero();});hero.setOrientation(LinearLayout.VERTICAL);hero.setBackground(a.panel(MainActivity.PANEL,20));hero.setPadding(a.dp(5),a.dp(5),a.dp(5),a.dp(5));a.root.addView(hero);
@@ -42,7 +42,7 @@ final class CloudScreen {
   doorSummary=a.text("",13,MainActivity.MUTED);doorSummary.setGravity(Gravity.CENTER);heroCar.addView(doorSummary);
   heroMetrics=a.vertical();hero.addView(heroMetrics);
   heroDots=a.text("",12,MainActivity.ACCENT);heroDots.setGravity(Gravity.CENTER);heroDots.setPadding(0,a.dp(8),0,a.dp(8));a.root.addView(heroDots);heroDots.setOnClickListener(v->{metricsPage=!metricsPage;switchHero();});switchHero();
-  vehicleStatus=new LinearLayout(a);a.root.addView(vehicleStatus);
+
   actionSignature="";actions=a.vertical();a.root.addView(actions);
   LinearLayout bar=new LinearLayout(a);Button toggle=a.button("Все датчики",false),settings=a.button("Подключение",false);
   bar.addView(toggle,new LinearLayout.LayoutParams(0,-2,1));bar.addView(settings,new LinearLayout.LayoutParams(0,-2,1));a.root.addView(bar);
@@ -152,30 +152,15 @@ final class CloudScreen {
    if(uid.endsWith("_"+key)||id.endsWith("_"+key)){JSONObject s=states.get(id);if(s==null)continue;if(found!=null)return "";found=s.optString("state","");}}
   return found==null?"":found;
  }
- void statusCard(String title,String value,String detail,int icon,int color){
-  LinearLayout card=a.vertical();card.setPadding(a.dp(12),a.dp(10),a.dp(12),a.dp(10));GradientDrawable bg=new GradientDrawable();bg.setColor(MainActivity.PANEL);bg.setCornerRadius(a.dp(14));card.setBackground(bg);
-  ImageView im=new ImageView(a);im.setImageResource(icon);im.setColorFilter(color);card.addView(im,new LinearLayout.LayoutParams(a.dp(28),a.dp(28)));
-  card.addView(a.text(title,12,MainActivity.MUTED));TextView v=a.text(value,18,color);v.setTypeface(null,Typeface.BOLD);card.addView(v);card.addView(a.text(detail,12,MainActivity.MUTED));LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-2,1);lp.setMargins(a.dp(4),a.dp(4),a.dp(4),a.dp(4));vehicleStatus.addView(card,lp);
- }
  void renderVehicleStatus(){
-  if(vehicleStatus==null)return;vehicleStatus.removeAllViews();int neutral=MainActivity.MUTED,good=MainActivity.GOOD,amber=MainActivity.WARN;
+  if(diagram==null)return;int neutral=MainActivity.MUTED,good=MainActivity.GOOD,amber=MainActivity.WARN;
   String conn=stateOf("binary_sensor","connection"),lock=stateOf("binary_sensor","central_lock"),guard=stateOf("binary_sensor","guard"),ignition=stateOf("binary_sensor","ignition"),rpm=stateOf("sensor","rpm");
-  boolean stale=!ready||!"on".equals(conn);
-  if(diagram!=null){String[] doors=new String[6];String[] keys={"driver_door","front_pass_door","rear_left_door","rear_right_door","hood","trunk"};String[] labels={"водительская","передняя правая","задняя левая","задняя правая","капот","багажник"};ArrayList<String> open=new ArrayList<>();int known=0;for(int i=0;i<keys.length;i++){doors[i]=stateOf("binary_sensor",keys[i]);if("on".equals(doors[i])){open.add(labels[i]);known++;}else if("off".equals(doors[i]))known++;}
-   diagram.update(doors,stale);
-   String summary=open.isEmpty()?(known==6?"Все двери, капот и багажник закрыты":known==0?"":"Открытых среди известных нет · "+known+"/6"):"Открыто: "+android.text.TextUtils.join(", ",open)+(known<6?" · данные неполные":"");
-   doorSummary.setText((stale&&!summary.isEmpty()?"Последнее состояние · ":"")+summary);doorSummary.setVisibility(summary.isEmpty()?View.GONE:View.VISIBLE);doorSummary.setTextColor(stale?neutral:open.isEmpty()?(known==6?good:neutral):amber);}
-
-  String suffix=stale?" · неактуально":"";
-  String lockText="off".equals(lock)?"Закрыт":"on".equals(lock)?"Открыт":"Нет данных";
-  String guardText="on".equals(guard)?"Под охраной":"off".equals(guard)?"Снят с охраны":"Охрана: нет данных";
-  if(valid(lock))statusCard("Центральный замок",lockText,(valid(guard)?guardText:"")+suffix,"off".equals(lock)?R.drawable.ic_lock:R.drawable.ic_unlock,stale?neutral:"off".equals(lock)?good:"on".equals(lock)?amber:neutral);
-  else if(valid(guard))statusCard("Охрана",guardText,suffix,R.drawable.ic_shield_lock,stale?neutral:good);
-  String engine="Нет данных",detail="Обороты неизвестны";int color=neutral,icon=R.drawable.ic_engine;
-  try{double speed=Double.parseDouble(rpm);if(!Double.isNaN(speed)&&!Double.isInfinite(speed)&&speed>=0){boolean running=speed>0;engine=running?"Заведён":"Заглушён";color=running?good:neutral;icon=running?R.drawable.ic_engine:R.drawable.ic_stop;detail=rpm+" об/мин";}}
-  catch(NumberFormatException ignored){}
-  if("Нет данных".equals(engine)){if("on".equals(ignition)){engine="Зажигание вкл.";detail="Работа мотора не подтверждена";color=amber;}else if("off".equals(ignition)){engine="Зажигание выкл.";detail="Обороты неизвестны";}}
-  if(!"Нет данных".equals(engine))statusCard("Двигатель",engine,detail+suffix,icon,stale?neutral:color);
+  boolean stale=!ready||!"on".equals(conn);String[] doors=new String[6];String[] keys={"driver_door","front_pass_door","rear_left_door","rear_right_door","hood","trunk"};String[] labels={"водительская","передняя правая","задняя левая","задняя правая","капот","багажник"};ArrayList<String> open=new ArrayList<>();int known=0;for(int i=0;i<keys.length;i++){doors[i]=stateOf("binary_sensor",keys[i]);if("on".equals(doors[i])){open.add(labels[i]);known++;}else if("off".equals(doors[i]))known++;}
+  String engine="";int engineState=-1;try{double rev=Double.parseDouble(rpm);if(!Double.isNaN(rev)&&!Double.isInfinite(rev)&&rev>=0){engineState=rev>0?1:0;engine=rev>0?"Заведён":"Заглушён";}}catch(NumberFormatException ignored){}
+  if(engineState<0){if("on".equals(ignition)){engineState=2;engine="Зажигание вкл.";}else if("off".equals(ignition)){engineState=3;engine="Зажигание выкл.";}}
+  diagram.update(doors,stale,lock,guard,engineState,engine);
+  String summary=open.isEmpty()?(known==6?"Все двери, капот и багажник закрыты":known==0?"":"Открытых среди известных нет · "+known+"/6"):"Открыто: "+android.text.TextUtils.join(", ",open)+(known<6?" · данные неполные":"");
+  doorSummary.setText((stale&&!summary.isEmpty()?"Последнее состояние · ":"")+summary);doorSummary.setVisibility(summary.isEmpty()?View.GONE:View.VISIBLE);doorSummary.setTextColor(stale?neutral:open.isEmpty()?(known==6?good:neutral):amber);
  }
  void render(){
   if(!attached||data==null||actions==null)return;String alias=p.getString("cloud_name","");name.setText(alias.isEmpty()?display(selected):alias);

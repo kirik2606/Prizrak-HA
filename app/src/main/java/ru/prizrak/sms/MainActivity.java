@@ -26,16 +26,23 @@ import android.util.Base64;
 public class MainActivity extends Activity {
  static int BG=0xff101923,PANEL=0xff1d2b38,TEXT=0xffedf4f9,MUTED=0xffa8bac9,ACCENT=0xff67d9b6,BORDER=0xff304453,GOOD=0xff67d9b6,WARN=0xffffc477;
  static boolean LIGHT=false;
- static final int[] DARK_ACCENTS={0xff67d9b6,0xff85baff,0xffc7a6ff,0xffffbd80,0xfff49cb8};
- static final int[] LIGHT_ACCENTS={0xff08785f,0xff1859b4,0xff7141b1,0xffa64d10,0xffa92b61};
- static final String[] PALETTE_NAMES={"Мятный","Синий","Фиолетовый","Янтарный","Розовый"};
+ static final int[] DARK_ACCENTS={0xff67d9b6,0xff609fff,0xffa4acb5,0xffff9e43,0xffee6666,0xff96c765,0xff37c3d7,0xffe6c45c};
+ static final int[] LIGHT_ACCENTS={0xff08785f,0xff1859b4,0xff52616d,0xffa64d10,0xffb42626,0xff467317,0xff087987,0xff846600};
+ static final String[] PALETTE_NAMES={"Мятный","Синий","Графит","Оранжевый","Красный","Оливковый","Бирюзовый","Золотой"};
  void applyPalette(){
   String mode=prefs.getString("theme_mode","system");
   LIGHT="light".equals(mode)||("system".equals(mode)&&(getResources().getConfiguration().uiMode&android.content.res.Configuration.UI_MODE_NIGHT_MASK)!=android.content.res.Configuration.UI_MODE_NIGHT_YES);
   setTheme(LIGHT?android.R.style.Theme_Material_Light_NoActionBar:android.R.style.Theme_Material_NoActionBar);
   BG=LIGHT?0xfff1f4f7:0xff101923;PANEL=LIGHT?0xffffffff:0xff1d2b38;TEXT=LIGHT?0xff172732:0xffedf4f9;MUTED=LIGHT?0xff546471:0xffa8bac9;BORDER=LIGHT?0xffd5dfe6:0xff304453;GOOD=LIGHT?0xff08785f:0xff67d9b6;WARN=LIGHT?0xffa64d10:0xffffc477;
-  int i=Math.max(0,Math.min(PALETTE_NAMES.length-1,prefs.getInt("accent_index",0)));ACCENT=(LIGHT?LIGHT_ACCENTS:DARK_ACCENTS)[i];
+  int i=Math.max(0,Math.min(PALETTE_NAMES.length-1,prefs.getInt("accent_index",0)));ACCENT=prefs.getBoolean("custom_accent",false)?adjustAccent(prefs.getInt("custom_color",0xff609fff),LIGHT):(LIGHT?LIGHT_ACCENTS:DARK_ACCENTS)[i];
  }
+ static int adjustAccent(int color,boolean light){
+  float[] hsv=new float[3];android.graphics.Color.colorToHSV(color,hsv);int result=android.graphics.Color.HSVToColor(hsv);int bg=light?0xfff1f4f7:0xff101923;
+  for(int n=0;n<40&&contrast(result,bg)<4.5;n++){if(light)hsv[2]=Math.max(0,hsv[2]-.035f);else{hsv[2]=Math.min(1,hsv[2]+.035f);hsv[1]=Math.max(0,hsv[1]-.025f);}result=android.graphics.Color.HSVToColor(hsv);}return result;
+ }
+ static double luminance(int color){double sum=0;int[] v={android.graphics.Color.red(color),android.graphics.Color.green(color),android.graphics.Color.blue(color)};double[] weights={.2126,.7152,.0722};for(int i=0;i<3;i++){double x=v[i]/255.0;sum+=weights[i]*(x<=.04045?x/12.92:Math.pow((x+.055)/1.055,2.4));}return sum;}
+ static double contrast(int a,int b){double x=luminance(a),y=luminance(b);return (Math.max(x,y)+.05)/(Math.min(x,y)+.05);}
+ static int onAccent(int color){return contrast(color,0xff101923)>contrast(color,0xffffffff)?0xff101923:0xffffffff;}
  int ripple(){return (ACCENT&0x00ffffff)|0x33000000;}
  GradientDrawable panel(int color,int radius){GradientDrawable bg=new GradientDrawable();bg.setColor(color);bg.setCornerRadius(dp(radius));return bg;}
  void wrapCard(int from,String title,int icon){
@@ -51,11 +58,24 @@ public class MainActivity extends Activity {
   int from=root.getChildCount();String[] modes={"system","light","dark"},labels={"Системная","Светлая","Тёмная"};
   LinearLayout row=new LinearLayout(this);root.addView(row);String mode=prefs.getString("theme_mode","system");
   for(int i=0;i<modes.length;i++){final String chosen=modes[i];Button b=button(labels[i],mode.equals(chosen));b.setTextSize(12);row.addView(b,new LinearLayout.LayoutParams(0,-2,1));b.setOnClickListener(v->{prefs.edit().putString("theme_mode",chosen).apply();reopenSettings();});}
-  root.addView(text("Акцентный цвет",14,MUTED));LinearLayout colors=new LinearLayout(this);root.addView(colors);int sel=prefs.getInt("accent_index",0);
-  for(int i=0;i<PALETTE_NAMES.length;i++){final int k=i;Button b=new Button(this);b.setText(sel==i?"✓":"");b.setTextColor(LIGHT?0xffffffff:0xff101923);b.setContentDescription(PALETTE_NAMES[i]);b.setBackground(panel((LIGHT?LIGHT_ACCENTS:DARK_ACCENTS)[i],24));LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,dp(42),1);lp.setMargins(dp(4),dp(5),dp(4),dp(5));colors.addView(b,lp);b.setOnClickListener(v->{prefs.edit().putInt("accent_index",k).apply();reopenSettings();});}
-  root.addView(text(PALETTE_NAMES[Math.max(0,Math.min(4,sel))],12,MUTED));wrapCard(from,"Оформление",R.drawable.ic_nav_settings);
+  root.addView(text("Акцентный цвет",14,MUTED));int sel=prefs.getInt("accent_index",0);boolean custom=prefs.getBoolean("custom_accent",false);LinearLayout colors=null;
+  for(int i=0;i<PALETTE_NAMES.length;i++){if(i%4==0){colors=new LinearLayout(this);root.addView(colors);}final int k=i;Button b=new Button(this);int swatch=(LIGHT?LIGHT_ACCENTS:DARK_ACCENTS)[i];b.setText(!custom&&sel==i?"✓":"");b.setTextColor(onAccent(swatch));b.setContentDescription(PALETTE_NAMES[i]);b.setBackground(panel(swatch,24));LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,dp(42),1);lp.setMargins(dp(4),dp(5),dp(4),dp(5));colors.addView(b,lp);b.setOnClickListener(v->{prefs.edit().putInt("accent_index",k).putBoolean("custom_accent",false).apply();reopenSettings();});}
+  Button rainbow=button(custom?"✓  Свой цвет · изменить":"Свой цвет · выбрать из радуги",false);GradientDrawable spectrum=new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,new int[]{0xffa62c2c,0xffa45d20,0xff77791c,0xff167949,0xff167889,0xff3559a0,0xff803f96});spectrum.setCornerRadius(dp(14));rainbow.setBackground(spectrum);rainbow.setTextColor(0xffffffff);root.addView(rainbow);rainbow.setOnClickListener(v->chooseCustomColor());
+  root.addView(text(custom?"Свой цвет · "+String.format(Locale.ROOT,"#%06X",ACCENT&0xffffff):PALETTE_NAMES[Math.max(0,Math.min(PALETTE_NAMES.length-1,sel))],12,MUTED));wrapCard(from,"Оформление",R.drawable.ic_nav_settings);
  }
 
+ void chooseCustomColor(){
+  LinearLayout layout=vertical();layout.setPadding(dp(20),dp(12),dp(20),dp(8));float[] hsv=new float[3];android.graphics.Color.colorToHSV(prefs.getInt("custom_color",ACCENT),hsv);
+  TextView preview=text("",18,TEXT);preview.setGravity(Gravity.CENTER);layout.addView(preview,new LinearLayout.LayoutParams(-1,dp(54)));
+  SeekBar hue=new SeekBar(this),sat=new SeekBar(this),value=new SeekBar(this);hue.setMax(359);sat.setMax(100);value.setMax(100);hue.setProgress((int)hsv[0]);sat.setProgress((int)(hsv[1]*100));value.setProgress((int)(hsv[2]*100));
+  View rainbow=new View(this);rainbow.setBackground(new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,new int[]{0xffff0000,0xffffff00,0xff00ff00,0xff00ffff,0xff0000ff,0xffff00ff,0xffff0000}));layout.addView(rainbow,new LinearLayout.LayoutParams(-1,dp(12)));
+  layout.addView(text("Оттенок",14,MUTED));layout.addView(hue);layout.addView(text("Насыщенность",14,MUTED));layout.addView(sat);layout.addView(text("Яркость",14,MUTED));layout.addView(value);
+  Runnable update=()->{int raw=android.graphics.Color.HSVToColor(new float[]{hue.getProgress(),sat.getProgress()/100f,value.getProgress()/100f});int col=adjustAccent(raw,LIGHT);preview.setBackground(panel(col,12));preview.setTextColor(onAccent(col));preview.setText(String.format(Locale.ROOT,"#%06X",col&0xffffff));};
+  SeekBar.OnSeekBarChangeListener listener=new SeekBar.OnSeekBarChangeListener(){public void onProgressChanged(SeekBar b,int n,boolean user){update.run();}public void onStartTrackingTouch(SeekBar b){}public void onStopTrackingTouch(SeekBar b){}};
+  hue.setOnSeekBarChangeListener(listener);sat.setOnSeekBarChangeListener(listener);value.setOnSeekBarChangeListener(listener);update.run();
+  Button random=button("Случайный цвет",false);layout.addView(random);random.setOnClickListener(v->{hue.setProgress(new Random().nextInt(360));sat.setProgress(65);value.setProgress(90);});
+  new AlertDialog.Builder(this).setTitle("Свой цвет").setView(layout).setNegativeButton("Отмена",null).setPositiveButton("Применить",(dialog,k)->{int col=android.graphics.Color.HSVToColor(new float[]{hue.getProgress(),sat.getProgress()/100f,value.getProgress()/100f});prefs.edit().putInt("custom_color",col).putBoolean("custom_accent",true).apply();reopenSettings();}).show();
+ }
  static final String SENT="ru.prizrak.sms.SENT",KEY="prizrak_gsm_v1";
  SharedPreferences prefs; LinearLayout root,inbox; TextView status; String page="",pendingCode,pendingLabel; boolean observing;
  BroadcastReceiver receiver;
@@ -81,10 +101,10 @@ public class MainActivity extends Activity {
  int dp(float x){return (int)(getResources().getDisplayMetrics().density*x+.5f);}
  LinearLayout vertical(){LinearLayout l=new LinearLayout(this);l.setOrientation(1);return l;}
  TextView text(String s,int size,int color){TextView t=new TextView(this);t.setText(s);t.setTextSize(size);t.setTextColor(color);t.setPadding(0,dp(5),0,dp(5));return t;}
- Button button(String s,boolean a){Button b=new Button(this);b.setText(s);b.setAllCaps(false);b.setTextSize(15);b.setTextColor(a?(LIGHT?0xffffffff:0xff101923):TEXT);b.setBackgroundTintList(ColorStateList.valueOf(a?ACCENT:PANEL));b.setMinHeight(dp(52));return b;}
+ Button button(String s,boolean a){Button b=new Button(this);b.setText(s);b.setAllCaps(false);b.setTextSize(15);b.setTextColor(a?onAccent(ACCENT):TEXT);b.setBackgroundTintList(ColorStateList.valueOf(a?ACCENT:PANEL));b.setMinHeight(dp(52));return b;}
  void base(String id,String title,String sub){
   if(cloud!=null)cloud.detach();page=id;status=null;inbox=null;LinearLayout shell=vertical();shell.setBackgroundColor(BG);shell.setPadding(dp(16),dp(12),dp(16),dp(8));
-  TextView brand=text("ПРИЗРАК / CLOUD",14,ACCENT);brand.setTypeface(null,Typeface.BOLD);shell.addView(brand);
+  TextView brand=text("Prizrak HA",14,ACCENT);brand.setTypeface(null,Typeface.BOLD);shell.addView(brand);
   TextView h=text(title,28,TEXT);h.setTypeface(null,Typeface.BOLD);shell.addView(h);shell.addView(text(sub,14,MUTED));
   ScrollView scroll=new ScrollView(this);scroll.setFillViewport(true);root=vertical();root.setPadding(0,dp(8),0,dp(8));scroll.addView(root);shell.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
   LinearLayout nav=new LinearLayout(this);String[] names={"Автомобиль","SMS-команды","Входящие SMS","Настройки"},ids={"cloud","controls","inbox","settings"};int[] icons={R.drawable.ic_nav_car,R.drawable.ic_nav_sms,R.drawable.ic_nav_inbox,R.drawable.ic_nav_settings};

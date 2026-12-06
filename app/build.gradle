@@ -2,7 +2,7 @@ plugins { id 'com.android.application' }
 android {
  namespace 'ru.prizrak.sms'
  compileSdk 35
- defaultConfig { applicationId 'ru.prizrak.sms'; minSdk 23; targetSdk 34; versionCode 7; versionName '2.3' }
+ defaultConfig { applicationId 'ru.prizrak.sms'; minSdk 23; targetSdk 34; versionCode 8; versionName '2.4' }
  compileOptions { sourceCompatibility JavaVersion.VERSION_1_8; targetCompatibility JavaVersion.VERSION_1_8 }
 }
 
