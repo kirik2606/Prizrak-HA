@@ -51,13 +51,13 @@ jobs:
           printf '%s' "${SIGNING_SECRET#*:}" | base64 --decode > "$ks"
           unset SIGNING_SECRET
           "$ANDROID_HOME/build-tools/35.0.0/zipalign" -f -p 4 app/build/outputs/apk/release/app-release-unsigned.apk "$RUNNER_TEMP/prizrak-aligned.apk"
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" sign --ks "$ks" --ks-type PKCS12 --ks-key-alias prizrak --ks-pass env:SIGNING_PW --key-pass env:SIGNING_PW --out Prizrak-HA-v3.0.1.apk "$RUNNER_TEMP/prizrak-aligned.apk"
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" sign --ks "$ks" --ks-type PKCS12 --ks-key-alias prizrak --ks-pass env:SIGNING_PW --key-pass env:SIGNING_PW --out Prizrak-HA-v3.0.2.apk "$RUNNER_TEMP/prizrak-aligned.apk"
           unset SIGNING_PW
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs Prizrak-HA-v3.0.1.apk | tee "$RUNNER_TEMP/prizrak-cert.txt"
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs Prizrak-HA-v3.0.2.apk | tee "$RUNNER_TEMP/prizrak-cert.txt"
           grep -qi '0dc7a026cbf77b4f229e4c8c3eb811d2df7fc4e97e7e809f413b1baf6186d3ef' "$RUNNER_TEMP/prizrak-cert.txt"
       - name: Publish signed APK to private repository release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release view v3.0.1 >/dev/null 2>&1 || gh release create v3.0.1 --title 'Prizrak HA v3.0.1' --notes 'Интерфейс 3.0 и поддержка физического сгиба через Jetpack WindowManager; отдельные прокручиваемые панели.' --target "$GITHUB_SHA"
-          gh release upload v3.0.1 Prizrak-HA-v3.0.1.apk --clobber
+          gh release view v3.0.2 >/dev/null 2>&1 || gh release create v3.0.2 --title 'Prizrak HA v3.0.2' --notes 'Pull to refresh, ускоренное чтение состояний HA после команд, сохранение адаптивной компоновки.' --target "$GITHUB_SHA"
+          gh release upload v3.0.2 Prizrak-HA-v3.0.2.apk --clobber

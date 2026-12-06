@@ -32,14 +32,26 @@ final class CloudScreen {
  WebSocket ws; int seq,gen,attempt; boolean active,ready,attached,blocked,all,queued,photoPicking;
  String selected,message="Не подключено"; long last; String routeKey=""; boolean backupRoute,fallbackMain; EditText wifiEditor; boolean pickNearby;
  LinearLayout actions,data,vehicleStatus,heroCar,heroMetrics; SwipeCard hero; TextView heroDots,primaryTab,allTab; boolean metricsPage=false; TextView name,status,doorSummary; VehicleDiagram diagram; String actionSignature=""; 
+ static final long BURST_MS=30000,POLL_MS=2000,READ_TIMEOUT_MS=8000,MANUAL_TIMEOUT_MS=15000;
+ long burstUntil=0;boolean manualRefresh=false;int refreshRequest=-1;
  final Runnable retry=()->connect(), redraw=()->{queued=false;render();};
+ final Runnable burstTick=new Runnable(){public void run(){if(!active||SystemClock.elapsedRealtime()>=burstUntil){burstUntil=0;queue();return;}if(ready)readStates();ui.postDelayed(this,POLL_MS);}};
+ final Runnable manualTimeout=()->finishManual(false,"Не удалось обновить данные · проверьте соединение");
+ void startBurst(){if(!active)return;burstUntil=SystemClock.elapsedRealtime()+BURST_MS;ui.removeCallbacks(burstTick);ui.post(burstTick);queue();}
+ void stopBurst(){burstUntil=0;ui.removeCallbacks(burstTick);}
+ void finishManual(boolean ok,String error){if(!manualRefresh)return;manualRefresh=false;ui.removeCallbacks(manualTimeout);if(a.dashboardPanes!=null)a.dashboardPanes.refreshing(false);if(attached){if(ok)a.notice("Данные Home Assistant получены");else if(error!=null)a.notice(error);}queue();}
+ void manualUpdate(){if(!attached||!active||manualRefresh)return;manualRefresh=true;if(a.dashboardPanes!=null)a.dashboardPanes.refreshing(true);ui.removeCallbacks(manualTimeout);ui.postDelayed(manualTimeout,MANUAL_TIMEOUT_MS);
+  checkRoute();if(ready){readStates();return;}if(blocked){finishManual(false,"Проверьте токен и права Home Assistant");return;}if(p.getString("cloud_url","").isEmpty()){finishManual(false,"Сначала настройте Home Assistant");return;}if(ws==null){ui.removeCallbacks(retry);attempt=0;connect();}}
+ void readStates(){if(!active||!ready||refreshRequest>=0)return;
+  try{req("get_states","refresh_states");refreshRequest=seq;final int request=seq,session=gen;ui.postDelayed(()->{if(session!=gen||refreshRequest!=request)return;requests.remove(request);refreshRequest=-1;finishManual(false,"Home Assistant не ответил на обновление");},READ_TIMEOUT_MS);}catch(Exception e){refreshRequest=-1;failed("Не удалось получить данные Home Assistant");}}
+
  final Runnable networkWatch=new Runnable(){public void run(){if(!active)return;checkRoute();ui.postDelayed(this,3000);}};
  static final String[] KEYS={"guard_on","guard_off","autolaunch_on","autolaunch_off"}, LABELS={"На охрану","Снять с охраны","Автозапуск / продлить","Остановить автозапуск"};
  CloudScreen(MainActivity activity){a=activity;p=a.prefs;selected=p.getString("cloud_device","");}
  void show(){
   a.base("cloud","Автомобиль","");attached=true;all=p.getBoolean("show_all_sensors",false);
   name=a.screenTitle;status=a.screenSubtitle;
-  boolean wide=a.wide();FoldPanes panes=a.createDashboardPanes();LinearLayout left=panes.controls,right=panes.sensors;
+  boolean wide=a.wide();FoldPanes panes=a.createDashboardPanes();panes.onRefresh=()->manualUpdate();LinearLayout left=panes.controls,right=panes.sensors;
   hero=new SwipeCard(a,delta->{metricsPage=delta>0;switchHero();});hero.setOrientation(LinearLayout.VERTICAL);hero.setBackground(a.panel(MainActivity.PANEL,20));hero.setPadding(a.dp(5),a.dp(5),a.dp(5),a.dp(5));left.addView(hero);
   heroCar=a.vertical();hero.addView(heroCar);
   ImageView photo=new ImageView(a);photo.setScaleType(ImageView.ScaleType.FIT_CENTER);photo.setContentDescription("Автомобиль");
@@ -61,9 +73,9 @@ final class CloudScreen {
   if(primaryTab==null||allTab==null)return;TextView[] tabs={primaryTab,allTab};for(int i=0;i<tabs.length;i++){TextView tab=tabs[i];boolean chosen=all==(i==1);tab.setSelected(chosen);tab.setTextColor(chosen?MainActivity.onAccent(MainActivity.ACCENT):MainActivity.MUTED);tab.setBackground(new android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(a.ripple()),a.panel(chosen?MainActivity.ACCENT:MainActivity.PANEL,12),null));tab.setContentDescription(tab.getText()+(chosen?", выбрано":""));}
  }
  void switchHero(){if(heroCar==null||heroMetrics==null)return;heroCar.setVisibility(metricsPage?View.GONE:View.VISIBLE);heroMetrics.setVisibility(metricsPage?View.VISIBLE:View.GONE);heroDots.setText(metricsPage?"○  ●   Датчики · свайп вправо":"●  ○   Автомобиль · свайп влево");}
- void detach(){attached=false;ui.removeCallbacks(redraw);queued=false;data=null;actions=null;vehicleStatus=null;diagram=null;doorSummary=null;heroCar=null;heroMetrics=null;hero=null;heroDots=null;primaryTab=null;allTab=null;actionSignature="";}
+ void detach(){finishManual(false,null);attached=false;ui.removeCallbacks(redraw);queued=false;data=null;actions=null;vehicleStatus=null;diagram=null;doorSummary=null;heroCar=null;heroMetrics=null;hero=null;heroDots=null;primaryTab=null;allTab=null;actionSignature="";}
  void resume(){active=true;routeKey=networkKey();fallbackMain=false;ui.removeCallbacks(networkWatch);ui.post(networkWatch);if(ws==null&&!blocked)connect();}
- void pause(){active=false;ui.removeCallbacks(networkWatch);ui.removeCallbacks(retry);disconnect("Соединение приостановлено");}
+ void pause(){active=false;stopBurst();finishManual(false,null);ui.removeCallbacks(networkWatch);ui.removeCallbacks(retry);disconnect("Соединение приостановлено");}
  Network activeNetwork(){try{ConnectivityManager manager=(ConnectivityManager)a.getSystemService(Context.CONNECTIVITY_SERVICE);return manager.getActiveNetwork();}catch(Exception e){return null;}}
  String currentSsid(){
   if(!a.granted(android.Manifest.permission.ACCESS_FINE_LOCATION))return "";
@@ -88,7 +100,7 @@ final class CloudScreen {
  void wifiPermissionResult(){if(!"cloud_settings".equals(a.page))return;if(a.granted(android.Manifest.permission.ACCESS_FINE_LOCATION))chooseWifi(pickNearby);else a.notice("Без точного разрешения Wi-Fi определяется не всегда. Используется основной адрес.");}
 
  void close(){pause();client.dispatcher().executorService().shutdown();client.connectionPool().evictAll();}
- void disconnect(String m){gen++;if(ws!=null)ws.cancel();ws=null;ready=false;requests.clear();message=m;queue();}
+ void disconnect(String m){gen++;refreshRequest=-1;if(ws!=null)ws.cancel();ws=null;ready=false;requests.clear();message=m;queue();}
  String token()throws Exception{
   String iv=p.getString("cloud_iv",""),c=p.getString("cloud_cipher","");if(iv.isEmpty()||c.isEmpty())return "";
   Cipher x=Cipher.getInstance("AES/GCM/NoPadding");x.init(Cipher.DECRYPT_MODE,a.key(),new GCMParameterSpec(128,Base64.decode(iv,Base64.NO_WRAP)));return new String(x.doFinal(Base64.decode(c,Base64.NO_WRAP)),"UTF-8");
@@ -155,11 +167,12 @@ final class CloudScreen {
  void receive(String raw,String token){
   try{JSONObject j=new JSONObject(raw);String type=j.optString("type");
    if("auth_required".equals(type)){send(obj("type","auth","access_token",token));return;}
-   if("auth_invalid".equals(type)){blocked=true;disconnect("Токен отклонён. Проверьте настройки");return;}
+   if("auth_invalid".equals(type)){blocked=true;disconnect("Токен отклонён. Проверьте настройки");finishManual(false,"Токен Home Assistant отклонён");return;}
    if("auth_ok".equals(type)){req("config/device_registry/list","devices");req("config/entity_registry/list","entities");return;}
    if("result".equals(type)){
     String kind=requests.remove(j.optInt("id"));if(kind==null)return;boolean ok=j.optBoolean("success",false);
-    if("command".equals(kind)){a.notice(ok?"Home Assistant принял команду. Проверьте состояние авто.":"Команда отклонена Home Assistant");queue();return;}
+    if("command".equals(kind)){if(ok)startBurst();else stopBurst();a.notice(ok?"Home Assistant принял команду. Проверяем состояние авто.":"Команда отклонена Home Assistant");queue();return;}
+    if("refresh_states".equals(kind)){refreshRequest=-1;JSONArray snapshot=j.optJSONArray("result");if(ok&&snapshot!=null){for(int i=0;i<snapshot.length();i++){JSONObject s=snapshot.optJSONObject(i);if(s!=null&&entities.containsKey(s.optString("entity_id")))putState(s);}finishManual(true,null);queue();}else finishManual(false,"Home Assistant отклонил обновление");return;}
     if(!ok){blocked=true;disconnect("API отклонил запрос "+kind+". Проверьте права токена.");return;}
     JSONArray arr=j.optJSONArray("result");
     if("devices".equals(kind)){devices.clear();if(arr!=null)for(int i=0;i<arr.length();i++){JSONObject d=arr.optJSONObject(i);if(d!=null)devices.put(d.optString("id"),d);}}
@@ -169,7 +182,7 @@ final class CloudScreen {
     }
     if("sub".equals(kind))req("get_states","states");
     if("states".equals(kind)){if(arr!=null)for(int i=0;i<arr.length();i++){JSONObject s=arr.optJSONObject(i);if(s!=null&&entities.containsKey(s.optString("entity_id")))putState(s);}
-     ready=true;attempt=0;message=cars().isEmpty()?"Устройства Prizrak не найдены":"Home Assistant · "+(backupRoute?"резервный адрес":"основной адрес");queue();}
+     ready=true;attempt=0;message=cars().isEmpty()?"Устройства Prizrak не найдены":"Home Assistant · "+(backupRoute?"резервный адрес":"основной адрес");finishManual(true,null);queue();}
    }else if("event".equals(type)){JSONObject e=j.optJSONObject("event"),d=e==null?null:e.optJSONObject("data");if(d!=null){String id=d.optString("entity_id");if(entities.containsKey(id)){JSONObject s=d.optJSONObject("new_state");if(s==null)states.remove(id);else putState(s);queue();}}}
   }catch(Exception e){failed("Ошибка обмена с Home Assistant");}
  }
@@ -183,7 +196,7 @@ final class CloudScreen {
   final int session=gen;final String device=selected;
   Runnable sendNow=()->{
    checkRoute();if(session!=gen||!device.equals(selected)||!ready||!id.equals(command(key))||!available(id)||requests.containsValue("command")){a.notice("Соединение изменилось. Повторите вручную.");return;}
-   try{req("call_service","command","domain","button","service","press","target",obj("entity_id",id));a.notice("Команда передана в Home Assistant");queue();final int g=gen,request=seq;ui.postDelayed(()->{if(g==gen&&"command".equals(requests.remove(request))){a.notice("Нет ответа. Проверьте состояние, не повторяйте автоматически.");queue();}},20000);}catch(Exception e){failed("Не удалось отправить команду");}
+   try{req("call_service","command","domain","button","service","press","target",obj("entity_id",id));a.notice("Команда передана в Home Assistant");startBurst();queue();final int g=gen,request=seq;ui.postDelayed(()->{if(g==gen&&"command".equals(requests.remove(request))){a.notice("Нет ответа. Проверьте состояние, не повторяйте автоматически.");queue();}},20000);}catch(Exception e){failed("Не удалось отправить команду");}
   };
   if(direct)sendNow.run();else new UiDialog(a).setTitle(label+"?").setMessage(display(selected)+" · Home Assistant"+("autolaunch_on".equals(key)?"\nНе запускайте двигатель в закрытом помещении.":"")).setNegativeButton("Отмена",null).setPositiveButton("Отправить",(d,w)->sendNow.run()).show();
  }
@@ -209,7 +222,7 @@ final class CloudScreen {
   if(!attached||data==null||actions==null)return;String alias=p.getString("cloud_name","");name.setText(alias.isEmpty()?display(selected):alias);
   String connection=stateOf("binary_sensor","connection");String carLink="on".equals(connection)?"Автомобиль на связи":"off".equals(connection)?"Автомобиль не на связи":"";
   String time=last>0?new java.text.SimpleDateFormat("HH:mm",Locale.getDefault()).format(new Date(last)):"";String link=ready?("on".equals(connection)?"На связи":"off".equals(connection)?"Авто офлайн":"Связь не подтверждена"):message;
-  status.setText(link+(time.isEmpty()?"":" · "+time)+(ready?(backupRoute?" · Wi-Fi / резерв":" · основной"):""));status.setTextColor(ready&&"on".equals(connection)?MainActivity.GOOD:MainActivity.MUTED);
+  status.setText(link+(time.isEmpty()?"":" · HA "+time)+(ready?(backupRoute?" · Wi-Fi / резерв":" · основной"):"")+(SystemClock.elapsedRealtime()<burstUntil?" · ↻":""));status.setTextColor(ready&&"on".equals(connection)?MainActivity.GOOD:MainActivity.MUTED);
 
   renderVehicleStatus();
   StringBuilder signature=new StringBuilder(selected).append("|").append(ready).append("|").append(requests.containsValue("command")).append("|").append(p.getBoolean("hold_to_send",true)).append("|").append(cars().toString());

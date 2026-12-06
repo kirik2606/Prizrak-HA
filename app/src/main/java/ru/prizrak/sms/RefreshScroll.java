@@ -1,0 +1,41 @@
+package ru.prizrak.sms;
+import android.graphics.*;
+import android.os.SystemClock;
+import android.view.*;
+import android.widget.ScrollView;
+
+/** Theme-aware pull to refresh, only when the gesture starts at the top. */
+final class RefreshScroll extends ScrollView {
+ final MainActivity a;final Runnable refresh;final Paint paint=new Paint(3);
+ float startX,startY,pull;int pointer=-1;boolean eligible,dragging,busy;final int slop;
+ RefreshScroll(MainActivity a,Runnable action){super(a);this.a=a;refresh=action;slop=ViewConfiguration.get(a).getScaledTouchSlop();}
+ void setRefreshing(boolean on){busy=on;pull=0;invalidate();}
+ void cancelPull(){eligible=false;dragging=false;pointer=-1;pull=0;invalidate();}
+ @Override public boolean onInterceptTouchEvent(MotionEvent e){
+  switch(e.getActionMasked()){
+   case MotionEvent.ACTION_DOWN:cancelPull();pointer=e.getPointerId(0);startX=e.getX();startY=e.getY();eligible=!busy&&!canScrollVertically(-1);break;
+   case MotionEvent.ACTION_MOVE:
+    if(eligible){int i=e.findPointerIndex(pointer);if(i<0){cancelPull();break;}float dx=e.getX(i)-startX,dy=e.getY(i)-startY;
+     if(Math.abs(dx)>slop&&Math.abs(dx)>=Math.abs(dy)||dy< -slop){eligible=false;break;}
+     if(dy>slop&&dy>Math.abs(dx)*1.3f&&!canScrollVertically(-1)){dragging=true;pull=Math.min(a.dp(110),dy*.55f);a.cancelHolds(this);invalidate();return true;}}
+    break;
+   case MotionEvent.ACTION_POINTER_DOWN:case MotionEvent.ACTION_CANCEL:case MotionEvent.ACTION_UP:cancelPull();break;
+  }
+  return super.onInterceptTouchEvent(e);
+ }
+ @Override public boolean onTouchEvent(MotionEvent e){
+  if(!dragging)return super.onTouchEvent(e);
+  switch(e.getActionMasked()){
+   case MotionEvent.ACTION_MOVE:int i=e.findPointerIndex(pointer);if(i<0){cancelPull();return true;}pull=Math.max(0,Math.min(a.dp(110),(e.getY(i)-startY)*.55f));invalidate();return true;
+   case MotionEvent.ACTION_UP:boolean trigger=pull>=a.dp(64)&&!busy;cancelPull();if(trigger){performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);refresh.run();}return true;
+   case MotionEvent.ACTION_POINTER_DOWN:case MotionEvent.ACTION_POINTER_UP:case MotionEvent.ACTION_CANCEL:cancelPull();return true;
+   default:return true;
+  }
+ }
+ @Override protected void onDetachedFromWindow(){cancelPull();super.onDetachedFromWindow();}
+ @Override protected void dispatchDraw(Canvas canvas){super.dispatchDraw(canvas);if(!busy&&pull<=0)return;float d=getResources().getDisplayMetrics().density,progress=Math.min(1,pull/(64*d));float x=getWidth()/2f,y=getScrollY()+(busy?27*d:Math.max(18*d,Math.min(48*d,pull*.7f)));float radius=17*d;
+  paint.setStyle(Paint.Style.FILL);paint.setColor(MainActivity.PANEL);canvas.drawCircle(x,y,radius,paint);paint.setStyle(Paint.Style.STROKE);paint.setStrokeWidth(1*d);paint.setColor(MainActivity.BORDER);canvas.drawCircle(x,y,radius,paint);
+  paint.setColor(MainActivity.ACCENT);paint.setStrokeWidth(2.5f*d);paint.setStrokeCap(Paint.Cap.ROUND);float angle=busy?(SystemClock.uptimeMillis()%900)*.4f:-90;float sweep=busy?105:Math.max(10,progress*320);canvas.drawArc(x-9*d,y-9*d,x+9*d,y+9*d,angle,sweep,false,paint);paint.setStyle(Paint.Style.FILL);
+  if(busy&&isShown())postInvalidateOnAnimation();
+ }
+}

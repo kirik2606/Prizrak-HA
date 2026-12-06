@@ -88,7 +88,7 @@ public class MainActivity extends Activity {
  @Override public void onCreate(Bundle b){
   prefs=getSharedPreferences("settings",MODE_PRIVATE);applyPalette();super.onCreate(b);
   getWindow().setStatusBarColor(BG);getWindow().setNavigationBarColor(BG);getWindow().getDecorView().setSystemUiVisibility(LIGHT?(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR|(Build.VERSION.SDK_INT>=26?View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR:0)):0);getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
-  receiver=new BroadcastReceiver(){@Override public void onReceive(Context c,Intent i){notice(getResultCode()==RESULT_OK?"SMS отправлена. Ответ смотрите во входящих.":"Ошибка отправки SMS: "+getResultCode());}};
+  receiver=new BroadcastReceiver(){@Override public void onReceive(Context c,Intent i){boolean ok=getResultCode()==RESULT_OK;notice(ok?"SMS отправлена. Ответ смотрите во входящих.":"Ошибка отправки SMS: "+getResultCode());if(ok&&cloud!=null)cloud.startBurst();}};
   if(Build.VERSION.SDK_INT>=33)registerReceiver(receiver,new IntentFilter(SENT),Context.RECEIVER_NOT_EXPORTED);else registerReceiver(receiver,new IntentFilter(SENT));
   cloud=new CloudScreen(this);if(b!=null)cloud.metricsPage=b.getBoolean("hero_page",false);String restore=b==null?"":b.getString("page","");if("settings".equals(restore))settings();else if("cloud_settings".equals(restore))cloud.settings();else if("sms_settings".equals(restore))smsSettings();else if("controls".equals(restore))controls();else if("inbox".equals(restore))showInbox();else cloud.show();
  }
