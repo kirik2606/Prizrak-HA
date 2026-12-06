@@ -37,7 +37,7 @@ jobs:
             echo "::error::Set the PRIZRAK_SIGNING repository Actions secret before running this workflow."
             exit 1
           fi
-      - name: Compile release with explicit AndroidX fold dependencies
+      - name: Compile adaptive release with pull-to-refresh gesture handling
         run: gradle --no-daemon :app:assembleRelease
       - name: Sign release APK with permanent key
         env:

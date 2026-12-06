@@ -24,7 +24,7 @@ final class RefreshScroll extends ScrollView {
   return super.onInterceptTouchEvent(e);
  }
  @Override public boolean onTouchEvent(MotionEvent e){
-  if(!dragging)return super.onTouchEvent(e);
+  if(!dragging){int action=e.getActionMasked();if(action==MotionEvent.ACTION_DOWN){cancelPull();pointer=e.getPointerId(0);startX=e.getX();startY=e.getY();eligible=!busy&&!canScrollVertically(-1);return super.onTouchEvent(e);}if(action==MotionEvent.ACTION_MOVE&&eligible){int i=e.findPointerIndex(pointer);if(i<0){cancelPull();return super.onTouchEvent(e);}float dx=e.getX(i)-startX,dy=e.getY(i)-startY;if((Math.abs(dx)>slop&&Math.abs(dx)>=Math.abs(dy))||dy< -slop)eligible=false;else if(dy>slop&&dy>Math.abs(dx)*1.3f&&!canScrollVertically(-1)){MotionEvent cancel=MotionEvent.obtain(e);cancel.setAction(MotionEvent.ACTION_CANCEL);super.onTouchEvent(cancel);cancel.recycle();dragging=true;pull=Math.min(a.dp(110),dy*.55f);a.cancelHolds(this);invalidate();return true;}}if(action==MotionEvent.ACTION_UP||action==MotionEvent.ACTION_CANCEL||action==MotionEvent.ACTION_POINTER_DOWN||action==MotionEvent.ACTION_POINTER_UP)cancelPull();return super.onTouchEvent(e);}
   switch(e.getActionMasked()){
    case MotionEvent.ACTION_MOVE:int i=e.findPointerIndex(pointer);if(i<0){cancelPull();return true;}pull=Math.max(0,Math.min(a.dp(110),(e.getY(i)-startY)*.55f));invalidate();return true;
    case MotionEvent.ACTION_UP:boolean trigger=pull>=a.dp(64)&&!busy;cancelPull();if(trigger){performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);refresh.run();}return true;
