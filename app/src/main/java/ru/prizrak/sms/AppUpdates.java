@@ -18,8 +18,8 @@ import org.json.*;
 
 /** Public release reader. No HA or GitHub credentials are sent. */
 public final class AppUpdates extends Worker {
- static final String API="https://api.github.com/repos/kirik2606/Prizrak-SMS/releases/latest";
- static final String PREFIX="https://github.com/kirik2606/Prizrak-SMS/releases/download/";
+ static final String API="https://api.github.com/repos/kirik2606/Prizrak-HA/releases/latest";
+ static final String PREFIX="https://github.com/kirik2606/Prizrak-HA/releases/download/";
  static final String CERT="0dc7a026cbf77b4f229e4c8c3eb811d2df7fc4e97e7e809f413b1baf6186d3ef";
  static final String DAILY="prizrak-update-daily",MANUAL="prizrak-update-manual",CHANNEL="app_updates";
  static final int NOTICE=9401;static final long LIMIT=100L*1024*1024;
