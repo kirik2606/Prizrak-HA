@@ -67,6 +67,7 @@ final class CloudScreen {
  static final String[] KEYS={"guard_on","guard_off","autolaunch_on","autolaunch_off"}, LABELS={"На охрану","Снять с охраны","Автозапуск / продлить","Остановить автозапуск"};
  CloudScreen(MainActivity activity){a=activity;p=a.prefs;selected=p.getString("cloud_device","");}
  void show(){
+  if(!a.haConfigured()){a.settings();return;}if(a.gate!=null&&a.gate.locked)return;
   a.base("cloud","Автомобиль","");attached=true;all=true;
   name=a.screenTitle;status=a.screenSubtitle;
   boolean wide=a.wide();FoldPanes panes=a.createDashboardPanes();panes.onRefresh=()->manualUpdate();LinearLayout left=panes.controls,right=panes.sensors;
@@ -149,12 +150,12 @@ final class CloudScreen {
    boolean changed=!raw.equals(p.getString("cloud_url",""))||!t.isEmpty();
    SharedPreferences.Editor e=p.edit().putString("cloud_url",raw).putString("cloud_backup_url",reserve).putString("cloud_wifi_names",wifiList).putBoolean("cloud_http",lan.isChecked()).putString("cloud_name",alias.getText().toString().trim());if(!t.isEmpty())saveToken(e,t);
    if(changed){VehicleWidgets.clear(a);e.remove("cloud_device");selected="";states.clear();entities.clear();devices.clear();last=0;}
-   if(!e.commit())throw new Exception();secret.setText("");blocked=false;attempt=0;fallbackMain=false;routeKey=networkKey();ui.removeCallbacks(retry);disconnect("Подключение");show();
+   if(!e.commit())throw new Exception();secret.setText("");blocked=false;attempt=0;fallbackMain=false;routeKey=networkKey();ui.removeCallbacks(retry);disconnect("Подключение");if(a.resumed)resume();show();
   }catch(Exception e){a.notice("Проверьте адрес, разрешение HTTP и токен");}});
   a.wrapCard(from,"Сохранение подключения",R.drawable.ic_signal);from=a.root.getChildCount();Button pick=a.button("Выбрать фото автомобиля",false);a.root.addView(pick);pick.setOnClickListener(v->{Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT);i.setType("image/*");i.addCategory(Intent.CATEGORY_OPENABLE);a.startActivityForResult(i,83);});
   Button clear=a.button("Стандартное изображение",false);a.root.addView(clear);clear.setOnClickListener(v->{new File(a.getFilesDir(),"car_photo.jpg").delete();});
-  a.wrapCard(from,"Изображение автомобиля",R.drawable.ic_nav_car);from=a.root.getChildCount();Button forget=a.button("Удалить подключение",false);a.root.addView(forget);forget.setOnClickListener(v->new UiDialog(a).setTitle("Удалить адрес и токен?").setNegativeButton("Отмена",null).setPositiveButton("Удалить",(d,k)->{p.edit().remove("cloud_url").remove("cloud_backup_url").remove("cloud_wifi_names").remove("cloud_iv").remove("cloud_cipher").remove("cloud_device").apply();selected="";states.clear();entities.clear();devices.clear();last=0;VehicleWidgets.clear(a);ui.removeCallbacks(retry);disconnect("Не подключено");settings();}).show());
-  Button back=a.button("К автомобилю",false);a.root.addView(back);back.setOnClickListener(v->show());a.wrapCard(from,"Управление подключением",R.drawable.ic_nav_settings);
+  a.wrapCard(from,"Изображение автомобиля",R.drawable.ic_nav_car);from=a.root.getChildCount();Button forget=a.button("Удалить подключение",false);a.root.addView(forget);forget.setOnClickListener(v->new UiDialog(a).setTitle("Удалить адрес и токен?").setNegativeButton("Отмена",null).setPositiveButton("Удалить",(d,k)->{p.edit().remove("cloud_url").remove("cloud_backup_url").remove("cloud_wifi_names").remove("cloud_iv").remove("cloud_cipher").remove("cloud_device").apply();selected="";states.clear();entities.clear();devices.clear();last=0;VehicleWidgets.clear(a);ui.removeCallbacks(retry);pause();settings();}).show());
+  Button back=a.button(a.haConfigured()?"К автомобилю":"К настройкам",false);a.root.addView(back);back.setOnClickListener(v->{if(a.haConfigured())show();else a.settings();});a.wrapCard(from,"Управление подключением",R.drawable.ic_nav_settings);
  }
  void photoResult(int req,int res,Intent d){
   if(req!=83||res!=Activity.RESULT_OK||d==null||d.getData()==null)return;
