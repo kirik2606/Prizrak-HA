@@ -1,4 +1,5 @@
 name: Build Android APK
+# Rebuild v4.0.0 after the Tecel integer literal compilation fix.
 on:
   workflow_dispatch:
   push:
