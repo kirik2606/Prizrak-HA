@@ -4,6 +4,12 @@ import android.content.*;
 import android.graphics.*;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
+import android.net.ConnectivityManager;
+import android.net.Network;
+import android.net.NetworkCapabilities;
+import android.net.wifi.WifiManager;
+import android.net.wifi.WifiInfo;
+import android.net.wifi.ScanResult;
 import android.os.*;
 import android.text.InputType;
 import android.view.*;
@@ -24,9 +30,10 @@ final class CloudScreen {
  final LinkedHashMap<String,JSONObject> devices=new LinkedHashMap<>(), entities=new LinkedHashMap<>(), states=new LinkedHashMap<>();
  final HashMap<Integer,String> requests=new HashMap<>();
  WebSocket ws; int seq,gen,attempt; boolean active,ready,attached,blocked,all,queued,photoPicking;
- String selected,message="Не подключено"; long last;
+ String selected,message="Не подключено"; long last; String routeKey=""; boolean backupRoute,fallbackMain; EditText wifiEditor; boolean pickNearby;
  LinearLayout actions,data,vehicleStatus,heroCar,heroMetrics; SwipeCard hero; TextView heroDots,primaryTab,allTab; boolean metricsPage=false; TextView name,status,doorSummary; VehicleDiagram diagram; String actionSignature=""; 
  final Runnable retry=()->connect(), redraw=()->{queued=false;render();};
+ final Runnable networkWatch=new Runnable(){public void run(){if(!active)return;checkRoute();ui.postDelayed(this,3000);}};
  static final String[] KEYS={"guard_on","guard_off","autolaunch_on","autolaunch_off"}, LABELS={"На охрану","Снять с охраны","Автозапуск / продлить","Остановить автозапуск"};
  CloudScreen(MainActivity activity){a=activity;p=a.prefs;selected=p.getString("cloud_device","");}
  void show(){
@@ -55,8 +62,31 @@ final class CloudScreen {
  }
  void switchHero(){if(heroCar==null||heroMetrics==null)return;heroCar.setVisibility(metricsPage?View.GONE:View.VISIBLE);heroMetrics.setVisibility(metricsPage?View.VISIBLE:View.GONE);heroDots.setText(metricsPage?"○  ●   Датчики · свайп вправо":"●  ○   Автомобиль · свайп влево");}
  void detach(){attached=false;ui.removeCallbacks(redraw);queued=false;data=null;actions=null;vehicleStatus=null;diagram=null;doorSummary=null;heroCar=null;heroMetrics=null;hero=null;heroDots=null;primaryTab=null;allTab=null;actionSignature="";}
- void resume(){active=true;if(ws==null&&!blocked)connect();}
- void pause(){active=false;ui.removeCallbacks(retry);disconnect("Соединение приостановлено");}
+ void resume(){active=true;routeKey=networkKey();fallbackMain=false;ui.removeCallbacks(networkWatch);ui.post(networkWatch);if(ws==null&&!blocked)connect();}
+ void pause(){active=false;ui.removeCallbacks(networkWatch);ui.removeCallbacks(retry);disconnect("Соединение приостановлено");}
+ Network activeNetwork(){try{ConnectivityManager manager=(ConnectivityManager)a.getSystemService(Context.CONNECTIVITY_SERVICE);return manager.getActiveNetwork();}catch(Exception e){return null;}}
+ String currentSsid(){
+  if(!a.granted(android.Manifest.permission.ACCESS_FINE_LOCATION))return "";
+  try{ConnectivityManager manager=(ConnectivityManager)a.getSystemService(Context.CONNECTIVITY_SERVICE);Network n=manager.getActiveNetwork();NetworkCapabilities caps=manager.getNetworkCapabilities(n);if(caps==null||!caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI))return "";
+   WifiManager wifi=(WifiManager)a.getApplicationContext().getSystemService(Context.WIFI_SERVICE);WifiInfo info=wifi.getConnectionInfo();if(info==null)return "";String ssid=info.getSSID();if(ssid==null||ssid.equalsIgnoreCase("<unknown ssid>"))return "";if(ssid.length()>=2&&ssid.startsWith("\"")&&ssid.endsWith("\""))ssid=ssid.substring(1,ssid.length()-1);return ssid;
+  }catch(Exception e){return "";}
+ }
+ LinkedHashSet<String> wifiNames(String raw){LinkedHashSet<String> names=new LinkedHashSet<>();for(String line:raw.split("\\r?\\n")){String n=line.trim();if(!n.isEmpty())names.add(n);}return names;}
+ boolean prefersBackup(){String backup=p.getString("cloud_backup_url","");if(backup.isEmpty())return false;String ssid=currentSsid();return !ssid.isEmpty()&&wifiNames(p.getString("cloud_wifi_names","")).contains(ssid);}
+ String networkKey(){Network n=activeNetwork();return (n==null?"none":n.toString())+"|"+prefersBackup();}
+ void checkRoute(){String next=networkKey();if(next.equals(routeKey))return;routeKey=next;fallbackMain=false;attempt=0;boolean uncertain=requests.containsValue("command");ui.removeCallbacks(retry);disconnect("Сеть изменилась · переподключение");if(uncertain)a.notice("Сеть изменилась: результат команды неизвестен");if(!blocked)connect();}
+ void addWifi(String name){if(wifiEditor==null||!"cloud_settings".equals(a.page))return;LinkedHashSet<String> names=wifiNames(wifiEditor.getText().toString());names.add(name);wifiEditor.setText(android.text.TextUtils.join("\n",names));}
+ void chooseWifi(boolean nearby){
+  if(!a.granted(android.Manifest.permission.ACCESS_FINE_LOCATION)){pickNearby=nearby;a.requestPermissions(new String[]{android.Manifest.permission.ACCESS_FINE_LOCATION,android.Manifest.permission.ACCESS_COARSE_LOCATION},84);return;}
+  if(!nearby){String ssid=currentSsid();if(ssid.isEmpty())a.notice("Имя Wi-Fi не определено. Включите геолокацию или введите SSID вручную.");else addWifi(ssid);return;}
+  TreeSet<String> names=new TreeSet<>();String current=currentSsid();if(!current.isEmpty())names.add(current);
+  try{WifiManager wifi=(WifiManager)a.getApplicationContext().getSystemService(Context.WIFI_SERVICE);for(ScanResult s:wifi.getScanResults())if(s.SSID!=null&&!s.SSID.isEmpty())names.add(s.SSID);}catch(Exception ignored){}
+  if(names.isEmpty()){a.notice("Список сетей недоступен. Добавьте SSID вручную.");return;}
+  String[] values=names.toArray(new String[0]);boolean[] checked=new boolean[values.length];LinkedHashSet<String> previous=wifiNames(wifiEditor.getText().toString());for(int i=0;i<values.length;i++)checked[i]=previous.contains(values[i]);
+  new AlertDialog.Builder(a).setTitle("Доступные Wi-Fi сети").setMultiChoiceItems(values,checked,(d,k,on)->checked[k]=on).setNegativeButton("Отмена",null).setPositiveButton("Применить",(d,k)->{if(wifiEditor==null||!"cloud_settings".equals(a.page))return;for(int i=0;i<values.length;i++){if(checked[i])previous.add(values[i]);else previous.remove(values[i]);}wifiEditor.setText(android.text.TextUtils.join("\n",previous));}).show();
+ }
+ void wifiPermissionResult(){if(!"cloud_settings".equals(a.page))return;if(a.granted(android.Manifest.permission.ACCESS_FINE_LOCATION))chooseWifi(pickNearby);else a.notice("Без точного разрешения Wi-Fi определяется не всегда. Используется основной адрес.");}
+
  void close(){pause();client.dispatcher().executorService().shutdown();client.connectionPool().evictAll();}
  void disconnect(String m){gen++;if(ws!=null)ws.cancel();ws=null;ready=false;requests.clear();message=m;queue();}
  String token()throws Exception{
@@ -73,23 +103,30 @@ final class CloudScreen {
  }
  EditText field(String label,String hint,String value,int type){a.root.addView(a.text(label,15,MainActivity.TEXT));EditText e=new EditText(a);e.setSingleLine(true);e.setInputType(type);e.setHint(hint);e.setText(value);a.styleField(e);a.root.addView(e);return e;}
  void settings(){
-  a.base("cloud_settings","Подключение","Home Assistant · адрес и токен");
-  int from=a.root.getChildCount();EditText address=field("Адрес Home Assistant","https://ha.example.org",p.getString("cloud_url",""),InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_URI);
+  a.base("cloud_settings","Home Assistant","Адреса, сети Wi-Fi и токен");
+  Button settingsBack=a.button("‹  Все настройки",false);a.root.addView(settingsBack);settingsBack.setOnClickListener(v->a.settings());
+  int from=a.root.getChildCount();EditText address=field("Основной адрес","https://ha.example.org",p.getString("cloud_url",""),InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_URI);
+  EditText backup=field("Резервный адрес (необязательно)","http://192.168.1.100:8123",p.getString("cloud_backup_url",""),InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_URI);
   EditText secret=field("Токен доступа",p.contains("cloud_cipher")?"Токен сохранён; пустое поле — не менять":"Долгосрочный токен HA","",InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD);
   Switch lan=new Switch(a);lan.setText("Разрешить HTTP в доверенной сети / VPN");lan.setTextColor(MainActivity.TEXT);lan.setChecked(p.getBoolean("cloud_http",false));a.root.addView(lan);
-  a.root.addView(a.text("HTTPS рекомендуется. HTTP передаёт токен без TLS. Не открывайте HTTP в интернете.",13,MainActivity.MUTED));
+  a.root.addView(a.text("Оба адреса должны вести к одному Home Assistant. HTTPS рекомендуется. HTTP передаёт токен без TLS; имя Wi-Fi не подтверждает подлинность сети.",13,MainActivity.MUTED));
+  a.wrapCard(from,"Адреса и авторизация",R.drawable.ic_signal);from=a.root.getChildCount();
+  a.root.addView(a.text("Wi-Fi для резервного адреса",15,MainActivity.TEXT));wifiEditor=new EditText(a);wifiEditor.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_MULTI_LINE);wifiEditor.setMinLines(2);wifiEditor.setHint("Домашняя сеть\nЕщё одна сеть");wifiEditor.setText(p.getString("cloud_wifi_names",""));a.styleField(wifiEditor);a.root.addView(wifiEditor);
+  a.root.addView(a.text("По одному имени SSID на строку. В этих сетях используется резервный адрес; если он недоступен, пробуем основной. В других сетях — только основной.",13,MainActivity.MUTED));
+  Button add=a.button("Добавить текущую Wi-Fi сеть",false);a.root.addView(add);add.setOnClickListener(v->chooseWifi(false));Button nearby=a.button("Выбрать сети из списка",false);a.root.addView(nearby);nearby.setOnClickListener(v->chooseWifi(true));
+  a.root.addView(a.text("Android требует разрешение на точное местоположение для чтения SSID. Координаты не собираются. При отсутствии разрешения или выключенной геолокации используется основной адрес.",12,MainActivity.MUTED));a.wrapCard(from,"Автоматический выбор адреса",R.drawable.ic_signal);from=a.root.getChildCount();
   EditText alias=field("Название автомобиля (необязательно)","Имя из Home Assistant",p.getString("cloud_name",""),InputType.TYPE_CLASS_TEXT);
   Button save=a.button("Сохранить и подключиться",true);a.root.addView(save);save.setOnClickListener(v->{try{
-   String raw=address.getText().toString().trim(),t=secret.getText().toString().trim();endpoint(raw,lan.isChecked());
+   String raw=address.getText().toString().trim(),reserve=backup.getText().toString().trim(),t=secret.getText().toString().trim();endpoint(raw,lan.isChecked());if(!reserve.isEmpty())endpoint(reserve,lan.isChecked());String wifiList=android.text.TextUtils.join("\n",wifiNames(wifiEditor.getText().toString()));
    if(t.isEmpty()&&token().isEmpty()){secret.setError("Введите токен");return;}
    boolean changed=!raw.equals(p.getString("cloud_url",""))||!t.isEmpty();
-   SharedPreferences.Editor e=p.edit().putString("cloud_url",raw).putBoolean("cloud_http",lan.isChecked()).putString("cloud_name",alias.getText().toString().trim());if(!t.isEmpty())saveToken(e,t);
+   SharedPreferences.Editor e=p.edit().putString("cloud_url",raw).putString("cloud_backup_url",reserve).putString("cloud_wifi_names",wifiList).putBoolean("cloud_http",lan.isChecked()).putString("cloud_name",alias.getText().toString().trim());if(!t.isEmpty())saveToken(e,t);
    if(changed){e.remove("cloud_device");selected="";states.clear();entities.clear();devices.clear();last=0;}
-   if(!e.commit())throw new Exception();secret.setText("");blocked=false;attempt=0;ui.removeCallbacks(retry);disconnect("Подключение");show();
+   if(!e.commit())throw new Exception();secret.setText("");blocked=false;attempt=0;fallbackMain=false;routeKey=networkKey();ui.removeCallbacks(retry);disconnect("Подключение");show();
   }catch(Exception e){a.notice("Проверьте адрес, разрешение HTTP и токен");}});
-  a.wrapCard(from,"Подключение",R.drawable.ic_signal);from=a.root.getChildCount();Button pick=a.button("Выбрать фото автомобиля",false);a.root.addView(pick);pick.setOnClickListener(v->{Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT);i.setType("image/*");i.addCategory(Intent.CATEGORY_OPENABLE);a.startActivityForResult(i,83);});
+  a.wrapCard(from,"Сохранение подключения",R.drawable.ic_signal);from=a.root.getChildCount();Button pick=a.button("Выбрать фото автомобиля",false);a.root.addView(pick);pick.setOnClickListener(v->{Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT);i.setType("image/*");i.addCategory(Intent.CATEGORY_OPENABLE);a.startActivityForResult(i,83);});
   Button clear=a.button("Стандартное изображение",false);a.root.addView(clear);clear.setOnClickListener(v->{new File(a.getFilesDir(),"car_photo.jpg").delete();a.notice("Стандартное изображение выбрано");});
-  a.wrapCard(from,"Изображение автомобиля",R.drawable.ic_nav_car);from=a.root.getChildCount();Button forget=a.button("Удалить подключение",false);a.root.addView(forget);forget.setOnClickListener(v->new AlertDialog.Builder(a).setTitle("Удалить адрес и токен?").setNegativeButton("Отмена",null).setPositiveButton("Удалить",(d,k)->{p.edit().remove("cloud_url").remove("cloud_iv").remove("cloud_cipher").remove("cloud_device").apply();selected="";states.clear();entities.clear();devices.clear();last=0;ui.removeCallbacks(retry);disconnect("Не подключено");settings();}).show());
+  a.wrapCard(from,"Изображение автомобиля",R.drawable.ic_nav_car);from=a.root.getChildCount();Button forget=a.button("Удалить подключение",false);a.root.addView(forget);forget.setOnClickListener(v->new AlertDialog.Builder(a).setTitle("Удалить адрес и токен?").setNegativeButton("Отмена",null).setPositiveButton("Удалить",(d,k)->{p.edit().remove("cloud_url").remove("cloud_backup_url").remove("cloud_wifi_names").remove("cloud_iv").remove("cloud_cipher").remove("cloud_device").apply();selected="";states.clear();entities.clear();devices.clear();last=0;ui.removeCallbacks(retry);disconnect("Не подключено");settings();}).show());
   Button back=a.button("К автомобилю",false);a.root.addView(back);back.setOnClickListener(v->show());a.wrapCard(from,"Управление подключением",R.drawable.ic_nav_settings);
  }
  void photoResult(int req,int res,Intent d){
@@ -101,9 +138,9 @@ final class CloudScreen {
   }catch(Exception e){a.notice("Не удалось открыть фото");}
  }
  void connect(){
-  if(!active||ws!=null||blocked)return;String raw=p.getString("cloud_url","");if(raw.isEmpty()){message="Укажите адрес и токен Home Assistant";queue();return;}
+  if(!active||ws!=null||blocked)return;backupRoute=prefersBackup()&&!fallbackMain;String raw=p.getString(backupRoute?"cloud_backup_url":"cloud_url","");if(raw.isEmpty()){message="Укажите адрес и токен Home Assistant";queue();return;}
   final String t,url;try{t=token();url=endpoint(raw,p.getBoolean("cloud_http",false));if(t.isEmpty())throw new Exception();}catch(Exception e){message="Проверьте настройки подключения";queue();return;}
-  final int g=++gen;seq=0;requests.clear();ready=false;message="Подключение к Home Assistant…";queue();
+  final int g=++gen;seq=0;requests.clear();ready=false;message="Подключение · "+(backupRoute?"резервный адрес":"основной адрес")+"…";queue();
   try{ws=client.newWebSocket(new Request.Builder().url(url).build(),new WebSocketListener(){
    @Override public void onMessage(WebSocket w,String s){ui.post(()->{if(g==gen)receive(s,t);});}
    @Override public void onFailure(WebSocket w,Throwable e,Response r){ui.post(()->{if(g==gen)failed("Нет связи с Home Assistant");});}
@@ -111,7 +148,7 @@ final class CloudScreen {
    @Override public void onClosing(WebSocket w,int c,String r){w.close(1000,null);}
   });ui.postDelayed(()->{if(g==gen&&!ready&&ws!=null)failed("Истекло время подключения");},30000);}catch(Exception e){failed("Ошибка адреса или сети");}
  }
- void failed(String reason){boolean uncertain=requests.containsValue("command");disconnect(reason);if(uncertain)a.notice("Связь прервана: результат команды неизвестен");if(active&&!blocked){long delay=Math.min(30000,1000L<<Math.min(attempt++,5));ui.removeCallbacks(retry);ui.postDelayed(retry,delay);}}
+ void failed(String reason){boolean uncertain=requests.containsValue("command");fallbackMain=backupRoute&&prefersBackup();disconnect(reason);if(uncertain)a.notice("Связь прервана: результат команды неизвестен");if(active&&!blocked){long delay=Math.min(30000,1000L<<Math.min(attempt++,5));ui.removeCallbacks(retry);ui.postDelayed(retry,delay);}}
  JSONObject obj(Object... v)throws JSONException{JSONObject j=new JSONObject();for(int i=0;i<v.length;i+=2)j.put((String)v[i],v[i+1]);return j;}
  void send(JSONObject j){if(ws==null||!ws.send(j.toString()))throw new IllegalStateException();}
  void req(String type,String label,Object... args)throws JSONException{JSONObject j=obj("id",++seq,"type",type);for(int i=0;i<args.length;i+=2)j.put((String)args[i],args[i+1]);requests.put(seq,label);send(j);}
@@ -132,7 +169,7 @@ final class CloudScreen {
     }
     if("sub".equals(kind))req("get_states","states");
     if("states".equals(kind)){if(arr!=null)for(int i=0;i<arr.length();i++){JSONObject s=arr.optJSONObject(i);if(s!=null&&entities.containsKey(s.optString("entity_id")))putState(s);}
-     ready=true;attempt=0;message=cars().isEmpty()?"Устройства Prizrak не найдены":"Home Assistant подключён";queue();}
+     ready=true;attempt=0;message=cars().isEmpty()?"Устройства Prizrak не найдены":"Home Assistant · "+(backupRoute?"резервный адрес":"основной адрес");queue();}
    }else if("event".equals(type)){JSONObject e=j.optJSONObject("event"),d=e==null?null:e.optJSONObject("data");if(d!=null){String id=d.optString("entity_id");if(entities.containsKey(id)){JSONObject s=d.optJSONObject("new_state");if(s==null)states.remove(id);else putState(s);queue();}}}
   }catch(Exception e){failed("Ошибка обмена с Home Assistant");}
  }
@@ -142,9 +179,9 @@ final class CloudScreen {
  boolean belongs(JSONObject e){return !selected.isEmpty()&&selected.equals(e.optString("device_id"));}
  String command(String key){String found=null;for(JSONObject e:entities.values()){if(!belongs(e))continue;String id=e.optString("entity_id"),uid=e.optString("unique_id");if(id.startsWith("button.")&&(uid.endsWith("_"+key)||id.endsWith("_"+key))){if(found!=null)return null;found=id;}}return found;}
  boolean available(String id){JSONObject s=states.get(id);return s!=null&&!"unavailable".equals(s.optString("state"));}
- void invoke(String key,String label){String id=command(key);if(!ready||id==null||!available(id)||requests.containsValue("command")){a.notice("Команда сейчас недоступна");return;}
+ void invoke(String key,String label){checkRoute();String id=command(key);if(!ready||id==null||!available(id)||requests.containsValue("command")){a.notice("Команда сейчас недоступна");return;}
   new AlertDialog.Builder(a).setTitle(label+"?").setMessage(display(selected)+" · Home Assistant"+("autolaunch_on".equals(key)?"\nНе запускайте двигатель в закрытом помещении.":"")).setNegativeButton("Отмена",null).setPositiveButton("Отправить",(d,w)->{
-   if(!ready||!id.equals(command(key))||!available(id)||requests.containsValue("command")){a.notice("Соединение изменилось. Повторите вручную.");return;}
+   checkRoute();if(!ready||!id.equals(command(key))||!available(id)||requests.containsValue("command")){a.notice("Соединение изменилось. Повторите вручную.");return;}
    try{req("call_service","command","domain","button","service","press","target",obj("entity_id",id));a.notice("Команда передана в Home Assistant");queue();final int g=gen,request=seq;ui.postDelayed(()->{if(g==gen&&"command".equals(requests.remove(request))){a.notice("Нет ответа. Проверьте состояние, не повторяйте автоматически.");queue();}},20000);}catch(Exception e){failed("Не удалось отправить команду");}
   }).show();
  }
