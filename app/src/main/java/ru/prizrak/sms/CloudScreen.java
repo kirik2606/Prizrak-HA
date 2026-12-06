@@ -19,7 +19,6 @@ import org.json.*;
 import okhttp3.*;
 import java.util.*;
 import java.util.concurrent.TimeUnit;
-import java.io.*;
 import javax.crypto.Cipher;
 import javax.crypto.spec.GCMParameterSpec;
 
@@ -29,7 +28,7 @@ final class CloudScreen {
  final OkHttpClient client=new OkHttpClient.Builder().connectTimeout(12,TimeUnit.SECONDS).pingInterval(20,TimeUnit.SECONDS).retryOnConnectionFailure(false).followRedirects(false).followSslRedirects(false).build();
  final LinkedHashMap<String,JSONObject> devices=new LinkedHashMap<>(), entities=new LinkedHashMap<>(), states=new LinkedHashMap<>();
  final HashMap<Integer,String> requests=new HashMap<>();
- WebSocket ws; TecelClient tecel;final TecelClient.AuthCache tecelAuth=TecelClient.SHARED_AUTH;final HashMap<String,JSONObject> tecelRaw=new HashMap<>();final HashMap<String,Long> tecelSeen=new HashMap<>();long tecelClock;int seq,gen,attempt; boolean active,ready,attached,blocked,all,queued,photoPicking;
+ WebSocket ws; TecelClient tecel;final TecelClient.AuthCache tecelAuth=TecelClient.SHARED_AUTH;final HashMap<String,JSONObject> tecelRaw=new HashMap<>();final HashMap<String,Long> tecelSeen=new HashMap<>();long tecelClock;int seq,gen,attempt; boolean active,ready,attached,blocked,all,queued;
  String selected,message="Не подключено"; long last; String routeKey=""; boolean backupRoute,fallbackMain; EditText wifiEditor; boolean pickNearby;
  LinearLayout actions,data,vehicleStatus,heroCar,heroMetrics; SwipeCard hero; TextView heroDots,primaryTab,allTab; boolean metricsPage=false; TextView name,status,doorSummary; VehicleDiagram diagram; String actionSignature="";int animatedEngine=-2,animatedGuard=-2; 
  static final long ACTION_WAIT_MS=20000,BURST_MS=30000,POLL_MS=2000,READ_TIMEOUT_MS=8000,MANUAL_TIMEOUT_MS=15000;
@@ -73,9 +72,6 @@ final class CloudScreen {
   boolean wide=a.wide();FoldPanes panes=a.createDashboardPanes();panes.onRefresh=()->manualUpdate();LinearLayout left=panes.controls,right=panes.sensors;
   hero=new SwipeCard(a,delta->{metricsPage=!metricsPage;updateHeroDots();});hero.setBackground(a.panel(MainActivity.PANEL,20));hero.setPadding(a.dp(5),a.dp(5),a.dp(5),a.dp(5));left.addView(hero,new LinearLayout.LayoutParams(-1,-2));
   heroCar=a.vertical();hero.addView(heroCar);
-  ImageView photo=new ImageView(a);photo.setScaleType(ImageView.ScaleType.FIT_CENTER);photo.setContentDescription("Автомобиль");
-  File f=new File(a.getFilesDir(),"car_photo.jpg");Bitmap b=f.exists()?BitmapFactory.decodeFile(f.getPath()):null;if(b!=null)photo.setImageBitmap(b);else photo.setImageResource(R.drawable.car_default);
-  if(b!=null)heroCar.addView(photo,new LinearLayout.LayoutParams(-1,a.dp(130)));
   diagram=new VehicleDiagram(a);heroCar.addView(diagram,new LinearLayout.LayoutParams(-1,a.dp(180)));left.addOnLayoutChangeListener((view,ll,tt,rr,bb,ol,ot,orr,ob)->{int width=rr-ll;if(width<=0||diagram==null||!attached||view!=panes.controls)return;int target=Math.max(a.dp(150),Math.min(a.dp(280),(int)(width*.68f)));int windowHeight=panes.getHeight();if(windowHeight>0)target=Math.min(target,Math.max(a.dp(110),(int)(windowHeight*.56f)));if(diagram.getLayoutParams().height!=target){diagram.getLayoutParams().height=target;diagram.requestLayout();}if(rr-ll!=orr-ol)queue();});
   doorSummary=a.text("",13,MainActivity.MUTED);doorSummary.setGravity(Gravity.CENTER);heroCar.addView(doorSummary);
   heroMetrics=a.vertical();hero.addView(heroMetrics);
@@ -154,19 +150,9 @@ final class CloudScreen {
    SharedPreferences.Editor e=p.edit().putString("cloud_url",raw).putString("cloud_backup_url",reserve).putString("cloud_wifi_names",wifiList).putBoolean("cloud_http",lan.isChecked()).putString("cloud_name",alias.getText().toString().trim());if(!t.isEmpty())saveToken(e,t);
    secret.setText("");OnlineSettings.select(a,e,false,changed);
   }catch(Exception e){a.notice("Проверьте адрес, разрешение HTTP и токен");}});
-  from=a.root.getChildCount();Button pick=a.button("Выбрать фото автомобиля",false);a.root.addView(pick);pick.setOnClickListener(v->{Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT);i.setType("image/*");i.addCategory(Intent.CATEGORY_OPENABLE);a.startActivityForResult(i,83);});
-  Button clear=a.button("Стандартное изображение",false);a.root.addView(clear);clear.setOnClickListener(v->{new File(a.getFilesDir(),"car_photo.jpg").delete();});
-  a.wrapCard(from,"Изображение автомобиля",R.drawable.ic_nav_car);from=a.root.getChildCount();Button forget=a.button("Удалить подключение",false);a.root.addView(forget);forget.setOnClickListener(v->new UiDialog(a).setTitle("Удалить адрес и токен?").setNegativeButton("Отмена",null).setPositiveButton("Удалить",(d,k)->{if(!OnlineSettings.canSwitch(a))return;boolean activeHa=!OnlineSettings.direct(p);SharedPreferences.Editor e=p.edit().remove("cloud_url").remove("cloud_backup_url").remove("cloud_wifi_names").remove("cloud_iv").remove("cloud_cipher").remove("ha_device");if(activeHa){pause();e.remove("cloud_device");}e.apply();if(activeHa){resetSource();VehicleWidgets.clear(a);}settings();}).show());
+  from=a.root.getChildCount();Button forget=a.button("Удалить подключение",false);a.root.addView(forget);forget.setOnClickListener(v->new UiDialog(a).setTitle("Удалить адрес и токен?").setNegativeButton("Отмена",null).setPositiveButton("Удалить",(d,k)->{if(!OnlineSettings.canSwitch(a))return;boolean activeHa=!OnlineSettings.direct(p);SharedPreferences.Editor e=p.edit().remove("cloud_url").remove("cloud_backup_url").remove("cloud_wifi_names").remove("cloud_iv").remove("cloud_cipher").remove("ha_device");if(activeHa){pause();e.remove("cloud_device");}e.apply();if(activeHa){resetSource();VehicleWidgets.clear(a);}settings();}).show());
   Button back=a.button(a.haConfigured()?"К автомобилю":"К настройкам",false);a.root.addView(back);back.setOnClickListener(v->{if(a.haConfigured())show();else a.settings();});a.wrapCard(from,"Управление подключением",R.drawable.ic_nav_settings);
   from=a.root.getChildCount();a.root.addView(save);a.wrapCard(from,"Сохранение",R.drawable.ic_guard_status);
- }
- void photoResult(int req,int res,Intent d){
-  if(req!=83||res!=Activity.RESULT_OK||d==null||d.getData()==null)return;
-  try{BitmapFactory.Options o=new BitmapFactory.Options();o.inJustDecodeBounds=true;try(InputStream in=a.getContentResolver().openInputStream(d.getData())){BitmapFactory.decodeStream(in,null,o);}
-   if(o.outWidth<=0||o.outHeight<=0)throw new Exception();int sample=1;while(Math.max(o.outWidth,o.outHeight)/sample>1600)sample*=2;o.inSampleSize=sample;o.inJustDecodeBounds=false;
-   Bitmap b;try(InputStream in=a.getContentResolver().openInputStream(d.getData())){b=BitmapFactory.decodeStream(in,null,o);}if(b==null)throw new Exception();
-   try(FileOutputStream out=new FileOutputStream(new File(a.getFilesDir(),"car_photo.jpg"))){b.compress(Bitmap.CompressFormat.JPEG,90,out);}b.recycle();show();
-  }catch(Exception e){a.notice("Не удалось открыть фото");}
  }
  void connect(){
   if(!active||ws!=null||tecel!=null||blocked)return;if(OnlineSettings.direct(p)){connectTecel();return;}backupRoute=prefersBackup()&&!fallbackMain;String raw=p.getString(backupRoute?"cloud_backup_url":"cloud_url","");if(raw.isEmpty()){message="Укажите адрес и токен Home Assistant";queue();return;}

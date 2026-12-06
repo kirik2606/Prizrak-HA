@@ -88,6 +88,8 @@ public class MainActivity extends Activity {
  {"Поставить на охрану","822#","0"},{"Снять с охраны","823#","1"},{"Запустить двигатель","835#","1"},{"Остановить двигатель","836#","0"},{"Запуск с прогревом","834#","1"},{"Включить отопитель","832#","1"},{"Выключить отопитель","833#","0"},{"Открыть багажник","828#On","1"},{"Поиск автомобиля","827#On","0"},{"Остановить поиск","827#Off","0"},{"Включить тревогу","824#On","1"},{"Выключить тревогу","824#Off","0"},{"Включить блокировку","825#On","1"},{"Выключить блокировку","825#Off","1"},{"Включить сервисный режим","829#On","1"},{"Выключить сервисный режим","829#Off","1"},{"Баланс SIM-карты","842#","0"}};
  @Override public void onCreate(Bundle b){
   prefs=getSharedPreferences("settings",MODE_PRIVATE);applyPalette();super.onCreate(b);
+  // Remove only the obsolete private copy, never the original image in the gallery.
+  deleteFile("car_photo.jpg");
   getWindow().setStatusBarColor(BG);getWindow().setNavigationBarColor(BG);getWindow().getDecorView().setSystemUiVisibility(LIGHT?(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR|(Build.VERSION.SDK_INT>=26?View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR:0)):0);getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
   receiver=new BroadcastReceiver(){@Override public void onReceive(Context c,Intent i){boolean ok=getResultCode()==RESULT_OK;if(ok){if("controls".equals(page)&&status!=null)status.setText("SMS отправлена · ответ во входящих");if(cloud!=null)cloud.startBurst();}else banner("SMS не отправлена","Ошибка отправки: "+getResultCode(),false);}};
   if(Build.VERSION.SDK_INT>=33)registerReceiver(receiver,new IntentFilter(SENT),Context.RECEIVER_NOT_EXPORTED);else registerReceiver(receiver,new IntentFilter(SENT));
@@ -132,7 +134,6 @@ public class MainActivity extends Activity {
  @Override protected void onResume(){super.onResume();resumed=true;syncSystemBack();if(gate!=null&&gate.locked){gate.show();gate.offerBiometric();return;}startUnlocked();}
  @Override protected void onPause(){resumed=false;clearSystemBack();if(navigation!=null)navigation.settle();MotionUi.reset(contentHost);widgetTimer.removeCallbacks(widgetTimeout);dismissBanner();cancelHolds(getWindow().getDecorView());super.onPause();if(cloud!=null)cloud.pause();if(observing){getContentResolver().unregisterContentObserver(observer);observing=false;}}
  @Override protected void onDestroy(){clearSystemBack();if(gate!=null)gate.cancelBiometric();widgetTimer.removeCallbacks(widgetTimeout);super.onDestroy();if(cloud!=null)cloud.close();if(receiver!=null)unregisterReceiver(receiver);}
- @Override protected void onActivityResult(int request,int result,Intent data){super.onActivityResult(request,result,data);if(cloud!=null&&gate!=null&&!gate.locked)cloud.photoResult(request,result,data);}
  void cancelHolds(View v){if(v instanceof HoldButton)((HoldButton)v).cancelHold();if(v instanceof android.view.ViewGroup){android.view.ViewGroup group=(android.view.ViewGroup)v;for(int i=0;i<group.getChildCount();i++)cancelHolds(group.getChildAt(i));}}
  void observe(){if(!observing&&granted(Manifest.permission.READ_SMS))try{getContentResolver().registerContentObserver(Telephony.Sms.CONTENT_URI,true,observer);observing=true;}catch(SecurityException ignored){}}
  boolean granted(String p){return checkSelfPermission(p)==PackageManager.PERMISSION_GRANTED;}
