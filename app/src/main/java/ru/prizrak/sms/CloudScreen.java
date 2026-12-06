@@ -25,7 +25,7 @@ final class CloudScreen {
  final HashMap<Integer,String> requests=new HashMap<>();
  WebSocket ws; int seq,gen,attempt; boolean active,ready,attached,blocked,all,queued,photoPicking;
  String selected,message="Не подключено"; long last;
- LinearLayout actions,data,vehicleStatus; TextView name,status; String actionSignature=""; 
+ LinearLayout actions,data,vehicleStatus; TextView name,status,doorSummary; VehicleDiagram diagram; String actionSignature=""; 
  final Runnable retry=()->connect(), redraw=()->{queued=false;render();};
  static final String[] KEYS={"guard_on","guard_off","autolaunch_on","autolaunch_off"}, LABELS={"На охрану","Снять с охраны","Автозапуск / продлить","Остановить автозапуск"};
  CloudScreen(MainActivity activity){a=activity;p=a.prefs;selected=p.getString("cloud_device","");}
@@ -35,7 +35,9 @@ final class CloudScreen {
   status=a.text(message,14,MainActivity.MUTED);a.root.addView(status);
   ImageView photo=new ImageView(a);photo.setScaleType(ImageView.ScaleType.FIT_CENTER);photo.setContentDescription("Автомобиль");
   File f=new File(a.getFilesDir(),"car_photo.jpg");Bitmap b=f.exists()?BitmapFactory.decodeFile(f.getPath()):null;if(b!=null)photo.setImageBitmap(b);else photo.setImageResource(R.drawable.car_default);
-  a.root.addView(photo,new LinearLayout.LayoutParams(-1,a.dp(160)));
+  if(b!=null)a.root.addView(photo,new LinearLayout.LayoutParams(-1,a.dp(130)));
+  diagram=new VehicleDiagram(a);a.root.addView(diagram,new LinearLayout.LayoutParams(-1,a.dp(210)));
+  doorSummary=a.text("",13,MainActivity.MUTED);doorSummary.setGravity(Gravity.CENTER);a.root.addView(doorSummary);
   vehicleStatus=new LinearLayout(a);a.root.addView(vehicleStatus);
   actionSignature="";actions=a.vertical();a.root.addView(actions);
   LinearLayout bar=new LinearLayout(a);Button toggle=a.button("Все датчики",false),settings=a.button("Подключение",false);
@@ -43,7 +45,7 @@ final class CloudScreen {
   toggle.setOnClickListener(v->{all=!all;toggle.setText(all?"Основные":"Все датчики");render();});settings.setOnClickListener(v->settings());
   data=a.vertical();a.root.addView(data);render();if(active&&ws==null&&!blocked)connect();
  }
- void detach(){attached=false;ui.removeCallbacks(redraw);queued=false;data=null;actions=null;vehicleStatus=null;actionSignature="";}
+ void detach(){attached=false;ui.removeCallbacks(redraw);queued=false;data=null;actions=null;vehicleStatus=null;diagram=null;doorSummary=null;actionSignature="";}
  void resume(){active=true;if(ws==null&&!blocked)connect();}
  void pause(){active=false;ui.removeCallbacks(retry);disconnect("Соединение приостановлено");}
  void close(){pause();client.dispatcher().executorService().shutdown();client.connectionPool().evictAll();}
@@ -153,20 +155,27 @@ final class CloudScreen {
  void renderVehicleStatus(){
   if(vehicleStatus==null)return;vehicleStatus.removeAllViews();int neutral=MainActivity.MUTED,good=MainActivity.ACCENT,amber=0xffffc477;
   String conn=stateOf("binary_sensor","connection"),lock=stateOf("binary_sensor","central_lock"),guard=stateOf("binary_sensor","guard"),ignition=stateOf("binary_sensor","ignition"),rpm=stateOf("sensor","rpm");
-  boolean stale=!ready||"off".equals(conn)||"unavailable".equals(conn)||"unknown".equals(conn);
+  boolean stale=!ready||!"on".equals(conn);
+  if(diagram!=null){String[] doors=new String[6];String[] keys={"driver_door","front_pass_door","rear_left_door","rear_right_door","hood","trunk"};String[] labels={"водительская","передняя правая","задняя левая","задняя правая","капот","багажник"};ArrayList<String> open=new ArrayList<>();int known=0;for(int i=0;i<keys.length;i++){doors[i]=stateOf("binary_sensor",keys[i]);if("on".equals(doors[i])){open.add(labels[i]);known++;}else if("off".equals(doors[i]))known++;}
+   diagram.update(doors,stale);
+   String summary=open.isEmpty()?(known==6?"Все двери, капот и багажник закрыты":known==0?"":"Открытых среди известных нет · "+known+"/6"):"Открыто: "+android.text.TextUtils.join(", ",open)+(known<6?" · данные неполные":"");
+   doorSummary.setText((stale&&!summary.isEmpty()?"Последнее состояние · ":"")+summary);doorSummary.setVisibility(summary.isEmpty()?View.GONE:View.VISIBLE);doorSummary.setTextColor(stale?neutral:open.isEmpty()?(known==6?good:neutral):amber);}
+
   String suffix=stale?" · неактуально":"";
   String lockText="off".equals(lock)?"Закрыт":"on".equals(lock)?"Открыт":"Нет данных";
   String guardText="on".equals(guard)?"Под охраной":"off".equals(guard)?"Снят с охраны":"Охрана: нет данных";
-  statusCard("Центральный замок",lockText,guardText+suffix,"off".equals(lock)?R.drawable.ic_lock:R.drawable.ic_unlock,stale?neutral:"off".equals(lock)?good:"on".equals(lock)?amber:neutral);
+  if(valid(lock))statusCard("Центральный замок",lockText,(valid(guard)?guardText:"")+suffix,"off".equals(lock)?R.drawable.ic_lock:R.drawable.ic_unlock,stale?neutral:"off".equals(lock)?good:"on".equals(lock)?amber:neutral);
+  else if(valid(guard))statusCard("Охрана",guardText,suffix,R.drawable.ic_shield_lock,stale?neutral:good);
   String engine="Нет данных",detail="Обороты неизвестны";int color=neutral,icon=R.drawable.ic_engine;
   try{double speed=Double.parseDouble(rpm);if(!Double.isNaN(speed)&&!Double.isInfinite(speed)&&speed>=0){boolean running=speed>0;engine=running?"Заведён":"Заглушён";color=running?good:neutral;icon=running?R.drawable.ic_engine:R.drawable.ic_stop;detail=rpm+" об/мин";}}
   catch(NumberFormatException ignored){}
   if("Нет данных".equals(engine)){if("on".equals(ignition)){engine="Зажигание вкл.";detail="Работа мотора не подтверждена";color=amber;}else if("off".equals(ignition)){engine="Зажигание выкл.";detail="Обороты неизвестны";}}
-  statusCard("Двигатель",engine,detail+suffix,icon,stale?neutral:color);
+  if(!"Нет данных".equals(engine))statusCard("Двигатель",engine,detail+suffix,icon,stale?neutral:color);
  }
  void render(){
   if(!attached||data==null||actions==null)return;String alias=p.getString("cloud_name","");name.setText(alias.isEmpty()?display(selected):alias);
-  status.setText(message+(last>0?"\nПолучено: "+new java.text.SimpleDateFormat("dd.MM HH:mm:ss",Locale.getDefault()).format(new Date(last)):"")+(ready?"":" · данные могут устареть"));status.setTextColor(ready?MainActivity.ACCENT:MainActivity.MUTED);
+  String connection=stateOf("binary_sensor","connection");String carLink="on".equals(connection)?"Автомобиль на связи":"off".equals(connection)?"Автомобиль не на связи":"";
+  status.setText(message+(ready&&!carLink.isEmpty()?"\n"+carLink:"")+(last>0?"\nПолучено: "+new java.text.SimpleDateFormat("dd.MM HH:mm:ss",Locale.getDefault()).format(new Date(last)):"")+(ready?"":" · данные могут устареть"));status.setTextColor(ready&&"on".equals(connection)?MainActivity.ACCENT:MainActivity.MUTED);
   renderVehicleStatus();
   StringBuilder signature=new StringBuilder(selected).append("|").append(ready).append("|").append(requests.containsValue("command")).append("|").append(p.getBoolean("hold_to_send",true)).append("|").append(cars().toString());
   for(String key:KEYS){String id=command(key);signature.append("|").append(id).append(":").append(id!=null&&available(id));}
@@ -175,10 +184,36 @@ final class CloudScreen {
   for(int i=0;i<4;i++){final int k=i;if(i%2==0){row=new LinearLayout(a);actions.addView(row);}Button b=a.tile(i);b.setText(LABELS[i]);String id=command(KEYS[i]);b.setEnabled(ready&&id!=null&&available(id)&&!requests.containsValue("command"));b.setAlpha(b.isEnabled()?1f:.45f);LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,a.dp(106),1);lp.setMargins(a.dp(4),a.dp(4),a.dp(4),a.dp(4));row.addView(b,lp);if(hold){b.setOnClickListener(v->a.notice("Удерживайте кнопку"));b.setOnLongClickListener(v->{invoke(KEYS[k],LABELS[k]);return true;});}else b.setOnClickListener(v->invoke(KEYS[k],LABELS[k]));}
   actions.addView(a.text(hold?"Удерживайте кнопку команды":"Нажмите кнопку команды",12,MainActivity.MUTED));}
   data.removeAllViews();
-  ArrayList<JSONObject> ss=new ArrayList<>();for(JSONObject e:entities.values()){String id=e.optString("entity_id");if(belongs(e)&&!id.startsWith("button.")&&states.containsKey(id))ss.add(e);}Collections.sort(ss,(x,y)->Integer.compare(rank(x),rank(y)));
-  data.addView(a.text(all?"Все датчики":"Основные показатели",18,MainActivity.ACCENT));if(ss.isEmpty()){data.addView(a.text("Показания пока недоступны",14,MainActivity.MUTED));return;}
-  int n=0;LinearLayout r=null;for(JSONObject e:ss){if(!all&&n>=8)break;JSONObject s=states.get(e.optString("entity_id")),at=s.optJSONObject("attributes");String value=s.optString("state","—");if(at!=null){String unit=at.optString("unit_of_measurement","");if(!unit.isEmpty()&&!"null".equals(unit))value+=" "+unit;}
-   if(n%2==0){r=new LinearLayout(a);data.addView(r);}LinearLayout card=a.vertical();GradientDrawable bg=new GradientDrawable();bg.setColor(MainActivity.PANEL);bg.setCornerRadius(a.dp(14));card.setBackground(bg);card.setPadding(a.dp(12),a.dp(8),a.dp(12),a.dp(8));card.addView(a.text(value,20,MainActivity.TEXT));card.addView(a.text(label(e,s),12,MainActivity.MUTED));LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-2,1);lp.setMargins(a.dp(4),a.dp(4),a.dp(4),a.dp(4));r.addView(card,lp);n++;
-  }if(n%2==1)r.addView(new View(a),new LinearLayout.LayoutParams(0,1,1));
+  renderDashboard();
+ }
+ static final String[][] METRICS={
+ {"battery_voltage","Аккумулятор","0","sensor"},{"fuel_level","Топливо","0","sensor"},{"odometer","Пробег","0","sensor"},{"speed","Скорость","0","sensor"},{"rpm","Обороты","0","sensor"},
+ {"temperature","Температура салона","1","sensor"},{"outside_temperature","Температура снаружи","1","sensor"},{"engine_temperature","Температура двигателя","1","sensor"},
+ {"gsm_level","Сигнал GSM","2","sensor"},{"sim_vendor","Оператор SIM","2","sensor"},{"sim_balance","Баланс SIM","2","sensor"},{"connection","Связь автомобиля","2","binary_sensor"},
+ {"gps","GPS","3","binary_sensor"},{"satellites","Спутники","3","sensor"},{"gnss_speed","Скорость GPS","3","sensor"},{"altitude","Высота","3","sensor"},{"azimuth","Азимут","3","sensor"},
+ {"driver_door","Дверь водителя","4","binary_sensor"},{"front_pass_door","Передняя правая","4","binary_sensor"},{"rear_left_door","Задняя левая","4","binary_sensor"},{"rear_right_door","Задняя правая","4","binary_sensor"},{"hood","Капот","4","binary_sensor"},{"trunk","Багажник","4","binary_sensor"},{"central_lock","Центральный замок","4","binary_sensor"},{"guard","Охрана","4","binary_sensor"},{"alarm","Тревога","4","binary_sensor"},{"ignition","Зажигание","4","binary_sensor"},{"parking_brake","Стояночный тормоз","4","binary_sensor"},
+ {"driver_seat_heating","Подогрев водителя","5","sensor"},{"front_pass_seat_heating","Подогрев пассажира","5","sensor"},{"rear_left_seat_heating","Подогрев задний левый","5","sensor"},{"rear_right_seat_heating","Подогрев задний правый","5","sensor"},{"front_window_heating","Обогрев лобового стекла","5","sensor"},{"rear_window_heating","Обогрев заднего стекла","5","sensor"},{"mirror_heating","Обогрев зеркал","5","sensor"},{"wheel_heating","Обогрев руля","5","sensor"},
+ {"last_device_exchange_time","Последний обмен с авто","6","sensor"},{"last_update","Обновление данных","6","sensor"},{"serial_no","Серийный номер","6","sensor"},{"latitude","Широта","6","sensor"},{"longitude","Долгота","6","sensor"}
+ };
+ String[] metric(JSONObject e){String id=e.optString("entity_id"),uid=e.optString("unique_id");String[] found=null;for(String[] m:METRICS){if(id.startsWith(m[3]+".")&&(uid.endsWith("_"+m[0])||id.endsWith("_"+m[0]))&&(found==null||m[0].length()>found[0].length()))found=m;}return found;}
+ boolean valid(String s){return s!=null&&!s.trim().isEmpty()&&!"unknown".equalsIgnoreCase(s)&&!"unavailable".equalsIgnoreCase(s)&&!"null".equalsIgnoreCase(s)&&!"none".equalsIgnoreCase(s);}
+ String metricValue(JSONObject s,String[] m){String v=s.optString("state","");if(m!=null&&"binary_sensor".equals(m[3])){
+  if(!"on".equals(v)&&!"off".equals(v))return v;boolean on="on".equals(v);String k=m[0];
+  if(k.contains("door")||"hood".equals(k)||"trunk".equals(k)||"central_lock".equals(k))return on?"Открыт":"Закрыт";
+  if("connection".equals(k))return on?"На связи":"Нет связи";if("gps".equals(k))return on?"Актуален":"Неактуален";if("guard".equals(k))return on?"Включена":"Выключена";if("alarm".equals(k))return on?"Тревога":"Нет тревоги";return on?"Вкл.":"Выкл.";
+ }JSONObject at=s.optJSONObject("attributes");String u=at==null?"":at.optString("unit_of_measurement","");return v+(valid(u)?" "+u:"");}
+ int metricIcon(String[] m){if(m==null)return R.drawable.ic_nav_inbox;String k=m[0];if(k.contains("temperature")||k.contains("heating"))return R.drawable.ic_heat;if(k.equals("battery_voltage"))return R.drawable.ic_battery;if(k.equals("fuel_level"))return R.drawable.ic_fuel;if(k.equals("gsm_level")||k.equals("connection")||k.equals("sim_vendor"))return R.drawable.ic_signal;if(k.contains("door")||k.equals("hood")||k.equals("trunk"))return R.drawable.ic_nav_car;if(k.equals("guard")||k.equals("central_lock"))return R.drawable.ic_lock;if(k.equals("rpm")||k.equals("ignition"))return R.drawable.ic_engine;if(k.equals("gps")||k.equals("satellites"))return R.drawable.ic_search;return R.drawable.ic_gauge;}
+ void renderDashboard(){
+  ArrayList<JSONObject> ss=new ArrayList<>();for(JSONObject e:entities.values()){String id=e.optString("entity_id");JSONObject s=states.get(id);if(belongs(e)&&!id.startsWith("button.")&&s!=null&&valid(s.optString("state","")))ss.add(e);}
+  String[] groups={"Показатели автомобиля","Температура","Мобильная связь","Навигация","Безопасность и двери","Комфорт и обогрев","Служебные данные","Другие датчики"};
+  Collections.sort(ss,(x,y)->{String[] mx=metric(x),my=metric(y);int ix=mx==null?999:Arrays.asList(METRICS).indexOf(mx),iy=my==null?999:Arrays.asList(METRICS).indexOf(my);return Integer.compare(ix,iy);});
+  boolean stale=!ready||!"on".equals(stateOf("binary_sensor","connection"));if(stale&&!ss.isEmpty())data.addView(a.text("Последние показания · актуальность не подтверждена",13,MainActivity.MUTED));
+  for(int group=0;group<groups.length;group++){if(!all&&group>=5)break;int n=0;LinearLayout row=null;
+   for(JSONObject e:ss){String[] m=metric(e);int category=m==null?7:Integer.parseInt(m[2]);if(category!=group)continue;
+    JSONObject s=states.get(e.optString("entity_id"));String value=metricValue(s,m);if(n==0){TextView heading=a.text(groups[group],17,MainActivity.ACCENT);heading.setPadding(a.dp(4),a.dp(12),0,a.dp(4));data.addView(heading);}
+    if(n%2==0){row=new LinearLayout(a);data.addView(row);}LinearLayout card=a.vertical();GradientDrawable bg=new GradientDrawable();bg.setColor(MainActivity.PANEL);bg.setCornerRadius(a.dp(14));card.setBackground(bg);card.setPadding(a.dp(12),a.dp(10),a.dp(12),a.dp(10));card.setMinimumHeight(a.dp(100));
+    ImageView im=new ImageView(a);im.setImageResource(metricIcon(m));im.setColorFilter(stale?MainActivity.MUTED:MainActivity.ACCENT);card.addView(im,new LinearLayout.LayoutParams(a.dp(23),a.dp(23)));TextView val=a.text(value,19,stale?MainActivity.MUTED:MainActivity.TEXT);val.setTypeface(null,Typeface.BOLD);card.addView(val);card.addView(a.text(m==null?label(e,s):m[1],12,MainActivity.MUTED));LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-2,1);lp.setMargins(a.dp(4),a.dp(4),a.dp(4),a.dp(4));row.addView(card,lp);n++;
+   }if(n%2==1)row.addView(new View(a),new LinearLayout.LayoutParams(0,1,1));
+  }
  }
 }
