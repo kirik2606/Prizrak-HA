@@ -132,7 +132,7 @@ final class CloudScreen {
  EditText field(String label,String hint,String value,int type){a.root.addView(a.text(label,15,MainActivity.TEXT));EditText e=new EditText(a);e.setSingleLine(true);e.setInputType(type);e.setHint(hint);e.setText(value);a.styleField(e);a.root.addView(e);return e;}
  void settings(){
   a.base("cloud_settings","Home Assistant","Адреса, сети Wi-Fi и токен");
-  Button settingsBack=a.button("‹  Все настройки",false);a.root.addView(settingsBack);settingsBack.setOnClickListener(v->a.settings());
+  a.settingsBack(()->a.settings());
   int from=a.root.getChildCount();EditText address=field("Основной адрес","https://ha.example.org",p.getString("cloud_url",""),InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_URI);
   EditText backup=field("Резервный адрес (необязательно)","http://192.168.1.100:8123",p.getString("cloud_backup_url",""),InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_URI);
   EditText secret=field("Токен доступа",p.contains("cloud_cipher")?"Токен сохранён; пустое поле — не менять":"Долгосрочный токен HA","",InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD);
@@ -144,7 +144,8 @@ final class CloudScreen {
   Button add=a.button("Добавить текущую Wi-Fi сеть",false);a.root.addView(add);add.setOnClickListener(v->chooseWifi(false));Button nearby=a.button("Выбрать сети из списка",false);a.root.addView(nearby);nearby.setOnClickListener(v->chooseWifi(true));
   a.root.addView(a.text("Android требует разрешение на точное местоположение для чтения SSID. Координаты не собираются. При отсутствии разрешения или выключенной геолокации используется основной адрес.",12,MainActivity.MUTED));a.wrapCard(from,"Автоматический выбор адреса",R.drawable.ic_signal);from=a.root.getChildCount();
   EditText alias=field("Название автомобиля (необязательно)","Имя из Home Assistant",p.getString("cloud_name",""),InputType.TYPE_CLASS_TEXT);
-  Button save=a.button("Сохранить и подключиться",true);a.root.addView(save);save.setOnClickListener(v->{try{
+  a.wrapCard(from,"Автомобиль",R.drawable.ic_nav_car);
+  Button save=a.button("Сохранить и подключиться",true);save.setOnClickListener(v->{try{
    String raw=address.getText().toString().trim(),reserve=backup.getText().toString().trim(),t=secret.getText().toString().trim();endpoint(raw,lan.isChecked());if(!reserve.isEmpty())endpoint(reserve,lan.isChecked());String wifiList=android.text.TextUtils.join("\n",wifiNames(wifiEditor.getText().toString()));
    if(t.isEmpty()&&token().isEmpty()){secret.setError("Введите токен");return;}
    boolean changed=!raw.equals(p.getString("cloud_url",""))||!t.isEmpty();
@@ -152,10 +153,11 @@ final class CloudScreen {
    if(changed){VehicleWidgets.clear(a);e.remove("cloud_device");selected="";states.clear();entities.clear();devices.clear();last=0;}
    if(!e.commit())throw new Exception();secret.setText("");blocked=false;attempt=0;fallbackMain=false;routeKey=networkKey();ui.removeCallbacks(retry);disconnect("Подключение");if(a.resumed)resume();show();
   }catch(Exception e){a.notice("Проверьте адрес, разрешение HTTP и токен");}});
-  a.wrapCard(from,"Сохранение подключения",R.drawable.ic_signal);from=a.root.getChildCount();Button pick=a.button("Выбрать фото автомобиля",false);a.root.addView(pick);pick.setOnClickListener(v->{Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT);i.setType("image/*");i.addCategory(Intent.CATEGORY_OPENABLE);a.startActivityForResult(i,83);});
+  from=a.root.getChildCount();Button pick=a.button("Выбрать фото автомобиля",false);a.root.addView(pick);pick.setOnClickListener(v->{Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT);i.setType("image/*");i.addCategory(Intent.CATEGORY_OPENABLE);a.startActivityForResult(i,83);});
   Button clear=a.button("Стандартное изображение",false);a.root.addView(clear);clear.setOnClickListener(v->{new File(a.getFilesDir(),"car_photo.jpg").delete();});
   a.wrapCard(from,"Изображение автомобиля",R.drawable.ic_nav_car);from=a.root.getChildCount();Button forget=a.button("Удалить подключение",false);a.root.addView(forget);forget.setOnClickListener(v->new UiDialog(a).setTitle("Удалить адрес и токен?").setNegativeButton("Отмена",null).setPositiveButton("Удалить",(d,k)->{p.edit().remove("cloud_url").remove("cloud_backup_url").remove("cloud_wifi_names").remove("cloud_iv").remove("cloud_cipher").remove("cloud_device").apply();selected="";states.clear();entities.clear();devices.clear();last=0;VehicleWidgets.clear(a);ui.removeCallbacks(retry);pause();settings();}).show());
   Button back=a.button(a.haConfigured()?"К автомобилю":"К настройкам",false);a.root.addView(back);back.setOnClickListener(v->{if(a.haConfigured())show();else a.settings();});a.wrapCard(from,"Управление подключением",R.drawable.ic_nav_settings);
+  from=a.root.getChildCount();a.root.addView(save);a.wrapCard(from,"Сохранение",R.drawable.ic_guard_status);
  }
  void photoResult(int req,int res,Intent d){
   if(req!=83||res!=Activity.RESULT_OK||d==null||d.getData()==null)return;
