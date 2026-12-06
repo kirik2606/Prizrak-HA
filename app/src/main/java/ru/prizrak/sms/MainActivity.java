@@ -28,6 +28,7 @@ public class MainActivity extends Activity {
  static final String SENT="ru.prizrak.sms.SENT",KEY="prizrak_gsm_v1";
  SharedPreferences prefs; LinearLayout root,inbox; TextView status; String page="",pendingCode,pendingLabel; boolean observing;
  BroadcastReceiver receiver;
+ CloudScreen cloud;
  final ContentObserver observer=new ContentObserver(new Handler(Looper.getMainLooper())) {
   @Override public void onChange(boolean self){if("inbox".equals(page))loadInbox();}
  };
@@ -38,11 +39,12 @@ public class MainActivity extends Activity {
   getWindow().setStatusBarColor(BG);getWindow().setNavigationBarColor(BG);getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
   receiver=new BroadcastReceiver(){@Override public void onReceive(Context c,Intent i){notice(getResultCode()==RESULT_OK?"SMS отправлена. Ответ смотрите во входящих.":"Ошибка отправки SMS: "+getResultCode());}};
   if(Build.VERSION.SDK_INT>=33)registerReceiver(receiver,new IntentFilter(SENT),Context.RECEIVER_NOT_EXPORTED);else registerReceiver(receiver,new IntentFilter(SENT));
-  if(prefs.getString("number","").isEmpty())settings();else controls();
+  cloud=new CloudScreen(this);cloud.show();
  }
- @Override protected void onResume(){super.onResume();observe();if("inbox".equals(page))loadInbox();}
- @Override protected void onPause(){super.onPause();if(observing){getContentResolver().unregisterContentObserver(observer);observing=false;}}
- @Override protected void onDestroy(){super.onDestroy();if(receiver!=null)unregisterReceiver(receiver);}
+ @Override protected void onResume(){super.onResume();if(cloud!=null)cloud.resume();observe();if("inbox".equals(page))loadInbox();}
+ @Override protected void onPause(){super.onPause();if(cloud!=null)cloud.pause();if(observing){getContentResolver().unregisterContentObserver(observer);observing=false;}}
+ @Override protected void onDestroy(){super.onDestroy();if(cloud!=null)cloud.close();if(receiver!=null)unregisterReceiver(receiver);}
+ @Override protected void onActivityResult(int request,int result,Intent data){super.onActivityResult(request,result,data);if(cloud!=null)cloud.photoResult(request,result,data);}
  void observe(){if(!observing&&granted(Manifest.permission.READ_SMS))try{getContentResolver().registerContentObserver(Telephony.Sms.CONTENT_URI,true,observer);observing=true;}catch(SecurityException ignored){}}
  boolean granted(String p){return checkSelfPermission(p)==PackageManager.PERMISSION_GRANTED;}
  int dp(float x){return (int)(getResources().getDisplayMetrics().density*x+.5f);}
@@ -50,12 +52,12 @@ public class MainActivity extends Activity {
  TextView text(String s,int size,int color){TextView t=new TextView(this);t.setText(s);t.setTextSize(size);t.setTextColor(color);t.setPadding(0,dp(5),0,dp(5));return t;}
  Button button(String s,boolean a){Button b=new Button(this);b.setText(s);b.setAllCaps(false);b.setTextSize(15);b.setTextColor(a?BG:TEXT);b.setBackgroundTintList(ColorStateList.valueOf(a?ACCENT:PANEL));b.setMinHeight(dp(52));return b;}
  void base(String id,String title,String sub){
-  page=id;status=null;inbox=null;LinearLayout shell=vertical();shell.setBackgroundColor(BG);shell.setPadding(dp(16),dp(12),dp(16),dp(8));
-  TextView brand=text("ПРИЗРАК / SMS",14,ACCENT);brand.setTypeface(null,Typeface.BOLD);shell.addView(brand);
+  if(cloud!=null)cloud.detach();page=id;status=null;inbox=null;LinearLayout shell=vertical();shell.setBackgroundColor(BG);shell.setPadding(dp(16),dp(12),dp(16),dp(8));
+  TextView brand=text("ПРИЗРАК / CLOUD",14,ACCENT);brand.setTypeface(null,Typeface.BOLD);shell.addView(brand);
   TextView h=text(title,28,TEXT);h.setTypeface(null,Typeface.BOLD);shell.addView(h);shell.addView(text(sub,14,MUTED));
   ScrollView scroll=new ScrollView(this);scroll.setFillViewport(true);root=vertical();root.setPadding(0,dp(8),0,dp(8));scroll.addView(root);shell.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
-  LinearLayout nav=new LinearLayout(this);String[] names={"Команды","Входящие","Настройки"},ids={"controls","inbox","settings"};
-  for(int j=0;j<3;j++){final int k=j;Button b=button(names[j],id.equals(ids[j]));b.setTextSize(12);nav.addView(b,new LinearLayout.LayoutParams(0,-2,1));b.setOnClickListener(v->{if(k==0)controls();else if(k==1)showInbox();else settings();});}
+  LinearLayout nav=new LinearLayout(this);String[] names={"Авто","SMS","Входящие","Настр."},ids={"cloud","controls","inbox","settings"};
+  for(int j=0;j<4;j++){final int k=j;Button b=button(names[j],id.equals(ids[j]));b.setTextSize(12);nav.addView(b,new LinearLayout.LayoutParams(0,-2,1));b.setOnClickListener(v->{if(k==0)cloud.show();else if(k==1)controls();else if(k==2)showInbox();else settings();});}
   shell.addView(nav);setContentView(shell);
  }
  void section(String s){TextView t=text(s,17,ACCENT);t.setTypeface(null,Typeface.BOLD);root.addView(t);}
@@ -89,7 +91,8 @@ public class MainActivity extends Activity {
   root.addView(text("Доступность команд зависит от модели сигнализации.",13,MUTED));
  }
  void settings(){
-  base("settings","Настройки","Номер SIM и GSM-код вашей сигнализации");
+  base("settings","Настройки","Cloud и резервный SMS");
+  Button cs=button("Подключение Home Assistant / фото авто",true);root.addView(cs);cs.setOnClickListener(v->cloud.settings());section("SMS (резерв)");
   root.addView(text("Номер SIM-карты сигнализации",15,TEXT));EditText phone=new EditText(this);phone.setSingleLine(true);phone.setInputType(InputType.TYPE_CLASS_PHONE);phone.setHint("+7…");phone.setText(prefs.getString("number",""));root.addView(phone);
   root.addView(text("GSM-код доступа (PIN)",15,TEXT));EditText pin=new EditText(this);pin.setSingleLine(true);pin.setInputType(InputType.TYPE_CLASS_NUMBER|InputType.TYPE_NUMBER_VARIATION_PASSWORD);pin.setHint(prefs.contains("cipher")?"Код сохранён; пустое поле — не менять":"4 цифры");root.addView(pin);
   root.addView(text("Код хранится зашифрованным на устройстве. В отправленных SMS он будет виден по требованиям протокола.",13,MUTED));
@@ -104,7 +107,7 @@ public class MainActivity extends Activity {
    if((!p.isEmpty()&&!p.matches("[0-9]{4}"))||(p.isEmpty()&&!prefs.contains("cipher"))){pin.setError("Требуется 4-значный GSM-код");return;}
    try{SharedPreferences.Editor e=prefs.edit().putString("number",n).putBoolean("legacy",legacy.isChecked());if(!p.isEmpty())savePin(e,p);if(!e.commit())throw new IllegalStateException();pin.setText("");controls();notice("Настройки сохранены");}catch(Exception ex){notice("Не удалось сохранить код");}
   });
-  Button clear=button("Удалить настройки",false);root.addView(clear);clear.setOnClickListener(v->new AlertDialog.Builder(this).setTitle("Удалить номер и код?").setNegativeButton("Отмена",null).setPositiveButton("Удалить",(d,w)->{prefs.edit().clear().commit();try{KeyStore ks=KeyStore.getInstance("AndroidKeyStore");ks.load(null);ks.deleteEntry(KEY);}catch(Exception ignored){}settings();}).show());
+  Button clear=button("Удалить настройки",false);root.addView(clear);clear.setOnClickListener(v->new AlertDialog.Builder(this).setTitle("Удалить номер и код?").setNegativeButton("Отмена",null).setPositiveButton("Удалить",(d,w)->{prefs.edit().remove("number").remove("cipher").remove("iv").remove("legacy").commit();settings();}).show());
   root.addView(text("При двух SIM выберите SIM для SMS по умолчанию в настройках Android. SMS оплачиваются по тарифу оператора.",13,MUTED));
  }
  SecretKey key()throws Exception{KeyStore ks=KeyStore.getInstance("AndroidKeyStore");ks.load(null);java.security.Key k=ks.getKey(KEY,null);if(k!=null)return(SecretKey)k;KeyGenerator g=KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES,"AndroidKeyStore");g.init(new KeyGenParameterSpec.Builder(KEY,KeyProperties.PURPOSE_ENCRYPT|KeyProperties.PURPOSE_DECRYPT).setBlockModes(KeyProperties.BLOCK_MODE_GCM).setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE).build());return g.generateKey();}

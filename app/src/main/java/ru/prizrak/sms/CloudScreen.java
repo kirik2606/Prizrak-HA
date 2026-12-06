@@ -1,0 +1,155 @@
+package ru.prizrak.sms;
+import android.app.*;
+import android.content.*;
+import android.graphics.*;
+import android.graphics.drawable.GradientDrawable;
+import android.net.Uri;
+import android.os.*;
+import android.text.InputType;
+import android.view.*;
+import android.widget.*;
+import android.util.Base64;
+import org.json.*;
+import okhttp3.*;
+import java.util.*;
+import java.util.concurrent.TimeUnit;
+import java.io.*;
+import javax.crypto.Cipher;
+import javax.crypto.spec.GCMParameterSpec;
+
+final class CloudScreen {
+ final MainActivity a; final SharedPreferences p;
+ final Handler ui=new Handler(Looper.getMainLooper());
+ final OkHttpClient client=new OkHttpClient.Builder().connectTimeout(12,TimeUnit.SECONDS).pingInterval(20,TimeUnit.SECONDS).retryOnConnectionFailure(false).followRedirects(false).followSslRedirects(false).build();
+ final LinkedHashMap<String,JSONObject> devices=new LinkedHashMap<>(), entities=new LinkedHashMap<>(), states=new LinkedHashMap<>();
+ final HashMap<Integer,String> requests=new HashMap<>();
+ WebSocket ws; int seq,gen,attempt; boolean active,ready,attached,blocked,all,queued,photoPicking;
+ String selected,message="Не подключено"; long last;
+ LinearLayout actions,data; TextView name,status; 
+ final Runnable retry=()->connect(), redraw=()->{queued=false;render();};
+ static final String[] KEYS={"guard_on","guard_off","autolaunch_on","autolaunch_off"}, LABELS={"На охрану","Снять с охраны","Автозапуск / продлить","Остановить автозапуск"};
+ CloudScreen(MainActivity activity){a=activity;p=a.prefs;selected=p.getString("cloud_device","");}
+ void show(){
+  a.base("cloud","Автомобиль","Home Assistant · Cloud");attached=true;all=false;
+  name=a.text("Автомобиль",23,MainActivity.TEXT);a.root.addView(name);
+  status=a.text(message,14,MainActivity.MUTED);a.root.addView(status);
+  ImageView photo=new ImageView(a);photo.setScaleType(ImageView.ScaleType.FIT_CENTER);photo.setContentDescription("Автомобиль");
+  File f=new File(a.getFilesDir(),"car_photo.jpg");Bitmap b=f.exists()?BitmapFactory.decodeFile(f.getPath()):null;if(b!=null)photo.setImageBitmap(b);else photo.setImageResource(R.drawable.car_default);
+  a.root.addView(photo,new LinearLayout.LayoutParams(-1,a.dp(160)));
+  actions=a.vertical();a.root.addView(actions);
+  LinearLayout bar=new LinearLayout(a);Button toggle=a.button("Все датчики",false),settings=a.button("Подключение",false);
+  bar.addView(toggle,new LinearLayout.LayoutParams(0,-2,1));bar.addView(settings,new LinearLayout.LayoutParams(0,-2,1));a.root.addView(bar);
+  toggle.setOnClickListener(v->{all=!all;toggle.setText(all?"Основные":"Все датчики");render();});settings.setOnClickListener(v->settings());
+  data=a.vertical();a.root.addView(data);render();if(active&&ws==null&&!blocked)connect();
+ }
+ void detach(){attached=false;ui.removeCallbacks(redraw);queued=false;data=null;actions=null;}
+ void resume(){active=true;if(ws==null&&!blocked)connect();}
+ void pause(){active=false;ui.removeCallbacks(retry);disconnect("Соединение приостановлено");}
+ void close(){pause();client.dispatcher().executorService().shutdown();client.connectionPool().evictAll();}
+ void disconnect(String m){gen++;if(ws!=null)ws.cancel();ws=null;ready=false;requests.clear();message=m;queue();}
+ String token()throws Exception{
+  String iv=p.getString("cloud_iv",""),c=p.getString("cloud_cipher","");if(iv.isEmpty()||c.isEmpty())return "";
+  Cipher x=Cipher.getInstance("AES/GCM/NoPadding");x.init(Cipher.DECRYPT_MODE,a.key(),new GCMParameterSpec(128,Base64.decode(iv,Base64.NO_WRAP)));return new String(x.doFinal(Base64.decode(c,Base64.NO_WRAP)),"UTF-8");
+ }
+ void saveToken(SharedPreferences.Editor e,String t)throws Exception{
+  Cipher x=Cipher.getInstance("AES/GCM/NoPadding");x.init(Cipher.ENCRYPT_MODE,a.key());e.putString("cloud_iv",Base64.encodeToString(x.getIV(),Base64.NO_WRAP));e.putString("cloud_cipher",Base64.encodeToString(x.doFinal(t.getBytes("UTF-8")),Base64.NO_WRAP));
+ }
+ String endpoint(String raw,boolean http)throws Exception{
+  Uri u=Uri.parse(raw.trim());String s=u.getScheme();if(u.getHost()==null||u.getUserInfo()!=null||u.getQuery()!=null||u.getFragment()!=null||(!"https".equals(s)&&!("http".equals(s)&&http)))throw new Exception();
+  String path=u.getPath();if(path!=null&&!path.isEmpty()&&!"/".equals(path))throw new Exception();
+  return ("https".equals(s)?"wss":"ws")+"://"+u.getEncodedAuthority()+"/api/websocket";
+ }
+ EditText field(String label,String hint,String value,int type){a.root.addView(a.text(label,15,MainActivity.TEXT));EditText e=new EditText(a);e.setSingleLine(true);e.setInputType(type);e.setHint(hint);e.setText(value);a.root.addView(e);return e;}
+ void settings(){
+  a.base("cloud_settings","Подключение","Home Assistant · адрес и токен");
+  EditText address=field("Адрес Home Assistant","https://ha.example.org",p.getString("cloud_url",""),InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_URI);
+  EditText secret=field("Токен доступа",p.contains("cloud_cipher")?"Токен сохранён; пустое поле — не менять":"Долгосрочный токен HA","",InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD);
+  Switch lan=new Switch(a);lan.setText("Разрешить HTTP в доверенной сети / VPN");lan.setTextColor(MainActivity.TEXT);lan.setChecked(p.getBoolean("cloud_http",false));a.root.addView(lan);
+  a.root.addView(a.text("HTTPS рекомендуется. HTTP передаёт токен без TLS. Не открывайте HTTP в интернете.",13,MainActivity.MUTED));
+  EditText alias=field("Название автомобиля (необязательно)","Имя из Home Assistant",p.getString("cloud_name",""),InputType.TYPE_CLASS_TEXT);
+  Button save=a.button("Сохранить и подключиться",true);a.root.addView(save);save.setOnClickListener(v->{try{
+   String raw=address.getText().toString().trim(),t=secret.getText().toString().trim();endpoint(raw,lan.isChecked());
+   if(t.isEmpty()&&token().isEmpty()){secret.setError("Введите токен");return;}
+   boolean changed=!raw.equals(p.getString("cloud_url",""))||!t.isEmpty();
+   SharedPreferences.Editor e=p.edit().putString("cloud_url",raw).putBoolean("cloud_http",lan.isChecked()).putString("cloud_name",alias.getText().toString().trim());if(!t.isEmpty())saveToken(e,t);
+   if(changed){e.remove("cloud_device");selected="";states.clear();entities.clear();devices.clear();last=0;}
+   if(!e.commit())throw new Exception();secret.setText("");blocked=false;attempt=0;ui.removeCallbacks(retry);disconnect("Подключение");show();
+  }catch(Exception e){a.notice("Проверьте адрес, разрешение HTTP и токен");}});
+  Button pick=a.button("Выбрать фото автомобиля",false);a.root.addView(pick);pick.setOnClickListener(v->{Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT);i.setType("image/*");i.addCategory(Intent.CATEGORY_OPENABLE);a.startActivityForResult(i,83);});
+  Button clear=a.button("Стандартное изображение",false);a.root.addView(clear);clear.setOnClickListener(v->{new File(a.getFilesDir(),"car_photo.jpg").delete();a.notice("Стандартное изображение выбрано");});
+  Button forget=a.button("Удалить подключение",false);a.root.addView(forget);forget.setOnClickListener(v->new AlertDialog.Builder(a).setTitle("Удалить адрес и токен?").setNegativeButton("Отмена",null).setPositiveButton("Удалить",(d,k)->{p.edit().remove("cloud_url").remove("cloud_iv").remove("cloud_cipher").remove("cloud_device").apply();selected="";states.clear();entities.clear();devices.clear();last=0;ui.removeCallbacks(retry);disconnect("Не подключено");settings();}).show());
+  Button back=a.button("К автомобилю",false);a.root.addView(back);back.setOnClickListener(v->show());
+ }
+ void photoResult(int req,int res,Intent d){
+  if(req!=83||res!=Activity.RESULT_OK||d==null||d.getData()==null)return;
+  try{BitmapFactory.Options o=new BitmapFactory.Options();o.inJustDecodeBounds=true;try(InputStream in=a.getContentResolver().openInputStream(d.getData())){BitmapFactory.decodeStream(in,null,o);}
+   if(o.outWidth<=0||o.outHeight<=0)throw new Exception();int sample=1;while(Math.max(o.outWidth,o.outHeight)/sample>1600)sample*=2;o.inSampleSize=sample;o.inJustDecodeBounds=false;
+   Bitmap b;try(InputStream in=a.getContentResolver().openInputStream(d.getData())){b=BitmapFactory.decodeStream(in,null,o);}if(b==null)throw new Exception();
+   try(FileOutputStream out=new FileOutputStream(new File(a.getFilesDir(),"car_photo.jpg"))){b.compress(Bitmap.CompressFormat.JPEG,90,out);}b.recycle();show();
+  }catch(Exception e){a.notice("Не удалось открыть фото");}
+ }
+ void connect(){
+  if(!active||ws!=null||blocked)return;String raw=p.getString("cloud_url","");if(raw.isEmpty()){message="Укажите адрес и токен Home Assistant";queue();return;}
+  final String t,url;try{t=token();url=endpoint(raw,p.getBoolean("cloud_http",false));if(t.isEmpty())throw new Exception();}catch(Exception e){message="Проверьте настройки подключения";queue();return;}
+  final int g=++gen;seq=0;requests.clear();ready=false;message="Подключение к Home Assistant…";queue();
+  try{ws=client.newWebSocket(new Request.Builder().url(url).build(),new WebSocketListener(){
+   @Override public void onMessage(WebSocket w,String s){ui.post(()->{if(g==gen)receive(s,t);});}
+   @Override public void onFailure(WebSocket w,Throwable e,Response r){ui.post(()->{if(g==gen)failed("Нет связи с Home Assistant");});}
+   @Override public void onClosed(WebSocket w,int c,String r){ui.post(()->{if(g==gen)failed("Соединение закрыто");});}
+   @Override public void onClosing(WebSocket w,int c,String r){w.close(1000,null);}
+  });ui.postDelayed(()->{if(g==gen&&!ready&&ws!=null)failed("Истекло время подключения");},30000);}catch(Exception e){failed("Ошибка адреса или сети");}
+ }
+ void failed(String reason){boolean uncertain=requests.containsValue("command");disconnect(reason);if(uncertain)a.notice("Связь прервана: результат команды неизвестен");if(active&&!blocked){long delay=Math.min(30000,1000L<<Math.min(attempt++,5));ui.removeCallbacks(retry);ui.postDelayed(retry,delay);}}
+ JSONObject obj(Object... v)throws JSONException{JSONObject j=new JSONObject();for(int i=0;i<v.length;i+=2)j.put((String)v[i],v[i+1]);return j;}
+ void send(JSONObject j){if(ws==null||!ws.send(j.toString()))throw new IllegalStateException();}
+ void req(String type,String label,Object... args)throws JSONException{JSONObject j=obj("id",++seq,"type",type);for(int i=0;i<args.length;i+=2)j.put((String)args[i],args[i+1]);requests.put(seq,label);send(j);}
+ void receive(String raw,String token){
+  try{JSONObject j=new JSONObject(raw);String type=j.optString("type");
+   if("auth_required".equals(type)){send(obj("type","auth","access_token",token));return;}
+   if("auth_invalid".equals(type)){blocked=true;disconnect("Токен отклонён. Проверьте настройки");return;}
+   if("auth_ok".equals(type)){req("config/device_registry/list","devices");req("config/entity_registry/list","entities");return;}
+   if("result".equals(type)){
+    String kind=requests.remove(j.optInt("id"));if(kind==null)return;boolean ok=j.optBoolean("success",false);
+    if("command".equals(kind)){a.notice(ok?"Home Assistant принял команду. Проверьте состояние авто.":"Команда отклонена Home Assistant");queue();return;}
+    if(!ok){blocked=true;disconnect("API отклонил запрос "+kind+". Проверьте права токена.");return;}
+    JSONArray arr=j.optJSONArray("result");
+    if("devices".equals(kind)){devices.clear();if(arr!=null)for(int i=0;i<arr.length();i++){JSONObject d=arr.optJSONObject(i);if(d!=null)devices.put(d.optString("id"),d);}}
+    if("entities".equals(kind)){entities.clear();if(arr!=null)for(int i=0;i<arr.length();i++){JSONObject e=arr.optJSONObject(i);if(e!=null&&"prizrak".equals(e.optString("platform"))&&e.isNull("disabled_by"))entities.put(e.optString("entity_id"),e);}}
+    if(("devices".equals(kind)||"entities".equals(kind))&&!requests.containsValue("devices")&&!requests.containsValue("entities")){
+     ArrayList<String> ids=cars();if(!ids.contains(selected)){selected=ids.size()==1?ids.get(0):"";p.edit().putString("cloud_device",selected).apply();}states.clear();req("subscribe_events","sub","event_type","state_changed");
+    }
+    if("sub".equals(kind))req("get_states","states");
+    if("states".equals(kind)){if(arr!=null)for(int i=0;i<arr.length();i++){JSONObject s=arr.optJSONObject(i);if(s!=null&&entities.containsKey(s.optString("entity_id")))putState(s);}
+     ready=true;attempt=0;message=cars().isEmpty()?"Устройства Prizrak не найдены":"Home Assistant подключён";queue();}
+   }else if("event".equals(type)){JSONObject e=j.optJSONObject("event"),d=e==null?null:e.optJSONObject("data");if(d!=null){String id=d.optString("entity_id");if(entities.containsKey(id)){JSONObject s=d.optJSONObject("new_state");if(s==null)states.remove(id);else putState(s);queue();}}}
+  }catch(Exception e){failed("Ошибка обмена с Home Assistant");}
+ }
+ void putState(JSONObject s){String id=s.optString("entity_id");JSONObject old=states.get(id);if(old==null||s.optString("last_updated").compareTo(old.optString("last_updated"))>=0){states.put(id,s);last=System.currentTimeMillis();}}
+ ArrayList<String> cars(){LinkedHashSet<String> ids=new LinkedHashSet<>();for(JSONObject e:entities.values()){String id=e.optString("device_id","");if(!id.isEmpty()&&!"null".equals(id)&&devices.containsKey(id))ids.add(id);}return new ArrayList<>(ids);}
+ String display(String id){JSONObject d=devices.get(id);if(d==null)return"Автомобиль";String n=d.optString("name_by_user","");return n.isEmpty()||"null".equals(n)?d.optString("name","Автомобиль"):n;}
+ boolean belongs(JSONObject e){return !selected.isEmpty()&&selected.equals(e.optString("device_id"));}
+ String command(String key){String found=null;for(JSONObject e:entities.values()){if(!belongs(e))continue;String id=e.optString("entity_id"),uid=e.optString("unique_id");if(id.startsWith("button.")&&(uid.endsWith("_"+key)||id.endsWith("_"+key))){if(found!=null)return null;found=id;}}return found;}
+ boolean available(String id){JSONObject s=states.get(id);return s!=null&&!"unavailable".equals(s.optString("state"));}
+ void invoke(String key,String label){String id=command(key);if(!ready||id==null||!available(id)||requests.containsValue("command")){a.notice("Команда сейчас недоступна");return;}
+  new AlertDialog.Builder(a).setTitle(label+"?").setMessage(display(selected)+" · Home Assistant"+("autolaunch_on".equals(key)?"\nНе запускайте двигатель в закрытом помещении.":"")).setNegativeButton("Отмена",null).setPositiveButton("Отправить",(d,w)->{
+   if(!ready||!id.equals(command(key))||!available(id)||requests.containsValue("command")){a.notice("Соединение изменилось. Повторите вручную.");return;}
+   try{req("call_service","command","domain","button","service","press","target",obj("entity_id",id));a.notice("Команда передана в Home Assistant");queue();final int g=gen,request=seq;ui.postDelayed(()->{if(g==gen&&"command".equals(requests.remove(request))){a.notice("Нет ответа. Проверьте состояние, не повторяйте автоматически.");queue();}},20000);}catch(Exception e){failed("Не удалось отправить команду");}
+  }).show();
+ }
+ void queue(){if(attached&&!queued){queued=true;ui.postDelayed(redraw,300);}}
+ int rank(JSONObject e){String id=e.optString("unique_id").toLowerCase(Locale.ROOT);String[] keys={"guard","engine","battery","fuel","temperature","gsm","door","gps"};for(int i=0;i<keys.length;i++)if(id.contains(keys[i]))return i;return 99;}
+ String label(JSONObject e,JSONObject s){JSONObject at=s.optJSONObject("attributes");String n=e.optString("name","");if(n.isEmpty()||"null".equals(n))n=e.optString("original_name","");if(n.isEmpty()||"null".equals(n))n=at==null?s.optString("entity_id"):at.optString("friendly_name",s.optString("entity_id"));return n;}
+ void render(){
+  if(!attached||data==null||actions==null)return;String alias=p.getString("cloud_name","");name.setText(alias.isEmpty()?display(selected):alias);
+  status.setText(message+(last>0?"\nПолучено: "+new java.text.SimpleDateFormat("dd.MM HH:mm:ss",Locale.getDefault()).format(new Date(last)):"")+(ready?"":" · данные могут устареть"));status.setTextColor(ready?MainActivity.ACCENT:MainActivity.MUTED);
+  actions.removeAllViews();data.removeAllViews();ArrayList<String> ids=cars();if(ids.size()>1){Button choose=a.button("Выбрать автомобиль",false);actions.addView(choose);choose.setOnClickListener(v->{String[] names=new String[ids.size()];for(int i=0;i<names.length;i++)names[i]=display(ids.get(i));new AlertDialog.Builder(a).setTitle("Автомобиль").setItems(names,(d,k)->{selected=ids.get(k);p.edit().putString("cloud_device",selected).apply();render();}).show();});}
+  boolean hold=p.getBoolean("hold_to_send",true);LinearLayout row=null;
+  for(int i=0;i<4;i++){final int k=i;if(i%2==0){row=new LinearLayout(a);actions.addView(row);}Button b=a.tile(i);b.setText(LABELS[i]);String id=command(KEYS[i]);b.setEnabled(ready&&id!=null&&available(id)&&!requests.containsValue("command"));b.setAlpha(b.isEnabled()?1f:.45f);LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,a.dp(106),1);lp.setMargins(a.dp(4),a.dp(4),a.dp(4),a.dp(4));row.addView(b,lp);if(hold){b.setOnClickListener(v->a.notice("Удерживайте кнопку"));b.setOnLongClickListener(v->{invoke(KEYS[k],LABELS[k]);return true;});}else b.setOnClickListener(v->invoke(KEYS[k],LABELS[k]));}
+  actions.addView(a.text(hold?"Удерживайте кнопку команды":"Нажмите кнопку команды",12,MainActivity.MUTED));
+  ArrayList<JSONObject> ss=new ArrayList<>();for(JSONObject e:entities.values()){String id=e.optString("entity_id");if(belongs(e)&&!id.startsWith("button.")&&states.containsKey(id))ss.add(e);}Collections.sort(ss,(x,y)->Integer.compare(rank(x),rank(y)));
+  data.addView(a.text(all?"Все датчики":"Основные показатели",18,MainActivity.ACCENT));if(ss.isEmpty()){data.addView(a.text("Показания пока недоступны",14,MainActivity.MUTED));return;}
+  int n=0;LinearLayout r=null;for(JSONObject e:ss){if(!all&&n>=8)break;JSONObject s=states.get(e.optString("entity_id")),at=s.optJSONObject("attributes");String value=s.optString("state","—");if(at!=null){String unit=at.optString("unit_of_measurement","");if(!unit.isEmpty()&&!"null".equals(unit))value+=" "+unit;}
+   if(n%2==0){r=new LinearLayout(a);data.addView(r);}LinearLayout card=a.vertical();GradientDrawable bg=new GradientDrawable();bg.setColor(MainActivity.PANEL);bg.setCornerRadius(a.dp(14));card.setBackground(bg);card.setPadding(a.dp(12),a.dp(8),a.dp(12),a.dp(8));card.addView(a.text(value,20,MainActivity.TEXT));card.addView(a.text(label(e,s),12,MainActivity.MUTED));LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-2,1);lp.setMargins(a.dp(4),a.dp(4),a.dp(4),a.dp(4));r.addView(card,lp);n++;
+  }if(n%2==1)r.addView(new View(a),new LinearLayout.LayoutParams(0,1,1));
+ }
+}

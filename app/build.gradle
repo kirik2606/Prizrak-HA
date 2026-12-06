@@ -2,6 +2,8 @@ plugins { id 'com.android.application' }
 android {
  namespace 'ru.prizrak.sms'
  compileSdk 35
- defaultConfig { applicationId 'ru.prizrak.sms'; minSdk 23; targetSdk 34; versionCode 3; versionName '1.1.1' }
+ defaultConfig { applicationId 'ru.prizrak.sms'; minSdk 23; targetSdk 34; versionCode 4; versionName '2.0' }
  compileOptions { sourceCompatibility JavaVersion.VERSION_1_8; targetCompatibility JavaVersion.VERSION_1_8 }
 }
+
+dependencies { implementation 'com.squareup.okhttp3:okhttp:4.12.0' }
