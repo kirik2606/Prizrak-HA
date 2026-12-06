@@ -37,7 +37,7 @@ jobs:
             echo "::error::Set the PRIZRAK_SIGNING repository Actions secret before running this workflow."
             exit 1
           fi
-      - name: Compile Android release
+      - name: Compile Android release with update installer
         run: gradle --no-daemon :app:assembleRelease
       - name: Sign release APK with permanent key
         env:

@@ -5,6 +5,8 @@ import android.content.*;
 import android.content.pm.*;
 import android.net.Uri;
 import android.os.*;
+import android.view.View;
+import android.widget.*;
 import androidx.core.content.FileProvider;
 import androidx.work.*;
 import androidx.annotation.NonNull;
@@ -41,7 +43,7 @@ public final class AppUpdates extends Worker {
  static String ready(Context c){String v=prefs(c).getString("ready_version","");return compare(v,version(c))>0&&verified(c,apk(c),v)?v:"";}
  static boolean allowed(HttpUrl u){if(u==null||!u.isHttps()||u.port()!=443||!u.username().isEmpty()||!u.password().isEmpty())return false;String h=u.host();return "github.com".equals(h)||"release-assets.githubusercontent.com".equals(h)||"objects.githubusercontent.com".equals(h)||"github-releases.githubusercontent.com".equals(h);}
  static void fetchApk(Context c,String url,String v,String digest)throws Exception{
-  File dir=folder(c);if(!dir.exists()&&!dir.mkdirs())throw new IOException();File temp=new File(dir,"download.part");temp.delete();
+  File dir=folder(c);if(!dir.exists()&&!dir.mkdirs())throw new IOException();File temp=new File(dir,"download-part.apk");temp.delete();
   HttpUrl next=HttpUrl.parse(url);try{for(int hops=0;hops<6;hops++){if(!allowed(next))throw new IOException("redirect");try(Response response=HTTP.newCall(new Request.Builder().url(next).header("User-Agent","Prizrak-HA").build()).execute()){
    if(response.isRedirect()){String location=response.header("Location");next=location==null?null:next.resolve(location);continue;}
    if(!response.isSuccessful()||response.body()==null)throw new IOException("download");long expected=response.body().contentLength();if(expected>LIMIT)throw new IOException("size");
