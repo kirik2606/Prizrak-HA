@@ -12,7 +12,7 @@ import android.widget.*;
 /** Only this non-exported transient activity authenticates a widget tap. No dashboard is opened. */
 public final class WidgetActionActivity extends Activity {
  SharedPreferences prefs;String action,device,verifier;boolean submitted,resumed,authorized,confirmed;CancellationSignal bio;EditText pin;TextView error;Dialog dialog;
- @Override public void onCreate(Bundle b){super.onCreate(b);getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);prefs=getSharedPreferences("settings",0);action=getIntent().getStringExtra("widget_action");device=getIntent().getStringExtra("widget_device");verifier=prefs.getString("app_pin_mac","");if(b!=null||WidgetCommand.index(action)<0||device==null||device.isEmpty()||!device.equals(prefs.getString("cloud_device",""))||WidgetCommand.busy(this)){finish();return;}}
+ @Override public void onCreate(Bundle b){super.onCreate(b);getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);prefs=getSharedPreferences("settings",0);action=getIntent().getStringExtra("widget_action");device=getIntent().getStringExtra("widget_device");verifier=prefs.getString("app_pin_mac","");if(OnlineSettings.direct(prefs)||b!=null||WidgetCommand.index(action)<0||device==null||device.isEmpty()||!device.equals(prefs.getString("cloud_device",""))||WidgetCommand.busy(this)){finish();return;}}
  @Override protected void onResume(){super.onResume();resumed=true;if(isFinishing()||submitted)return;if(((KeyguardManager)getSystemService(KEYGUARD_SERVICE)).isDeviceLocked()){finish();return;}if(confirmed){continueConfirmed();return;}if(dialog==null)showConfirmation();}
  @Override protected void onPause(){resumed=false;super.onPause();}
  @Override protected void onStop(){super.onStop();if(!submitted){cancelBio();finish();}}
