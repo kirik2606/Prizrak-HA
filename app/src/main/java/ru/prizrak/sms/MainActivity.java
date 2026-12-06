@@ -91,7 +91,7 @@ public class MainActivity extends Activity {
   getWindow().setStatusBarColor(BG);getWindow().setNavigationBarColor(BG);getWindow().getDecorView().setSystemUiVisibility(LIGHT?(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR|(Build.VERSION.SDK_INT>=26?View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR:0)):0);getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
   receiver=new BroadcastReceiver(){@Override public void onReceive(Context c,Intent i){boolean ok=getResultCode()==RESULT_OK;if(ok){if("controls".equals(page)&&status!=null)status.setText("SMS отправлена · ответ во входящих");if(cloud!=null)cloud.startBurst();}else banner("SMS не отправлена","Ошибка отправки: "+getResultCode(),false);}};
   if(Build.VERSION.SDK_INT>=33)registerReceiver(receiver,new IntentFilter(SENT),Context.RECEIVER_NOT_EXPORTED);else registerReceiver(receiver,new IntentFilter(SENT));
-  cloud=new CloudScreen(this);gate=new AppGate(this);if(b!=null)cloud.metricsPage=b.getBoolean("hero_page",false);restorePage=b==null?defaultPage():b.getString("page",defaultPage());readWidgetIntent(getIntent());if(gate.locked)gate.show();else restoreScreen();
+  cloud=new CloudScreen(this);gate=new AppGate(this);if(b!=null)cloud.metricsPage=b.getBoolean("hero_page",false);restorePage=b==null?defaultPage():b.getString("page",defaultPage());if(gate.locked)gate.show();else restoreScreen();
  }
  boolean haConfigured(){return prefs.contains("cloud_cipher")&&!prefs.getString("cloud_url","").trim().isEmpty();}
  boolean smsConfigured(){return prefs.contains("cipher")&&!prefs.getString("number","").trim().isEmpty();}
@@ -102,7 +102,8 @@ public class MainActivity extends Activity {
  void startUnlocked(){if(!resumed||gate.locked)return;if(haConfigured())cloud.resume();if(smsConfigured())observe();if("inbox".equals(page))loadInbox();if(!widgetAction.isEmpty()){widgetTimer.removeCallbacks(widgetTimeout);widgetTimer.postDelayed(widgetTimeout,15000);cloud.queue();}}
  void afterUnlock(){restoreScreen();startUnlocked();}
  void consumeWidgetAction(){if(gate==null||gate.locked||!resumed||widgetAction.isEmpty()||!cloud.ready||!"cloud".equals(page))return;String action=widgetAction,device=widgetDevice;widgetAction="";widgetTimer.removeCallbacks(widgetTimeout);if(device==null||device.isEmpty()||!device.equals(cloud.selected)){notice("Сначала выберите автомобиль в приложении.");return;}cloud.widgetCommand(action);}
- @Override protected void onNewIntent(Intent intent){super.onNewIntent(intent);if(intent==null||intent.getStringExtra("widget_action")==null)return;cancelHolds(getWindow().getDecorView());for(Dialog dialog:new ArrayList<>(dialogs))dialog.dismiss();dialogs.clear();pendingCode=null;pendingLabel=null;cloud.pause();readWidgetIntent(intent);if(gate.locked){gate.show();if(resumed)gate.offerBiometric();}else{restoreScreen();startUnlocked();}}
+ @Override protected void onNewIntent(Intent intent){super.onNewIntent(intent);if(intent==null||intent.getStringExtra("widget_action")==null)return;setIntent(new Intent(this,MainActivity.class));if(gate.enabled()){gate.locked=true;gate.show();if(resumed)gate.offerBiometric();}return;}
+
  @Override public void onBackPressed(){if(gate!=null&&gate.locked){widgetAction="";finish();return;}super.onBackPressed();}
  @Override protected void onResume(){super.onResume();resumed=true;if(gate!=null&&gate.locked){gate.show();gate.offerBiometric();return;}startUnlocked();}
  @Override protected void onPause(){resumed=false;widgetTimer.removeCallbacks(widgetTimeout);dismissBanner();cancelHolds(getWindow().getDecorView());super.onPause();if(cloud!=null)cloud.pause();if(observing){getContentResolver().unregisterContentObserver(observer);observing=false;}}
