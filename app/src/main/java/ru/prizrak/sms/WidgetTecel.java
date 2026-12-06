@@ -1,0 +1,150 @@
+package ru.prizrak.sms;
+import android.app.KeyguardManager;
+import android.content.Context;
+import android.content.SharedPreferences;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.SystemClock;
+import org.json.JSONArray;
+import org.json.JSONObject;
+import java.util.HashMap;
+import java.util.Map;
+
+/** Short-lived selected-vehicle Tecel widget session; callbacks and sends run on the main looper. */
+final class WidgetTecel implements TecelClient.Listener {
+ interface ReadResult { void complete(boolean ok); }
+ final Context c;
+ final SharedPreferences settings,cache;
+ final String device,cipher,iv;
+ final WidgetCommand.Grant grant;
+ final long ticket;
+ final Runnable done;
+ final ReadResult readResult;
+ final Handler ui=new Handler(Looper.getMainLooper());
+ final JSONObject raw=new JSONObject();
+ TecelClient client;
+ boolean finished,attempted,received;
+ int request=-1;
+ long deadline,elapsedDeadline;
+ String baseline="";
+ final Runnable timeout=()->finish(null,false);
+ final Runnable poll=new Runnable(){@Override public void run(){
+  if(finished||!attempted||client==null)return;
+  if(!current()){uncertain();return;}
+  if(SystemClock.elapsedRealtime()>=elapsedDeadline){finish(null,false);return;}
+  try{client.refresh();}catch(Exception e){uncertain();return;}
+  ui.postDelayed(this,3000);
+ }};
+ private WidgetTecel(Context c,WidgetCommand.Grant grant,long ticket,Runnable done,ReadResult readResult){
+  this.c=c.getApplicationContext();this.grant=grant;this.ticket=ticket;this.done=done;this.readResult=readResult;
+  settings=this.c.getSharedPreferences("settings",0);cache=this.c.getSharedPreferences(VehicleWidgets.CACHE,0);
+  device=grant==null?settings.getString("cloud_device",""):grant.device;
+  cipher=settings.getString("tecel_cipher","");iv=settings.getString("tecel_iv","");
+ }
+ static void command(Context c,WidgetCommand.Grant grant,long ticket,Runnable done){new WidgetTecel(c,grant,ticket,done,null).start();}
+ static void read(Context c,ReadResult callback){new WidgetTecel(c,null,0,null,callback).start();}
+ boolean current(){
+  return OnlineSettings.direct(settings)&&!device.isEmpty()&&device.equals(settings.getString("cloud_device",""))
+    &&!cipher.isEmpty()&&cipher.equals(settings.getString("tecel_cipher",""))&&iv.equals(settings.getString("tecel_iv",""));
+ }
+ boolean authorized(){
+  return current()&&grant!=null&&grant.verifier.equals(settings.getString("app_pin_mac",""))
+    &&!((KeyguardManager)c.getSystemService(Context.KEYGUARD_SERVICE)).isDeviceLocked()
+    &&!WidgetCommand.appCommand.get()&&SystemClock.elapsedRealtime()<grant.expires;
+ }
+ void start(){
+  if(!current()||grant!=null&&!authorized()){finish("Подключение Tecel не настроено или команда отменена",false);return;}
+  if(TecelClient.inUse()){finish("Tecel уже подключён · повторите позже",false);return;}
+  try{
+   JSONObject credentials=OnlineSettings.credentials(c);
+   String login=credentials.optString("login",""),password=credentials.optString("password","");
+   if(login.isEmpty()||password.isEmpty()){finish("Настройте подключение Tecel",false);return;}
+   client=new TecelClient(TecelClient.SHARED_AUTH,this,device);
+   long wait=grant==null?8000:Math.min(15000,grant.expires-SystemClock.elapsedRealtime());
+   if(wait<=0){finish("Команда отменена до отправки",false);return;}
+   ui.postDelayed(timeout,wait);
+   client.start(login,password);
+  }catch(Exception e){finish("Не удалось подключиться к Tecel",false);}
+ }
+ @Override public void devices(JSONArray list){
+  if(finished)return;
+  if(!current()){finish("Источник изменился",false);return;}
+  for(int i=0;i<list.length();i++){JSONObject d=list.optJSONObject(i);if(d!=null&&device.equals(String.valueOf(d.optLong("device_id",-1))))return;}
+  finish("Автомобиль не найден в Tecel",false);
+ }
+ String value(String key){
+  for(String[] m:TecelModel.BINARY)if(key.equals(m[0])){
+   String v=TecelModel.value(raw,m[1]);
+   if("guard".equals(key))return "SafeGuardOn".equals(v)?"on":"SafeGuardOff".equals(v)?"off":"unknown";
+   return TecelModel.binary(key,v);
+  }
+  for(String[] m:TecelModel.SENSORS)if(key.equals(m[0]))return TecelModel.value(raw,m[1]);
+  return "";
+ }
+ void publish(){
+  if(!current()||finished)return;
+  String[] values=new String[VehicleWidgets.KEYS.length];Map<String,String> ids=new HashMap<>();
+  for(int i=0;i<values.length;i++)values[i]=value(VehicleWidgets.KEYS[i]);
+  SharedPreferences.Editor units=cache.edit();
+  for(String[] m:TecelModel.SENSORS)if("battery_voltage".equals(m[0])||"rpm".equals(m[0])||"speed".equals(m[0])||"temperature".equals(m[0]))units.putString("unit_"+m[0],m[2]);
+  units.apply();
+  VehicleWidgets.publish(c,device,values,!"on".equals(values[9]),System.currentTimeMillis(),ids);
+ }
+ @Override public void event(String id,JSONObject patch){
+  if(finished||!device.equals(id))return;
+  if(!current()){if(attempted)uncertain();else finish("Источник изменился",false);return;}
+  try{TecelModel.merge(raw,patch);}catch(Exception e){if(attempted)uncertain();else finish("Некорректные данные Tecel",false);return;}
+  received=true;publish();
+  String connection=value("connection");
+  if(grant==null){
+   if("off".equals(connection)||"on".equals(connection)&&WidgetCommand.known(0,value("guard"))&&WidgetCommand.known(2,value("rpm")))finish(null,true);
+   return;
+  }
+  int i=WidgetCommand.index(grant.action);
+  String sensor=i<2?"guard":"rpm",state=value(sensor);
+  if(attempted){
+   if(SystemClock.elapsedRealtime()>=elapsedDeadline){finish(null,false);return;}
+   // Confirm a new event containing the target field, not a cached merged value.
+   if(patch.has(sensor)&&"on".equals(connection)&&WidgetCommand.known(i,state)&&WidgetCommand.target(i,state)
+     &&WidgetCommand.known(i,baseline)&&!WidgetCommand.target(i,baseline))finish("Выполнено",true);
+   return;
+  }
+  if("off".equals(connection)){finish("Автомобиль не на связи",false);return;}
+  if(!"on".equals(connection)||!WidgetCommand.known(i,state))return;
+  if(!authorized()){finish("Команда отменена до отправки",false);return;}
+  if(WidgetCommand.target(i,state)){finish("Уже в нужном состоянии",true);return;}
+  synchronized(WidgetCommand.lock){
+   if(ticket!=WidgetCommand.generation||!authorized()){finish("Команда отменена до отправки",false);return;}
+   baseline=state;long started=System.currentTimeMillis();deadline=started+20000;elapsedDeadline=SystemClock.elapsedRealtime()+20000;
+   cache.edit().putLong("command_until",deadline).putLong("command_started",started).putString("command_action",grant.action)
+    .putString("command_device",device).putString("command_baseline",state).putBoolean("command_sent",true).apply();
+   attempted=true;
+  }
+  ui.removeCallbacks(timeout);ui.postDelayed(timeout,20000);
+  VehicleWidgets.refresh(c);
+  // One invocation only. A missing reply or disconnect must not trigger resend or fallback.
+  try{request=client.command(device,WidgetCommand.KEYS[i]);ui.postDelayed(poll,3000);}
+  catch(Exception e){uncertain();}
+ }
+ @Override public void completion(int id,boolean ok){if(!finished&&attempted&&id==request&&!ok)finish("Tecel отклонил команду",false);}
+ @Override public void failure(String reason,boolean credentials){if(finished)return;if(attempted)uncertain();else finish(reason,false);}
+ void uncertain(){
+  ui.removeCallbacks(poll);
+  if(client!=null){client.close();client=null;}
+  // Keep the original pending window; never report an unconfirmed delivery as a failure.
+ }
+ void finish(String message,boolean success){
+  if(finished)return;finished=true;ui.removeCallbacks(timeout);ui.removeCallbacks(poll);
+  if(client!=null){client.close();client=null;}
+  if(grant==null){readResult.complete(success||received&&current()&&"on".equals(value("connection")));return;}
+  synchronized(WidgetCommand.lock){
+   if(ticket==WidgetCommand.generation){
+    if(deadline>0)WidgetCommand.clearPending(c,deadline);
+    WidgetCommand.sending.set(false);WidgetCommand.onSettled=null;
+   }
+  }
+  if(message!=null)WidgetCommand.result(c,grant.action,message,success);
+  else if(!attempted)WidgetCommand.result(c,grant.action,"Нет свежего состояния Tecel",false);
+  VehicleWidgets.refresh(c);done.run();
+ }
+}
