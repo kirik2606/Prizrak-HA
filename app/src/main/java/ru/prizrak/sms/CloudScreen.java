@@ -39,7 +39,7 @@ final class CloudScreen {
  void show(){
   a.base("cloud","Автомобиль","");attached=true;all=p.getBoolean("show_all_sensors",false);
   name=a.screenTitle;status=a.screenSubtitle;
-  boolean wide=a.wide();LinearLayout left=a.root,right=a.root;if(wide){LinearLayout split=new LinearLayout(a);a.root.addView(split,new LinearLayout.LayoutParams(-1,-2));left=a.vertical();right=a.vertical();LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-2,1);lp.setMargins(0,0,a.dp(8),0);split.addView(left,lp);split.addView(right,new LinearLayout.LayoutParams(0,-2,1));}
+  boolean wide=a.wide();FoldPanes panes=a.createDashboardPanes();LinearLayout left=panes.controls,right=panes.sensors;
   hero=new SwipeCard(a,delta->{metricsPage=delta>0;switchHero();});hero.setOrientation(LinearLayout.VERTICAL);hero.setBackground(a.panel(MainActivity.PANEL,20));hero.setPadding(a.dp(5),a.dp(5),a.dp(5),a.dp(5));left.addView(hero);
   heroCar=a.vertical();hero.addView(heroCar);
   ImageView photo=new ImageView(a);photo.setScaleType(ImageView.ScaleType.FIT_CENTER);photo.setContentDescription("Автомобиль");
@@ -55,7 +55,7 @@ final class CloudScreen {
   primaryTab=new TextView(a);allTab=new TextView(a);primaryTab.setText("Основные");allTab.setText("Все датчики");
   TextView[] tabs={primaryTab,allTab};for(int i=0;i<tabs.length;i++){final boolean showAll=i==1;TextView tab=tabs[i];tab.setGravity(Gravity.CENTER);tab.setTextSize(14);tab.setTypeface(null,Typeface.BOLD);tab.setClickable(true);tab.setFocusable(true);tab.setMinHeight(a.dp(44));LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,a.dp(44),1);lp.setMargins(a.dp(2),0,a.dp(2),0);bar.addView(tab,lp);tab.setOnClickListener(v->{all=showAll;p.edit().putBoolean("show_all_sensors",all).apply();updateSensorTabs();render();});}
   LinearLayout.LayoutParams barLp=new LinearLayout.LayoutParams(-1,-2);barLp.setMargins(0,a.dp(8),0,a.dp(6));right.addView(bar,barLp);updateSensorTabs();
-  data=a.vertical();right.addView(data);render();if(active&&ws==null&&!blocked)connect();
+  data=a.vertical();right.addView(data);panes.post(()->panes.arrange());render();if(active&&ws==null&&!blocked)connect();
  }
  void updateSensorTabs(){
   if(primaryTab==null||allTab==null)return;TextView[] tabs={primaryTab,allTab};for(int i=0;i<tabs.length;i++){TextView tab=tabs[i];boolean chosen=all==(i==1);tab.setSelected(chosen);tab.setTextColor(chosen?MainActivity.onAccent(MainActivity.ACCENT):MainActivity.MUTED);tab.setBackground(new android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(a.ripple()),a.panel(chosen?MainActivity.ACCENT:MainActivity.PANEL,12),null));tab.setContentDescription(tab.getText()+(chosen?", выбрано":""));}
