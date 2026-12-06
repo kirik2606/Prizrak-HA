@@ -15,7 +15,7 @@ public abstract class VehicleWidgets extends AppWidgetProvider {
  static final Class<?>[] PROVIDERS={Large.class,Car.class,Open.class,Close.class,Start.class,Stop.class};
  static final String[] ACTIONS={"open","close","start","stop"}, LABELS={"Открыть","Закрыть","Автозапуск","Остановить"};
  static final int[] ICONS={R.drawable.ic_unlock,R.drawable.ic_lock,R.drawable.ic_engine,R.drawable.ic_stop};
- static final int[] BUTTONS={R.id.widget_open,R.id.widget_close,R.id.widget_start,R.id.widget_stop};
+ static final int[] BUTTONS={R.id.widget_guard_action,R.id.widget_engine_action}, BUTTON_ICONS={R.id.widget_guard_icon,R.id.widget_engine_icon}, BUTTON_LABELS={R.id.widget_guard_label,R.id.widget_engine_label};
  public static final class Large extends VehicleWidgets{int kind(){return 0;}}
  public static final class Car extends VehicleWidgets{int kind(){return 1;}}
  public static final class Open extends VehicleWidgets{int kind(){return 2;}}
@@ -48,8 +48,8 @@ public abstract class VehicleWidgets extends AppWidgetProvider {
   if(kind==0){
    hasControls=true;
    if(width>=270&&height>=126&&width>height*1.15f){resource=R.layout.widget_adaptive_wide;hasCar=true;hasTime=true;}
-   else if(width>=144&&height>=206){resource=R.layout.widget_large;hasCar=true;hasTime=true;}
-   else if(width>=224&&height<120){resource=R.layout.widget_adaptive_strip;}
+   else if(width>=144&&height>=160){resource=R.layout.widget_large;hasCar=true;hasTime=true;}
+   else if(width>=144&&height<100){resource=R.layout.widget_adaptive_strip;}
    else resource=R.layout.widget_adaptive_compact;
   }else if(kind==1){resource=R.layout.widget_car;hasCar=true;hasTime=true;}
   else if(width>=115&&height<100){resource=R.layout.widget_button_wide;}
@@ -65,7 +65,17 @@ public abstract class VehicleWidgets extends AppWidgetProvider {
    String exchange=formatExchange(p.getString("last_device_exchange_time",""));v.setTextViewText(R.id.widget_exchange,"Авто "+exchange);v.setViewVisibility(R.id.widget_exchange,valid&&!exchange.isEmpty()&&width>=180&&height>=240&&resource!=R.layout.widget_adaptive_wide?View.VISIBLE:View.GONE);
    if(kind==1&&height<74)v.setViewVisibility(R.id.widget_header,View.GONE);
   }
-  if(hasControls){for(int i=0;i<ACTIONS.length;i++){v.setOnClickPendingIntent(BUTTONS[i],launch(c,id,ACTIONS[i],selected));v.setContentDescription(BUTTONS[i],LABELS[i]);v.setInt(BUTTONS[i],"setBackgroundResource",commandBusy&&ACTIONS[i].equals(commandAction)?R.drawable.widget_command_pending:!commandResult.isEmpty()&&ACTIONS[i].equals(resultAction)?(resultSuccess?R.drawable.widget_command_success:R.drawable.widget_command_pending):R.drawable.widget_button_bg);}}
+  if(hasControls){int guardIndex=stale?-1:"on".equals(guard)?0:"off".equals(guard)?1:-1;int engineIndex=stale||engine<0?-1:engine==1?3:2;
+   for(int group=0;group<2;group++){int i=group==0?guardIndex:engineIndex;int resultIndex=WidgetCommand.index(resultAction),pendingIndex=WidgetCommand.index(commandAction);boolean pending=commandBusy&&pendingIndex>=0&&(group==0?pendingIndex<2:pendingIndex>=2);boolean result=!commandResult.isEmpty()&&resultIndex>=0&&(group==0?resultIndex<2:resultIndex>=2);
+    String label=i<0?(group==0?"Охрана":"Двигатель"):LABELS[i];if(i==0&&!"off".equals(lock))label="Снять с охраны";if(i==1&&!"on".equals(lock))label="На охрану";
+    int icon=i<0?(group==0?R.drawable.ic_guard_status:R.drawable.ic_engine):ICONS[i];if(pending)icon=ICONS[pendingIndex];else if(result)icon=ICONS[resultIndex];
+    v.setImageViewResource(BUTTON_ICONS[group],icon);v.setInt(BUTTON_ICONS[group],"setColorFilter",i<0?0xff84939e:0xff69baff);
+    v.setTextViewText(BUTTON_LABELS[group],pending?"Ожидание…":result?(resultSuccess?"Выполнено":"Ошибка"):label);
+    v.setViewVisibility(BUTTON_LABELS[group],height<70?View.GONE:View.VISIBLE);
+    v.setContentDescription(BUTTONS[group],pending?"Ожидание выполнения":result?commandResult:i<0?label+" · обновить состояние":label);
+    v.setInt(BUTTONS[group],"setBackgroundResource",pending?R.drawable.widget_command_pending:result?(resultSuccess?R.drawable.widget_command_success:R.drawable.widget_command_pending):R.drawable.widget_button_bg);
+    v.setOnClickPendingIntent(BUTTONS[group],i<0||commandBusy||result?read(c,id,kind):launch(c,id,ACTIONS[i],selected));
+   }}
   if(kind>=2){int i=kind-2;v.setImageViewResource(R.id.widget_button_icon,ICONS[i]);v.setContentDescription(R.id.widget_button_root,LABELS[i]);if(resource!=R.layout.widget_button_icon){v.setTextViewText(R.id.widget_button,commandBusy&&ACTIONS[i].equals(commandAction)?"Ожидание…":!commandResult.isEmpty()&&ACTIONS[i].equals(resultAction)?(resultSuccess?"Выполнено":"Ошибка"):LABELS[i]);v.setTextViewTextSize(R.id.widget_button,android.util.TypedValue.COMPLEX_UNIT_SP,width>=150?14:12);}v.setInt(R.id.widget_button_root,"setBackgroundResource",commandBusy&&ACTIONS[i].equals(commandAction)?R.drawable.widget_command_pending:!commandResult.isEmpty()&&ACTIONS[i].equals(resultAction)?(resultSuccess?R.drawable.widget_command_success:R.drawable.widget_command_pending):R.drawable.widget_panel);v.setOnClickPendingIntent(R.id.widget_button_root,launch(c,id,ACTIONS[i],selected));}
   return v;
  }
