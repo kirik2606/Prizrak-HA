@@ -7,6 +7,8 @@ import android.content.res.ColorStateList;
 import android.database.*;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.Drawable;
+import android.graphics.drawable.RippleDrawable;
 import android.os.*;
 import android.provider.Telephony;
 import android.security.keystore.*;
@@ -57,11 +59,24 @@ public class MainActivity extends Activity {
   shell.addView(nav);setContentView(shell);
  }
  void section(String s){TextView t=text(s,17,ACCENT);t.setTypeface(null,Typeface.BOLD);root.addView(t);}
+ static final int[] ICONS={R.drawable.ic_lock,R.drawable.ic_unlock,R.drawable.ic_engine,R.drawable.ic_stop,R.drawable.ic_heat,R.drawable.ic_heat,R.drawable.ic_snow,R.drawable.ic_trunk,R.drawable.ic_search,R.drawable.ic_search_off,R.drawable.ic_alarm,R.drawable.ic_alarm_off,R.drawable.ic_shield_lock,R.drawable.ic_shield_unlock,R.drawable.ic_tool,R.drawable.ic_tool_off,R.drawable.ic_wallet};
+ static final String[] TILE_LABELS={"На охрану","Снять с охраны","Автозапуск / продлить","Остановить автозапуск","Запуск с прогревом","Включить отопитель","Выключить отопитель","Открыть багажник","Поиск автомобиля","Остановить поиск","Включить тревогу","Выключить тревогу","Включить блокировку","Выключить блокировку","Сервисный режим: вкл.","Сервисный режим: выкл.","Баланс SIM"};
+ Button tile(int index){
+  Button b=new Button(this);b.setAllCaps(false);b.setText(TILE_LABELS[index]);b.setContentDescription(COMMANDS[index][0]);b.setTextSize(14);b.setTextColor(TEXT);b.setGravity(Gravity.CENTER);b.setPadding(dp(8),dp(15),dp(8),dp(12));b.setMinHeight(dp(104));b.setMinimumHeight(dp(104));b.setStateListAnimator(null);
+  GradientDrawable bg=new GradientDrawable();bg.setColor(PANEL);bg.setCornerRadius(dp(16));bg.setStroke(dp(1),0xff304453);
+  b.setBackground(new RippleDrawable(ColorStateList.valueOf(0x4467d9b6),bg,null));
+  Drawable icon=getDrawable(ICONS[index]).mutate();icon.setBounds(0,0,dp(34),dp(34));icon.setTint(ACCENT);
+  b.setCompoundDrawables(null,icon,null,null);b.setCompoundDrawablePadding(dp(9));return b;
+ }
  void controls(){
   String n=prefs.getString("number","");base("controls","Управление","SMS → "+(n.isEmpty()?"номер не задан":n));final boolean hold=prefs.getBoolean("hold_to_send",true);status=text(hold?"Удерживайте кнопку для отправки SMS.":"Нажмите кнопку для отправки SMS.",14,MUTED);root.addView(status);
+  LinearLayout tiles=null;int col=0;
   for(int j=0;j<COMMANDS.length;j++){
-   if(j==0)section("Охрана");if(j==2)section("Двигатель и отопитель");if(j==7)section("Дополнительные команды");if(j==16)section("Информация");
-   final String[] c=COMMANDS[j];Button b=button(c[0],false);root.addView(b);Runnable activate=()->{
+   String heading=j==0?"Охрана":j==2?"Двигатель и отопитель":j==7?"Дополнительные команды":j==16?"Информация":null;
+   if(heading!=null){if(tiles!=null&&col==1){View filler=new View(this);tiles.addView(filler,new LinearLayout.LayoutParams(0,1,1));}section(heading);col=0;}
+   if(col==0){tiles=new LinearLayout(this);tiles.setOrientation(LinearLayout.HORIZONTAL);root.addView(tiles,new LinearLayout.LayoutParams(-1,-2));}
+   final String[] c=COMMANDS[j];Button b=tile(j);LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,dp(112),1);lp.setMargins(dp(4),dp(4),dp(4),dp(4));tiles.addView(b,lp);col=(col+1)%2;
+   Runnable activate=()->{
     if(prefs.getString("number","").isEmpty()){settings();return;}
     if("1".equals(c[2]))new AlertDialog.Builder(this).setTitle(c[0]+"?").setMessage("Отправить команду сигнализации?"+(c[1].equals("825#On")?" Блокировка только на безопасно остановленном автомобиле.":c[1].equals("835#")||c[1].equals("834#")?" Не запускайте двигатель в закрытом помещении.":"")).setNegativeButton("Отмена",null).setPositiveButton("Отправить",(d,w)->requestSend(c[1],c[0])).show();else requestSend(c[1],c[0]);
    };
@@ -70,7 +85,8 @@ public class MainActivity extends Activity {
     b.setOnLongClickListener(v->{activate.run();return true;});
    }else{b.setOnClickListener(v->activate.run());b.setLongClickable(false);}
 
-  }root.addView(text("Доступность команд зависит от модели сигнализации.",13,MUTED));
+  }if(tiles!=null&&col==1){View filler=new View(this);tiles.addView(filler,new LinearLayout.LayoutParams(0,1,1));}
+  root.addView(text("Доступность команд зависит от модели сигнализации.",13,MUTED));
  }
  void settings(){
   base("settings","Настройки","Номер SIM и GSM-код вашей сигнализации");

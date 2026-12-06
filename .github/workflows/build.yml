@@ -1,6 +1,9 @@
 name: Build Android APK
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/build.yml']
 permissions:
   contents: write
 concurrency:
@@ -46,7 +49,8 @@ jobs:
           export SIGNING_PW="${SIGNING_SECRET%%:*}"
           printf '%s' "${SIGNING_SECRET#*:}" | base64 --decode > "$ks"
           unset SIGNING_SECRET
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" sign --ks "$ks" --ks-type PKCS12 --ks-key-alias prizrak --ks-pass env:SIGNING_PW --key-pass env:SIGNING_PW --out Prizrak-SMS-v1.1.1.apk app/build/outputs/apk/release/app-release-unsigned.apk
+          "$ANDROID_HOME/build-tools/35.0.0/zipalign" -f -p 4 app/build/outputs/apk/release/app-release-unsigned.apk "$RUNNER_TEMP/prizrak-aligned.apk"
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" sign --ks "$ks" --ks-type PKCS12 --ks-key-alias prizrak --ks-pass env:SIGNING_PW --key-pass env:SIGNING_PW --out Prizrak-SMS-v1.1.1.apk "$RUNNER_TEMP/prizrak-aligned.apk"
           unset SIGNING_PW
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs Prizrak-SMS-v1.1.1.apk | tee "$RUNNER_TEMP/prizrak-cert.txt"
           grep -qi '0dc7a026cbf77b4f229e4c8c3eb811d2df7fc4e97e7e809f413b1baf6186d3ef' "$RUNNER_TEMP/prizrak-cert.txt"
@@ -54,5 +58,5 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release view v1.1.1 >/dev/null 2>&1 || gh release create v1.1.1 --title 'Призрак SMS v1.1.1' --notes 'Первая версия с постоянной подписью. Следующие обновления сохраняют настройки при установке поверх неё.' --target "$GITHUB_SHA"
+          gh release view v1.1.1 >/dev/null 2>&1 || gh release create v1.1.1 --title 'Призрак SMS v1.1.1' --notes 'Плитки с иконками, отправка удержанием по умолчанию и постоянная подпись для будущих обновлений.' --target "$GITHUB_SHA"
           gh release upload v1.1.1 Prizrak-SMS-v1.1.1.apk --clobber
