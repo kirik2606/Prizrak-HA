@@ -37,7 +37,7 @@ jobs:
             echo "::error::Set the PRIZRAK_SIGNING repository Actions secret before running this workflow."
             exit 1
           fi
-      - name: Compile 3.1 with onboarding and secured widgets
+      - name: Compile direct widget commands and result indicators
         run: gradle --no-daemon :app:assembleRelease
       - name: Sign release APK with permanent key
         env:

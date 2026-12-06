@@ -41,8 +41,8 @@ final class CloudScreen {
  PendingAction pendingAction;
  final Runnable actionTimeout=()->clearAction();
  String confirmationEntity(String key){String domain=key.startsWith("guard_")?"binary_sensor":"sensor",sensor=key.startsWith("guard_")?"guard":"rpm";String found=null;for(JSONObject e:entities.values()){if(!belongs(e))continue;String id=e.optString("entity_id"),uid=e.optString("unique_id");if(id.startsWith(domain+".")&&(uid.endsWith("_"+sensor)||id.endsWith("_"+sensor))){if(found!=null)return "";found=id;}}return found==null?"":found;}
- void beginAction(String key){String entity=confirmationEntity(key);JSONObject s=states.get(entity);pendingAction=new PendingAction(key,selected,entity,s==null?"":s.optString("last_changed",""),gen);ui.removeCallbacks(actionTimeout);ui.postDelayed(actionTimeout,ACTION_WAIT_MS);}
- void clearAction(){PendingAction old=pendingAction;pendingAction=null;if(old!=null&&old.session==gen&&old.request>=0&&"command".equals(requests.get(old.request)))requests.remove(old.request);ui.removeCallbacks(actionTimeout);queue();}
+ void beginAction(String key){WidgetCommand.appCommand.set(true);String entity=confirmationEntity(key);JSONObject s=states.get(entity);pendingAction=new PendingAction(key,selected,entity,s==null?"":s.optString("last_changed",""),gen);ui.removeCallbacks(actionTimeout);ui.postDelayed(actionTimeout,ACTION_WAIT_MS);}
+ void clearAction(){PendingAction old=pendingAction;pendingAction=null;if(old!=null)WidgetCommand.appCommand.set(false);if(old!=null&&old.session==gen&&old.request>=0&&"command".equals(requests.get(old.request)))requests.remove(old.request);ui.removeCallbacks(actionTimeout);queue();}
  void endAction(boolean success,String title,String detail){if(pendingAction==null)return;clearAction();if(active)a.banner(title,detail,success);}
  void checkAction(){PendingAction action=pendingAction;if(action!=null&&SystemClock.elapsedRealtime()>=action.deadline){clearAction();return;}if(action==null||!action.accepted||action.session!=gen||!action.device.equals(selected)||!ready||!"on".equals(stateOf("binary_sensor","connection")))return;
   JSONObject state=states.get(action.entity);if(state==null||action.baseline.isEmpty())return;String changed=state.optString("last_changed","");if(changed.isEmpty()||changed.compareTo(action.baseline)<=0)return;
@@ -221,7 +221,7 @@ final class CloudScreen {
   final int session=gen;final String device=selected;
   Runnable sendNow=()->{
    if(a.gate==null||a.gate.locked||!a.resumed)return;checkRoute();if(session!=gen||!device.equals(selected)||!ready||!"on".equals(stateOf("binary_sensor","connection"))||!id.equals(command(key))||!available(id)||(pendingAction!=null||requests.containsValue("command"))||dynamicCommand(group)!=expected){a.notice("Состояние изменилось. Выберите действие заново.");queue();return;}
-   try{beginAction(key);pendingAction.request=seq+1;req("call_service","command","domain","button","service","press","target",obj("entity_id",id));startBurst();queue();}catch(Exception e){endAction(false,"Не удалось отправить команду","Проверьте подключение к Home Assistant.");failed("Не удалось отправить команду");}
+   try{if(WidgetCommand.busy(a)){a.notice("Дождитесь обновления после команды виджета");return;}beginAction(key);pendingAction.request=seq+1;req("call_service","command","domain","button","service","press","target",obj("entity_id",id));startBurst();queue();}catch(Exception e){endAction(false,"Не удалось отправить команду","Проверьте подключение к Home Assistant.");failed("Не удалось отправить команду");}
   };
   if(direct)sendNow.run();else new UiDialog(a).setTitle(label+"?").setMessage(display(selected)+" · Home Assistant"+("autolaunch_on".equals(key)?"\nНе запускайте двигатель в закрытом помещении.":"")).setNegativeButton("Отмена",null).setPositiveButton("Отправить",(d,w)->sendNow.run()).show();
  }
