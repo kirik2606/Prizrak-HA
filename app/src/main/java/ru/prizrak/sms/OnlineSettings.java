@@ -21,13 +21,24 @@ final class OnlineSettings {
   boolean old=direct(a.prefs);a.cloud.pause();if(old!=direct){ed.putString(old?"tecel_device":"ha_device",a.prefs.getString("cloud_device",""));ed.putString("cloud_device",changed?"":a.prefs.getString(direct?"tecel_device":"ha_device",""));}else if(changed)ed.remove("cloud_device");
   ed.putString("online_source",direct?"tecel":"ha");if(!ed.commit())throw new Exception();a.cloud.resetSource();VehicleWidgets.clear(a);if(a.resumed)a.cloud.resume();a.cloud.show();
  }
+ static void switchSource(MainActivity a,boolean direct){
+  if(direct==direct(a.prefs)||!canSwitch(a))return;
+  try{
+   boolean old=direct(a.prefs);a.cloud.pause();
+   SharedPreferences.Editor ed=a.prefs.edit().putString(old?"tecel_device":"ha_device",a.prefs.getString("cloud_device","")).putString("cloud_device",a.prefs.getString(direct?"tecel_device":"ha_device","")).putString("online_source",direct?"tecel":"ha");
+   if(!ed.commit())throw new Exception();a.cloud.resetSource();VehicleWidgets.clear(a);
+   if(a.haConfigured()){if(a.resumed)a.cloud.resume();show(a);}else if(direct)tecel(a);else a.cloud.settings();
+  }catch(Exception e){a.notice("Не удалось сменить источник");}
+ }
  static void show(MainActivity a){a.base("online_settings","Онлайн-подключение","Один активный источник");a.settingsBack(()->a.settings());
-  int from=a.root.getChildCount();a.root.addView(a.text("Активный источник: "+name(a.prefs),15,MainActivity.TEXT));a.root.addView(a.text("Home Assistant и Tecel не работают одновременно. SMS — отдельный резервный способ.",13,MainActivity.MUTED));a.wrapCard(from,"Режим работы",R.drawable.ic_signal);
-  a.settingsEntry("Home Assistant",haSaved(a.prefs)?"Настроено"+(!direct(a.prefs)?" · активен":""):"Рекомендуемый вариант при наличии HA",R.drawable.ic_signal,()->a.cloud.settings());
-  a.settingsEntry("Tecel (экспериментально)",saved(a.prefs)?"Настроено"+(direct(a.prefs)?" · активен":""):"Без собственного сервера",R.drawable.ic_nav_car,()->tecel(a));
+  boolean direct=direct(a.prefs);int from=a.root.getChildCount();a.root.addView(a.text("Активный источник: "+name(a.prefs),15,MainActivity.TEXT));
+  Button change=a.button(direct?"Переключить на Home Assistant":"Переключить на Tecel",false);a.root.addView(change);change.setOnClickListener(v->new UiDialog(a).setTitle(direct?"Переключить на Home Assistant?":"Переключить на Tecel?").setMessage("Текущее онлайн-подключение будет остановлено. Сохранённые настройки останутся на устройстве."+(direct?"":"\nTecel — экспериментальный режим.")).setNegativeButton("Отмена",null).setPositiveButton("Переключить",(d,k)->switchSource(a,!direct)).show());
+  a.root.addView(a.text("Одновременно работает один источник. Настройки другого источника недоступны до переключения. SMS — отдельный резервный способ.",13,MainActivity.MUTED));a.wrapCard(from,"Режим работы",R.drawable.ic_signal);
+  if(direct)a.settingsEntry("Настройки Tecel",saved(a.prefs)?"Логин · пароль · автомобиль":"Подключение не настроено",R.drawable.ic_signal,()->tecel(a));
+  else a.settingsEntry("Настройки Home Assistant",haSaved(a.prefs)?"Адреса сервера · Wi-Fi · токен":"Подключение не настроено",R.drawable.ic_signal,()->a.cloud.settings());
   from=a.root.getChildCount();a.root.addView(a.text("HA поддерживает сессию на сервере. Tecel подключается с телефона напрямую по неофициальному протоколу. В прямом режиме виджеты показывают последние данные и открывают приложение для управления.",13,MainActivity.MUTED));a.wrapCard(from,"О подключениях",R.drawable.ic_guard_status);
  }
- static void tecel(MainActivity a){a.base("tecel_settings","Tecel","Экспериментальное подключение");a.settingsBack(()->show(a));
+ static void tecel(MainActivity a){if(!direct(a.prefs)){show(a);return;}a.base("tecel_settings","Tecel","Экспериментальное подключение");a.settingsBack(()->show(a));
   int from=a.root.getChildCount();EditText login=new EditText(a);login.setSingleLine(true);login.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS);login.setHint("Логин аккаунта Призрак");a.styleField(login);a.root.addView(login);
   EditText password=new EditText(a);password.setSingleLine(true);password.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD);password.setHint(saved(a.prefs)?"Пароль сохранён · пустое поле — не менять":"Пароль аккаунта Призрак");a.styleField(password);a.root.addView(password);try{login.setText(credentials(a).optString("login",""));}catch(Exception ignored){}
   a.root.addView(a.text("Данные шифруются на телефоне. Подключение только к monitoring.tecel.ru по HTTPS/WSS. Неофициальный API может измениться; параллельные сессии официального приложения или HA могут конфликтовать.",13,MainActivity.MUTED));a.wrapCard(from,"Авторизация",R.drawable.ic_signal);

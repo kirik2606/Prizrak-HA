@@ -51,7 +51,7 @@ public class MainActivity extends Activity {
   View previous=null;while(root.getChildCount()>from){View v=root.getChildAt(from);root.removeViewAt(from);LinearLayout.LayoutParams item=new LinearLayout.LayoutParams(-1,-2);item.topMargin=dp(previous==null?12:v instanceof EditText&&previous instanceof TextView&&!(previous instanceof Button)?4:8);if(v instanceof TextView&&!(v instanceof Button)&&!(v instanceof EditText)&&!(v instanceof Switch))v.setPadding(v.getPaddingLeft(),0,v.getPaddingRight(),0);card.addView(v,item);previous=v;}
   LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.setMargins(0,dp(6),0,dp(6));root.addView(card,lp);
  }
- void settingsBack(Runnable action){Button b=button("‹  Все настройки",false);LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.bottomMargin=dp(8);root.addView(b,lp);b.setOnClickListener(v->{if(!handleInternalBack())action.run();});}
+ void settingsBack(Runnable action){Button b=button("cloud_settings".equals(page)||"tecel_settings".equals(page)?"‹  Онлайн-подключение":"‹  Все настройки",false);LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.bottomMargin=dp(8);root.addView(b,lp);b.setOnClickListener(v->{if(!handleInternalBack())action.run();});}
  void styleField(EditText e){e.setTextColor(TEXT);e.setHintTextColor(MUTED);GradientDrawable bg=panel(BG,12);bg.setStroke(dp(1),BORDER);e.setBackground(bg);e.setPadding(dp(12),dp(12),dp(12),dp(12));e.setMinHeight(dp(48));}
  void reopenSettings(){recreate();}
  @Override protected void onSaveInstanceState(Bundle out){super.onSaveInstanceState(out);out.putString("page",gate!=null&&gate.locked?restorePage:page);out.putString("last_main_page",lastMainPage);if(cloud!=null)out.putBoolean("hero_page",cloud.metricsPage);}

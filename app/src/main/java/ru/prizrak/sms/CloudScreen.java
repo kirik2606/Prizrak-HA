@@ -132,6 +132,7 @@ final class CloudScreen {
  }
  EditText field(String label,String hint,String value,int type){a.root.addView(a.text(label,15,MainActivity.TEXT));EditText e=new EditText(a);e.setSingleLine(true);e.setInputType(type);e.setHint(hint);e.setText(value);a.styleField(e);a.root.addView(e);return e;}
  void settings(){
+  if(OnlineSettings.direct(p)){OnlineSettings.show(a);return;}
   a.base("cloud_settings","Home Assistant","Адреса, сети Wi-Fi и токен");
   a.settingsBack(()->a.settings());
   int from=a.root.getChildCount();EditText address=field("Основной адрес","https://ha.example.org",p.getString("cloud_url",""),InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_URI);

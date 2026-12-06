@@ -62,4 +62,4 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create v4.0.0 Prizrak-HA-v4.0.0.apk --title 'Prizrak HA v4.0.0' --notes 'Экспериментальное прямое подключение Tecel без Home Assistant, взаимоисключающий выбор онлайн-источника, четыре команды в приложении и GPS-группа с координатами. В режиме Tecel виджеты открывают приложение.' --target "$GITHUB_SHA" --latest
+          gh release create v4.0.0 Prizrak-HA-v4.0.0.apk --title 'Prizrak HA v4.0.0' --notes 'Экспериментальное прямое подключение Tecel без Home Assistant, взаимоисключающий выбор онлайн-источника и настройки только активного режима, четыре команды в приложении и GPS-группа с координатами. В режиме Tecel виджеты открывают приложение.' --target "$GITHUB_SHA" --latest
