@@ -19,8 +19,9 @@ final class OnlineSettings {
  static boolean canSwitch(MainActivity a){if(a.cloud.pendingAction!=null||WidgetCommand.busy(a)||WidgetCommand.appCommand.get()||WidgetRead.running.get()&&direct(a.prefs)){a.notice("Дождитесь завершения команды");return false;}return true;}
  static void select(MainActivity a,SharedPreferences.Editor ed,boolean direct,boolean changed)throws Exception{
   boolean old=direct(a.prefs);a.cloud.pause();if(old!=direct){ed.putString(old?"tecel_device":"ha_device",a.prefs.getString("cloud_device",""));ed.putString("cloud_device",changed?"":a.prefs.getString(direct?"tecel_device":"ha_device",""));}else if(changed)ed.remove("cloud_device");
-  ed.putString("online_source",direct?"tecel":"ha");if(!ed.commit())throw new Exception();a.cloud.resetSource();VehicleWidgets.clear(a);if(a.resumed)a.cloud.resume();a.cloud.show();
+  ed.putString("online_source",direct?"tecel":"ha").putBoolean("onboarding_seen",true);if(!ed.commit())throw new Exception();a.cloud.resetSource();VehicleWidgets.clear(a);if(a.resumed)a.cloud.resume();a.cloud.show();
  }
+ static void chooseSetup(MainActivity a,boolean direct){if(direct!=direct(a.prefs)){switchSource(a,direct);return;}if(direct)tecel(a);else a.cloud.settings();}
  static void switchSource(MainActivity a,boolean direct){
   if(direct==direct(a.prefs)||!canSwitch(a))return;
   try{

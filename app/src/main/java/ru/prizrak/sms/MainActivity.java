@@ -51,7 +51,7 @@ public class MainActivity extends Activity {
   View previous=null;while(root.getChildCount()>from){View v=root.getChildAt(from);root.removeViewAt(from);LinearLayout.LayoutParams item=new LinearLayout.LayoutParams(-1,-2);item.topMargin=dp(previous==null?12:v instanceof EditText&&previous instanceof TextView&&!(previous instanceof Button)?4:8);if(v instanceof TextView&&!(v instanceof Button)&&!(v instanceof EditText)&&!(v instanceof Switch))v.setPadding(v.getPaddingLeft(),0,v.getPaddingRight(),0);card.addView(v,item);previous=v;}
   LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.setMargins(0,dp(6),0,dp(6));root.addView(card,lp);
  }
- void settingsBack(Runnable action){Button b=button("cloud_settings".equals(page)||"tecel_settings".equals(page)?"‹  Онлайн-подключение":"‹  Все настройки",false);LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.bottomMargin=dp(8);root.addView(b,lp);b.setOnClickListener(v->{if(!handleInternalBack())action.run();});}
+ void settingsBack(Runnable action){Button b=button(firstSetup()?"‹  Выбор подключения":"cloud_settings".equals(page)||"tecel_settings".equals(page)?"‹  Онлайн-подключение":"‹  Все настройки",false);LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.bottomMargin=dp(8);root.addView(b,lp);b.setOnClickListener(v->{if(!handleInternalBack())action.run();});}
  void styleField(EditText e){e.setTextColor(TEXT);e.setHintTextColor(MUTED);GradientDrawable bg=panel(BG,12);bg.setStroke(dp(1),BORDER);e.setBackground(bg);e.setPadding(dp(12),dp(12),dp(12),dp(12));e.setMinHeight(dp(48));}
  void reopenSettings(){recreate();}
  @Override protected void onSaveInstanceState(Bundle out){super.onSaveInstanceState(out);out.putString("page",gate!=null&&gate.locked?restorePage:page);out.putString("last_main_page",lastMainPage);if(cloud!=null)out.putBoolean("hero_page",cloud.metricsPage);}
@@ -96,7 +96,17 @@ public class MainActivity extends Activity {
  boolean haConfigured(){return OnlineSettings.direct(prefs)?OnlineSettings.saved(prefs):OnlineSettings.haSaved(prefs);}
  boolean smsConfigured(){return prefs.contains("cipher")&&!prefs.getString("number","").trim().isEmpty();}
  String defaultPage(){return haConfigured()?"cloud":smsConfigured()?"controls":prefs.getBoolean("onboarding_seen",false)?"settings":"onboarding";}
- void onboarding(){base("onboarding","Добро пожаловать","Настройте Prizrak High Availability");ImageView logo=new ImageView(this);logo.setImageResource(R.mipmap.ic_launcher);logo.setScaleType(ImageView.ScaleType.FIT_CENTER);root.addView(logo,new LinearLayout.LayoutParams(-1,dp(100)));root.addView(text("Управляйте автомобилем удобным способом",23,TEXT));root.addView(text("Выберите подключение. Другой способ можно добавить позднее в настройках.",14,MUTED));settingsEntry("Онлайн-подключение","Home Assistant или Tecel (экспериментально)",R.drawable.ic_signal,()->{prefs.edit().putBoolean("onboarding_seen",true).apply();OnlineSettings.show(this);});settingsEntry("SMS","Управление через мобильную сеть",R.drawable.ic_nav_sms,()->{prefs.edit().putBoolean("onboarding_seen",true).apply();smsSettings();});Button skip=button("Пропустить",false);root.addView(skip);skip.setOnClickListener(v->{prefs.edit().putBoolean("onboarding_seen",true).apply();settings();});}
+ boolean firstSetup(){return !prefs.getBoolean("onboarding_seen",false)&&!haConfigured()&&!smsConfigured();}
+ void onboarding(){
+  base("onboarding","Добро пожаловать","Выберите способ подключения");
+  ImageView logo=new ImageView(this);logo.setImageResource(R.mipmap.ic_launcher);logo.setScaleType(ImageView.ScaleType.FIT_CENTER);root.addView(logo,new LinearLayout.LayoutParams(-1,dp(88)));
+  root.addView(text("Управляйте автомобилем удобным способом",23,TEXT));
+  root.addView(text("Для начала выберите один из вариантов. Способ подключения можно изменить в настройках. SMS доступны независимо от онлайн-режима.",14,MUTED));
+  settingsEntry("Home Assistant","Рекомендуется · нужен настроенный сервер HA и интеграция Призрак",R.drawable.ic_signal,()->OnlineSettings.chooseSetup(this,false));
+  settingsEntry("Tecel напрямую","Экспериментально · логин и пароль аккаунта Призрак, без сервера HA",R.drawable.ic_nav_car,()->OnlineSettings.chooseSetup(this,true));
+  settingsEntry("SMS","Без интернета на телефоне · номер SIM сигнализации и GSM-код",R.drawable.ic_nav_sms,()->smsSettings());
+  Button skip=button("Настроить позже",false);root.addView(skip);skip.setOnClickListener(v->settings());
+ }
  void readWidgetIntent(Intent intent){if(intent==null)return;String action=intent.getStringExtra("widget_action");if(!"open".equals(action)&&!"close".equals(action)&&!"start".equals(action)&&!"stop".equals(action))return;restorePage="cloud";widgetAction=action;widgetDevice=intent.getStringExtra("widget_device");setIntent(new Intent(this,MainActivity.class));if(gate.enabled()){gate.cancelBiometric();gate.locked=true;gate.lockView=null;}}
  void restoreScreen(){if(!widgetAction.isEmpty())restorePage="cloud";if(("cloud".equals(restorePage)&&!haConfigured())||(("controls".equals(restorePage)||"inbox".equals(restorePage))&&!smsConfigured())){widgetAction="";restorePage=defaultPage();}switch(restorePage){case "onboarding":onboarding();break;case "settings":settings();break;case "security":gate.settings();break;case "updates":AppUpdates.show(this);break;case "cloud_settings":cloud.settings();break;case "online_settings":OnlineSettings.show(this);break;case "tecel_settings":OnlineSettings.tecel(this);break;case "sms_settings":smsSettings();break;case "controls":controls();break;case "inbox":showInbox();break;default:cloud.show();}}
  void startUnlocked(){if(!resumed||gate.locked)return;if(haConfigured())cloud.resume();if(smsConfigured())observe();if("inbox".equals(page))loadInbox();if(!widgetAction.isEmpty()){widgetTimer.removeCallbacks(widgetTimeout);widgetTimer.postDelayed(widgetTimeout,15000);cloud.queue();}}
@@ -113,7 +123,7 @@ public class MainActivity extends Activity {
  boolean handleInternalBack(){
   if(!hasInternalBack())return false;
   cancelHolds(getWindow().getDecorView());View focus=getCurrentFocus();if(focus!=null){android.view.inputmethod.InputMethodManager keyboard=(android.view.inputmethod.InputMethodManager)getSystemService(INPUT_METHOD_SERVICE);if(keyboard!=null)keyboard.hideSoftInputFromWindow(focus.getWindowToken(),0);focus.clearFocus();}
-  if("cloud_settings".equals(page)||"tecel_settings".equals(page)){OnlineSettings.show(this);return true;}if(isSettingsChild(page)){settings();return true;}
+  if(firstSetup()&&isSettingsChild(page)){onboarding();return true;}if("cloud_settings".equals(page)||"tecel_settings".equals(page)){OnlineSettings.show(this);return true;}if(isSettingsChild(page)){settings();return true;}
   String target=settingsReturnPage();if("cloud".equals(target))cloud.show();else if("inbox".equals(target))showInbox();else if("controls".equals(target))controls();else return false;return true;
  }
  void syncSystemBack(){if(Build.VERSION.SDK_INT>=33){boolean needed=resumed&&hasInternalBack();if(needed&&systemBackCallback==null){android.window.OnBackInvokedCallback callback=()->handleInternalBack();getOnBackInvokedDispatcher().registerOnBackInvokedCallback(android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT,callback);systemBackCallback=callback;}else if(!needed)clearSystemBack();}}
@@ -204,7 +214,7 @@ public class MainActivity extends Activity {
    String n=phone.getText().toString().replaceAll("[\\s()\\-]",""),p=pin.getText().toString();
    if(!n.matches("\\+?[0-9]{7,15}")){phone.setError("Проверьте номер");return;}
    if((!p.isEmpty()&&!p.matches("[0-9]{4}"))||(p.isEmpty()&&!prefs.contains("cipher"))){pin.setError("Требуется 4-значный GSM-код");return;}
-   try{SharedPreferences.Editor e=prefs.edit().putString("number",n).putBoolean("legacy",legacy.isChecked());if(!p.isEmpty())savePin(e,p);if(!e.commit())throw new IllegalStateException();pin.setText("");settings();}catch(Exception ex){notice("Не удалось сохранить код");}
+   try{boolean initial=firstSetup();SharedPreferences.Editor e=prefs.edit().putString("number",n).putBoolean("legacy",legacy.isChecked()).putBoolean("onboarding_seen",true);if(!p.isEmpty())savePin(e,p);if(!e.commit())throw new IllegalStateException();pin.setText("");if(resumed)observe();if(initial)controls();else settings();}catch(Exception ex){notice("Не удалось сохранить код");}
   });
   from=root.getChildCount();Button clear=button("Удалить настройки SMS",false);root.addView(clear);clear.setOnClickListener(v->new UiDialog(this).setTitle("Удалить номер и код?").setNegativeButton("Отмена",null).setPositiveButton("Удалить",(d,w)->{prefs.edit().remove("number").remove("cipher").remove("iv").remove("legacy").commit();smsSettings();}).show());
   wrapCard(from,"Управление подключением",R.drawable.ic_nav_settings);from=root.getChildCount();root.addView(save);wrapCard(from,"Сохранение",R.drawable.ic_guard_status);

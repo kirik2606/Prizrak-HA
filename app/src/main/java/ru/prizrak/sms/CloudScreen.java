@@ -135,7 +135,7 @@ final class CloudScreen {
   if(OnlineSettings.direct(p)){OnlineSettings.show(a);return;}
   a.base("cloud_settings","Home Assistant","Адреса, сети Wi-Fi и токен");
   a.settingsBack(()->a.settings());
-  int from=a.root.getChildCount();EditText address=field("Основной адрес","https://ha.example.org",p.getString("cloud_url",""),InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_URI);
+  int from=a.root.getChildCount();a.root.addView(a.text("Установите интеграцию Prizrak Monitoring в Home Assistant. В профиле пользователя HA создайте долгосрочный токен доступа и укажите адрес сервера ниже.",14,MainActivity.MUTED));EditText address=field("Основной адрес","https://ha.example.org",p.getString("cloud_url",""),InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_URI);
   EditText backup=field("Резервный адрес (необязательно)","http://192.168.1.100:8123",p.getString("cloud_backup_url",""),InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_URI);
   EditText secret=field("Токен доступа",p.contains("cloud_cipher")?"Токен сохранён; пустое поле — не менять":"Долгосрочный токен HA","",InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD);
   Switch lan=new StyledToggle(a);lan.setText("Разрешить HTTP в доверенной сети / VPN");lan.setTextColor(MainActivity.TEXT);lan.setChecked(p.getBoolean("cloud_http",false));a.root.addView(lan);

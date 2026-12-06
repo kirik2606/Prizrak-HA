@@ -59,7 +59,7 @@ final class VehicleDiagram extends View {
   shape(c,rearLamp,120,193,140,200,139,205,123,202);shape(c,rearLamp,200,193,180,200,181,205,197,202);
   if(engine>=0){boolean highlighted=!stale&&engine==1;drawSymbol(c,R.drawable.ic_engine,160,39,highlighted?SYMBOL_WARN:SYMBOL_IDLE,highlighted);}
   if("on".equals(lock)||"off".equals(lock)){boolean closed="off".equals(lock);drawSymbol(c,closed?R.drawable.ic_lock:R.drawable.ic_unlock,160,116,stale?SYMBOL_IDLE:closed?SYMBOL_GOOD:SYMBOL_WARN,!stale);}
-  if("on".equals(guard)||"off".equals(guard)){boolean armed="on".equals(guard);drawSymbol(c,R.drawable.ic_guard_status,160,151,stale?SYMBOL_IDLE:armed?SYMBOL_GOOD:SYMBOL_WARN,!stale);}
+  if("on".equals(guard)||"off".equals(guard)){boolean armed="on".equals(guard);drawSymbol(c,armed?R.drawable.ic_guard_status:R.drawable.ic_guard_status_off,160,151,stale?SYMBOL_IDLE:armed?SYMBOL_GOOD:SYMBOL_WARN,!stale);}
   c.restore();
  }
 }
