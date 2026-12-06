@@ -58,13 +58,18 @@ public class MainActivity extends Activity {
  }
  void section(String s){TextView t=text(s,17,ACCENT);t.setTypeface(null,Typeface.BOLD);root.addView(t);}
  void controls(){
-  String n=prefs.getString("number","");base("controls","Управление","SMS → "+(n.isEmpty()?"номер не задан":n));status=text("Выберите команду. Интернет не нужен.",14,MUTED);root.addView(status);
+  String n=prefs.getString("number","");base("controls","Управление","SMS → "+(n.isEmpty()?"номер не задан":n));final boolean hold=prefs.getBoolean("hold_to_send",true);status=text(hold?"Удерживайте кнопку для отправки SMS.":"Нажмите кнопку для отправки SMS.",14,MUTED);root.addView(status);
   for(int j=0;j<COMMANDS.length;j++){
    if(j==0)section("Охрана");if(j==2)section("Двигатель и отопитель");if(j==7)section("Дополнительные команды");if(j==16)section("Информация");
-   final String[] c=COMMANDS[j];Button b=button(c[0],false);root.addView(b);b.setOnClickListener(v->{
+   final String[] c=COMMANDS[j];Button b=button(c[0],false);root.addView(b);Runnable activate=()->{
     if(prefs.getString("number","").isEmpty()){settings();return;}
     if("1".equals(c[2]))new AlertDialog.Builder(this).setTitle(c[0]+"?").setMessage("Отправить команду сигнализации?"+(c[1].equals("825#On")?" Блокировка только на безопасно остановленном автомобиле.":c[1].equals("835#")||c[1].equals("834#")?" Не запускайте двигатель в закрытом помещении.":"")).setNegativeButton("Отмена",null).setPositiveButton("Отправить",(d,w)->requestSend(c[1],c[0])).show();else requestSend(c[1],c[0]);
-   });
+   };
+   if(hold){
+    b.setOnClickListener(v->notice("Удерживайте кнопку для отправки SMS."));
+    b.setOnLongClickListener(v->{activate.run();return true;});
+   }else{b.setOnClickListener(v->activate.run());b.setLongClickable(false);}
+
   }root.addView(text("Доступность команд зависит от модели сигнализации.",13,MUTED));
  }
  void settings(){
@@ -73,6 +78,10 @@ public class MainActivity extends Activity {
   root.addView(text("GSM-код доступа (PIN)",15,TEXT));EditText pin=new EditText(this);pin.setSingleLine(true);pin.setInputType(InputType.TYPE_CLASS_NUMBER|InputType.TYPE_NUMBER_VARIATION_PASSWORD);pin.setHint(prefs.contains("cipher")?"Код сохранён; пустое поле — не менять":"4 цифры");root.addView(pin);
   root.addView(text("Код хранится зашифрованным на устройстве. В отправленных SMS он будет виден по требованиям протокола.",13,MUTED));
   CheckBox legacy=new CheckBox(this);legacy.setText("Старый формат с # вместо * (если указан в инструкции)");legacy.setTextColor(TEXT);legacy.setChecked(prefs.getBoolean("legacy",false));root.addView(legacy);
+  section("Управление кнопками");
+  Switch hold=new Switch(this);hold.setText("Отправка длительным нажатием");hold.setTextColor(TEXT);hold.setChecked(prefs.getBoolean("hold_to_send",true));hold.setMinHeight(dp(52));root.addView(hold);
+  TextView holdHint=text(hold.isChecked()?"Короткое касание не отправляет SMS. Удерживайте кнопку.":"SMS отправляется при обычном нажатии.",13,MUTED);root.addView(holdHint);
+  hold.setOnCheckedChangeListener((v,checked)->{prefs.edit().putBoolean("hold_to_send",checked).apply();holdHint.setText(checked?"Короткое касание не отправляет SMS. Удерживайте кнопку.":"SMS отправляется при обычном нажатии.");});
   Button save=button("Сохранить",true);root.addView(save);save.setOnClickListener(v->{
    String n=phone.getText().toString().replaceAll("[\\s()\\-]",""),p=pin.getText().toString();
    if(!n.matches("\\+?[0-9]{7,15}")){phone.setError("Проверьте номер");return;}

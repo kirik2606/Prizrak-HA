@@ -30,10 +30,10 @@ jobs:
           gradle-version: '8.9'
           cache-disabled: true
       - run: gradle --no-daemon :app:assembleDebug
-      - run: cp app/build/outputs/apk/debug/app-debug.apk Prizrak-SMS-v1.0.apk
+      - run: cp app/build/outputs/apk/debug/app-debug.apk Prizrak-SMS-v1.1.apk
       - name: Publish APK to private repository release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release view v1.0 >/dev/null 2>&1 || gh release create v1.0 --title 'Призрак SMS v1.0' --notes 'Android debug APK. Install only on your own device.' --target "$GITHUB_SHA"
-          gh release upload v1.0 Prizrak-SMS-v1.0.apk --clobber
+          gh release view v1.1 >/dev/null 2>&1 || gh release create v1.1 --title 'Призрак SMS v1.1' --notes 'Добавлена защита от случайного нажатия: удержание кнопок по умолчанию. Android debug APK.' --target "$GITHUB_SHA"
+          gh release upload v1.1 Prizrak-SMS-v1.1.apk --clobber
