@@ -1,0 +1,99 @@
+package ru.prizrak.sms;
+import android.Manifest;
+import android.app.*;
+import android.content.*;
+import android.content.pm.PackageManager;
+import android.content.res.ColorStateList;
+import android.database.*;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.os.*;
+import android.provider.Telephony;
+import android.security.keystore.*;
+import android.telephony.SmsManager;
+import android.text.InputType;
+import android.view.*;
+import android.widget.*;
+import java.security.KeyStore;
+import java.text.SimpleDateFormat;
+import java.util.*;
+import javax.crypto.*;
+import javax.crypto.spec.GCMParameterSpec;
+import android.util.Base64;
+
+public class MainActivity extends Activity {
+ static final int BG=0xff101923,PANEL=0xff1d2b38,TEXT=0xffedf4f9,MUTED=0xffa8bac9,ACCENT=0xff67d9b6;
+ static final String SENT="ru.prizrak.sms.SENT",KEY="prizrak_gsm_v1";
+ SharedPreferences prefs; LinearLayout root,inbox; TextView status; String page="",pendingCode,pendingLabel; boolean observing;
+ BroadcastReceiver receiver;
+ final ContentObserver observer=new ContentObserver(new Handler(Looper.getMainLooper())) {
+  @Override public void onChange(boolean self){if("inbox".equals(page))loadInbox();}
+ };
+ static final String[][] COMMANDS={
+ {"Поставить на охрану","822#","0"},{"Снять с охраны","823#","1"},{"Запустить двигатель","835#","1"},{"Остановить двигатель","836#","0"},{"Запуск с прогревом","834#","1"},{"Включить отопитель","832#","1"},{"Выключить отопитель","833#","0"},{"Открыть багажник","828#On","1"},{"Поиск автомобиля","827#On","0"},{"Остановить поиск","827#Off","0"},{"Включить тревогу","824#On","1"},{"Выключить тревогу","824#Off","0"},{"Включить блокировку","825#On","1"},{"Выключить блокировку","825#Off","1"},{"Включить сервисный режим","829#On","1"},{"Выключить сервисный режим","829#Off","1"},{"Баланс SIM-карты","842#","0"}};
+ @Override public void onCreate(Bundle b){
+  super.onCreate(b);prefs=getSharedPreferences("settings",MODE_PRIVATE);
+  getWindow().setStatusBarColor(BG);getWindow().setNavigationBarColor(BG);getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+  receiver=new BroadcastReceiver(){@Override public void onReceive(Context c,Intent i){notice(getResultCode()==RESULT_OK?"SMS отправлена. Ответ смотрите во входящих.":"Ошибка отправки SMS: "+getResultCode());}};
+  if(Build.VERSION.SDK_INT>=33)registerReceiver(receiver,new IntentFilter(SENT),Context.RECEIVER_NOT_EXPORTED);else registerReceiver(receiver,new IntentFilter(SENT));
+  if(prefs.getString("number","").isEmpty())settings();else controls();
+ }
+ @Override protected void onResume(){super.onResume();observe();if("inbox".equals(page))loadInbox();}
+ @Override protected void onPause(){super.onPause();if(observing){getContentResolver().unregisterContentObserver(observer);observing=false;}}
+ @Override protected void onDestroy(){super.onDestroy();if(receiver!=null)unregisterReceiver(receiver);}
+ void observe(){if(!observing&&granted(Manifest.permission.READ_SMS))try{getContentResolver().registerContentObserver(Telephony.Sms.CONTENT_URI,true,observer);observing=true;}catch(SecurityException ignored){}}
+ boolean granted(String p){return checkSelfPermission(p)==PackageManager.PERMISSION_GRANTED;}
+ int dp(float x){return (int)(getResources().getDisplayMetrics().density*x+.5f);}
+ LinearLayout vertical(){LinearLayout l=new LinearLayout(this);l.setOrientation(1);return l;}
+ TextView text(String s,int size,int color){TextView t=new TextView(this);t.setText(s);t.setTextSize(size);t.setTextColor(color);t.setPadding(0,dp(5),0,dp(5));return t;}
+ Button button(String s,boolean a){Button b=new Button(this);b.setText(s);b.setAllCaps(false);b.setTextSize(15);b.setTextColor(a?BG:TEXT);b.setBackgroundTintList(ColorStateList.valueOf(a?ACCENT:PANEL));b.setMinHeight(dp(52));return b;}
+ void base(String id,String title,String sub){
+  page=id;status=null;inbox=null;LinearLayout shell=vertical();shell.setBackgroundColor(BG);shell.setPadding(dp(16),dp(12),dp(16),dp(8));
+  TextView brand=text("ПРИЗРАК / SMS",14,ACCENT);brand.setTypeface(null,Typeface.BOLD);shell.addView(brand);
+  TextView h=text(title,28,TEXT);h.setTypeface(null,Typeface.BOLD);shell.addView(h);shell.addView(text(sub,14,MUTED));
+  ScrollView scroll=new ScrollView(this);scroll.setFillViewport(true);root=vertical();root.setPadding(0,dp(8),0,dp(8));scroll.addView(root);shell.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
+  LinearLayout nav=new LinearLayout(this);String[] names={"Команды","Входящие","Настройки"},ids={"controls","inbox","settings"};
+  for(int j=0;j<3;j++){final int k=j;Button b=button(names[j],id.equals(ids[j]));b.setTextSize(12);nav.addView(b,new LinearLayout.LayoutParams(0,-2,1));b.setOnClickListener(v->{if(k==0)controls();else if(k==1)showInbox();else settings();});}
+  shell.addView(nav);setContentView(shell);
+ }
+ void section(String s){TextView t=text(s,17,ACCENT);t.setTypeface(null,Typeface.BOLD);root.addView(t);}
+ void controls(){
+  String n=prefs.getString("number","");base("controls","Управление","SMS → "+(n.isEmpty()?"номер не задан":n));status=text("Выберите команду. Интернет не нужен.",14,MUTED);root.addView(status);
+  for(int j=0;j<COMMANDS.length;j++){
+   if(j==0)section("Охрана");if(j==2)section("Двигатель и отопитель");if(j==7)section("Дополнительные команды");if(j==16)section("Информация");
+   final String[] c=COMMANDS[j];Button b=button(c[0],false);root.addView(b);b.setOnClickListener(v->{
+    if(prefs.getString("number","").isEmpty()){settings();return;}
+    if("1".equals(c[2]))new AlertDialog.Builder(this).setTitle(c[0]+"?").setMessage("Отправить команду сигнализации?"+(c[1].equals("825#On")?" Блокировка только на безопасно остановленном автомобиле.":c[1].equals("835#")||c[1].equals("834#")?" Не запускайте двигатель в закрытом помещении.":"")).setNegativeButton("Отмена",null).setPositiveButton("Отправить",(d,w)->requestSend(c[1],c[0])).show();else requestSend(c[1],c[0]);
+   });
+  }root.addView(text("Доступность команд зависит от модели сигнализации.",13,MUTED));
+ }
+ void settings(){
+  base("settings","Настройки","Номер SIM и GSM-код вашей сигнализации");
+  root.addView(text("Номер SIM-карты сигнализации",15,TEXT));EditText phone=new EditText(this);phone.setSingleLine(true);phone.setInputType(InputType.TYPE_CLASS_PHONE);phone.setHint("+7…");phone.setText(prefs.getString("number",""));root.addView(phone);
+  root.addView(text("GSM-код доступа (PIN)",15,TEXT));EditText pin=new EditText(this);pin.setSingleLine(true);pin.setInputType(InputType.TYPE_CLASS_NUMBER|InputType.TYPE_NUMBER_VARIATION_PASSWORD);pin.setHint(prefs.contains("cipher")?"Код сохранён; пустое поле — не менять":"4 цифры");root.addView(pin);
+  root.addView(text("Код хранится зашифрованным на устройстве. В отправленных SMS он будет виден по требованиям протокола.",13,MUTED));
+  CheckBox legacy=new CheckBox(this);legacy.setText("Старый формат с # вместо * (если указан в инструкции)");legacy.setTextColor(TEXT);legacy.setChecked(prefs.getBoolean("legacy",false));root.addView(legacy);
+  Button save=button("Сохранить",true);root.addView(save);save.setOnClickListener(v->{
+   String n=phone.getText().toString().replaceAll("[\\s()\\-]",""),p=pin.getText().toString();
+   if(!n.matches("\\+?[0-9]{7,15}")){phone.setError("Проверьте номер");return;}
+   if((!p.isEmpty()&&!p.matches("[0-9]{4}"))||(p.isEmpty()&&!prefs.contains("cipher"))){pin.setError("Требуется 4-значный GSM-код");return;}
+   try{SharedPreferences.Editor e=prefs.edit().putString("number",n).putBoolean("legacy",legacy.isChecked());if(!p.isEmpty())savePin(e,p);if(!e.commit())throw new IllegalStateException();pin.setText("");controls();notice("Настройки сохранены");}catch(Exception ex){notice("Не удалось сохранить код");}
+  });
+  Button clear=button("Удалить настройки",false);root.addView(clear);clear.setOnClickListener(v->new AlertDialog.Builder(this).setTitle("Удалить номер и код?").setNegativeButton("Отмена",null).setPositiveButton("Удалить",(d,w)->{prefs.edit().clear().commit();try{KeyStore ks=KeyStore.getInstance("AndroidKeyStore");ks.load(null);ks.deleteEntry(KEY);}catch(Exception ignored){}settings();}).show());
+  root.addView(text("При двух SIM выберите SIM для SMS по умолчанию в настройках Android. SMS оплачиваются по тарифу оператора.",13,MUTED));
+ }
+ SecretKey key()throws Exception{KeyStore ks=KeyStore.getInstance("AndroidKeyStore");ks.load(null);java.security.Key k=ks.getKey(KEY,null);if(k!=null)return(SecretKey)k;KeyGenerator g=KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES,"AndroidKeyStore");g.init(new KeyGenParameterSpec.Builder(KEY,KeyProperties.PURPOSE_ENCRYPT|KeyProperties.PURPOSE_DECRYPT).setBlockModes(KeyProperties.BLOCK_MODE_GCM).setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE).build());return g.generateKey();}
+ void savePin(SharedPreferences.Editor e,String p)throws Exception{Cipher c=Cipher.getInstance("AES/GCM/NoPadding");c.init(Cipher.ENCRYPT_MODE,key());e.putString("iv",Base64.encodeToString(c.getIV(),Base64.NO_WRAP));e.putString("cipher",Base64.encodeToString(c.doFinal(p.getBytes("UTF-8")),Base64.NO_WRAP));}
+ String pin()throws Exception{Cipher c=Cipher.getInstance("AES/GCM/NoPadding");c.init(Cipher.DECRYPT_MODE,key(),new GCMParameterSpec(128,Base64.decode(prefs.getString("iv",""),Base64.NO_WRAP)));return new String(c.doFinal(Base64.decode(prefs.getString("cipher",""),Base64.NO_WRAP)),"UTF-8");}
+ void notice(String s){if(status!=null)status.setText(s);Toast.makeText(this,s,Toast.LENGTH_LONG).show();}
+ void requestSend(String cmd,String label){if(!granted(Manifest.permission.SEND_SMS)){pendingCode=cmd;pendingLabel=label;requestPermissions(new String[]{Manifest.permission.SEND_SMS},11);}else send(cmd,label);}
+ void send(String cmd,String label){try{String n=prefs.getString("number",""),p=pin();if(n.isEmpty()||!p.matches("[0-9]{4}"))throw new IllegalStateException();String body=p+(prefs.getBoolean("legacy",false)?"#":"*")+cmd;
+ Intent i=new Intent(SENT).setPackage(getPackageName());PendingIntent pi=PendingIntent.getBroadcast(this,(int)(System.nanoTime()&0x7fffffff),i,PendingIntent.FLAG_ONE_SHOT|PendingIntent.FLAG_IMMUTABLE);
+ SmsManager.getDefault().sendTextMessage(n,null,body,pi,null);if(status!=null)status.setText("Отправляется: "+label);
+ }catch(Exception e){notice("Ошибка. Проверьте GSM-код, разрешение SMS и SIM.");}}
+ void showInbox(){base("inbox","Входящие","Только SMS от номера сигнализации");Button b=button("Обновить / разрешить чтение SMS",true);root.addView(b);b.setOnClickListener(v->{if(!granted(Manifest.permission.READ_SMS))requestPermissions(new String[]{Manifest.permission.READ_SMS},12);else loadInbox();});inbox=vertical();root.addView(inbox);loadInbox();}
+ static String normalize(String s){if(s==null)return"";String n=s.replaceAll("[^0-9]","");if(n.startsWith("00"))n=n.substring(2);if(n.length()==11&&n.startsWith("8"))n="7"+n.substring(1);return n;}
+ void loadInbox(){if(inbox==null)return;inbox.removeAllViews();String n=normalize(prefs.getString("number",""));if(n.isEmpty()||!granted(Manifest.permission.READ_SMS)){inbox.addView(text("Укажите номер и разрешите чтение SMS.",15,MUTED));return;}int count=0;
+ try(Cursor c=getContentResolver().query(Telephony.Sms.Inbox.CONTENT_URI,new String[]{"address","body","date"},null,null,"date DESC")){if(c!=null)while(c.moveToNext()&&count<100){if(!n.equals(normalize(c.getString(0))))continue;LinearLayout card=vertical();GradientDrawable shape=new GradientDrawable();shape.setColor(PANEL);shape.setCornerRadius(dp(12));card.setBackground(shape);card.setPadding(dp(14),dp(8),dp(14),dp(8));card.addView(text(new SimpleDateFormat("dd.MM.yyyy HH:mm",Locale.getDefault()).format(new Date(c.getLong(2))),12,ACCENT));TextView msg=text(c.getString(1),15,TEXT);msg.setTextIsSelectable(true);card.addView(msg);LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.setMargins(0,dp(8),0,0);inbox.addView(card,lp);count++;}}catch(Exception e){inbox.addView(text("Android не предоставил доступ к SMS.",15,MUTED));return;}if(count==0)inbox.addView(text("Сообщений пока нет.",15,MUTED));}
+ @Override public void onRequestPermissionsResult(int req,String[] p,int[] r){super.onRequestPermissionsResult(req,p,r);boolean ok=r.length>0&&r[0]==PackageManager.PERMISSION_GRANTED;if(req==11){String c=pendingCode,l=pendingLabel;pendingCode=null;pendingLabel=null;if(ok&&c!=null)send(c,l);else notice("Нет разрешения на отправку SMS");}else if(req==12){observe();loadInbox();}}
+}
