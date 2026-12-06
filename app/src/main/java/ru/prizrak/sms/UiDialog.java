@@ -1,0 +1,41 @@
+package ru.prizrak.sms;
+import android.app.Dialog;
+import android.content.DialogInterface;
+import android.content.res.ColorStateList;
+import android.graphics.Color;
+import android.graphics.drawable.*;
+import android.view.*;
+import android.widget.*;
+
+/** App-styled modal, bottom aligned on compact windows and centered on large screens. */
+final class UiDialog {
+ final MainActivity a; String title="",message="",negative="",positive="";View custom;
+ DialogInterface.OnClickListener neg,pos,itemsListener;DialogInterface.OnMultiChoiceClickListener multi;
+ CharSequence[] items;boolean[] checked;
+ UiDialog(MainActivity a){this.a=a;}
+ UiDialog setTitle(CharSequence s){title=s.toString();return this;}
+ UiDialog setMessage(CharSequence s){message=s.toString();return this;}
+ UiDialog setView(View v){custom=v;return this;}
+ UiDialog setNegativeButton(CharSequence s,DialogInterface.OnClickListener l){negative=s.toString();neg=l;return this;}
+ UiDialog setPositiveButton(CharSequence s,DialogInterface.OnClickListener l){positive=s.toString();pos=l;return this;}
+ UiDialog setItems(CharSequence[] s,DialogInterface.OnClickListener l){items=s;itemsListener=l;return this;}
+ UiDialog setMultiChoiceItems(CharSequence[] s,boolean[] c,DialogInterface.OnMultiChoiceClickListener l){items=s;checked=c;multi=l;return this;}
+ Dialog show(){
+  Dialog dialog=new Dialog(a);dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+  LinearLayout card=a.vertical();card.setPadding(a.dp(18),a.dp(12),a.dp(18),a.dp(18));GradientDrawable bg=a.panel(MainActivity.PANEL,24);bg.setStroke(a.dp(1),MainActivity.BORDER);card.setBackground(bg);
+  if(!a.wide()){View handle=new View(a);handle.setBackground(a.panel(MainActivity.MUTED,3));LinearLayout.LayoutParams hp=new LinearLayout.LayoutParams(a.dp(36),a.dp(4));hp.gravity=Gravity.CENTER;hp.setMargins(0,0,0,a.dp(12));card.addView(handle,hp);}
+  TextView h=a.text(title,21,MainActivity.TEXT);h.setTypeface(null,android.graphics.Typeface.BOLD);card.addView(h);
+  LinearLayout content=a.vertical();if(!message.isEmpty())content.addView(a.text(message,14,MainActivity.MUTED));if(custom!=null)content.addView(custom);
+  if(items!=null)for(int i=0;i<items.length;i++){final int k=i;if(checked!=null){StyledToggle t=new StyledToggle(a);t.setText(items[i]);t.setChecked(checked[i]);content.addView(t,new LinearLayout.LayoutParams(-1,-2));t.setOnCheckedChangeListener((v,on)->{checked[k]=on;if(multi!=null)multi.onClick(dialog,k,on);});}else{Button b=a.button(items[i].toString(),false);content.addView(b);b.setOnClickListener(v->{dialog.dismiss();if(itemsListener!=null)itemsListener.onClick(dialog,k);});}}
+  ScrollView scroll=new ScrollView(a);scroll.setFillViewport(false);scroll.addView(content);int max=a.getResources().getDisplayMetrics().heightPixels-a.dp(220);card.addView(scroll,new LinearLayout.LayoutParams(-1,-2));scroll.setLayoutParams(new LinearLayout.LayoutParams(-1,-2));scroll.post(()->{if(scroll.getHeight()>Math.max(a.dp(100),max)){scroll.getLayoutParams().height=Math.max(a.dp(100),max);scroll.requestLayout();}});
+  if(!negative.isEmpty()||!positive.isEmpty()){LinearLayout row=new LinearLayout(a);row.setPadding(0,a.dp(12),0,0);card.addView(row);if(!negative.isEmpty()){Button b=a.button(negative,false);row.addView(b,new LinearLayout.LayoutParams(0,a.dp(48),1));b.setOnClickListener(v->{dialog.dismiss();if(neg!=null)neg.onClick(dialog,DialogInterface.BUTTON_NEGATIVE);});}if(!positive.isEmpty()){Button b=a.button(positive,true);LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,a.dp(48),1);lp.setMargins(a.dp(8),0,0,0);row.addView(b,lp);b.setOnClickListener(v->{dialog.dismiss();if(pos!=null)pos.onClick(dialog,DialogInterface.BUTTON_POSITIVE);});}}
+  dialog.setContentView(card);dialog.setCanceledOnTouchOutside(true);dialog.show();Window window=dialog.getWindow();if(window!=null){window.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));window.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);window.addFlags(WindowManager.LayoutParams.FLAG_SECURE);window.setDimAmount(.55f);window.setGravity(a.wide()?Gravity.CENTER:Gravity.BOTTOM);int width=Math.min(a.dp(a.wide()?520:600),a.getResources().getDisplayMetrics().widthPixels-a.dp(20));window.setLayout(width,-2);window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);}
+  return dialog;
+ }
+}
+final class StyledToggle extends Switch {
+ StyledToggle(MainActivity a){super(a);setTextColor(MainActivity.TEXT);setTextSize(14);setMinHeight(a.dp(48));setPadding(0,a.dp(4),0,a.dp(4));setSwitchPadding(a.dp(12));setThumbTintList(new ColorStateList(new int[][]{new int[]{android.R.attr.state_checked},new int[]{}},new int[]{MainActivity.ACCENT,MainActivity.MUTED}));setTrackTintList(new ColorStateList(new int[][]{new int[]{android.R.attr.state_checked},new int[]{}},new int[]{(MainActivity.ACCENT&0xffffff)|0x66000000,MainActivity.BORDER}));}
+}
+final class StyledSlider extends SeekBar {
+ StyledSlider(MainActivity a){super(a);setProgressTintList(ColorStateList.valueOf(MainActivity.ACCENT));setThumbTintList(ColorStateList.valueOf(MainActivity.ACCENT));setProgressBackgroundTintList(ColorStateList.valueOf(MainActivity.BORDER));}
+}

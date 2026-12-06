@@ -51,9 +51,9 @@ public class MainActivity extends Activity {
   while(root.getChildCount()>from){View v=root.getChildAt(from);root.removeViewAt(from);card.addView(v);}
   LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.setMargins(0,dp(6),0,dp(6));root.addView(card,lp);
  }
- void styleField(EditText e){e.setTextColor(TEXT);e.setHintTextColor(MUTED);e.setBackgroundTintList(ColorStateList.valueOf(ACCENT));}
+ void styleField(EditText e){e.setTextColor(TEXT);e.setHintTextColor(MUTED);GradientDrawable bg=panel(BG,12);bg.setStroke(dp(1),BORDER);e.setBackground(bg);e.setPadding(dp(12),dp(12),dp(12),dp(12));e.setMinHeight(dp(48));}
  void reopenSettings(){recreate();}
- @Override protected void onSaveInstanceState(Bundle out){super.onSaveInstanceState(out);out.putString("page",page);}
+ @Override protected void onSaveInstanceState(Bundle out){super.onSaveInstanceState(out);out.putString("page",page);if(cloud!=null)out.putBoolean("hero_page",cloud.metricsPage);}
  void appearance(){
   int from=root.getChildCount();String[] modes={"system","light","dark"},labels={"Системная","Светлая","Тёмная"};
   LinearLayout row=new LinearLayout(this);root.addView(row);String mode=prefs.getString("theme_mode","system");
@@ -67,14 +67,14 @@ public class MainActivity extends Activity {
  void chooseCustomColor(){
   LinearLayout layout=vertical();layout.setPadding(dp(20),dp(12),dp(20),dp(8));float[] hsv=new float[3];android.graphics.Color.colorToHSV(prefs.getInt("custom_color",ACCENT),hsv);
   TextView preview=text("",18,TEXT);preview.setGravity(Gravity.CENTER);layout.addView(preview,new LinearLayout.LayoutParams(-1,dp(54)));
-  SeekBar hue=new SeekBar(this),sat=new SeekBar(this),value=new SeekBar(this);hue.setMax(359);sat.setMax(100);value.setMax(100);hue.setProgress((int)hsv[0]);sat.setProgress((int)(hsv[1]*100));value.setProgress((int)(hsv[2]*100));
+  SeekBar hue=new StyledSlider(this),sat=new StyledSlider(this),value=new StyledSlider(this);hue.setMax(359);sat.setMax(100);value.setMax(100);hue.setProgress((int)hsv[0]);sat.setProgress((int)(hsv[1]*100));value.setProgress((int)(hsv[2]*100));
   View rainbow=new View(this);rainbow.setBackground(new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,new int[]{0xffff0000,0xffffff00,0xff00ff00,0xff00ffff,0xff0000ff,0xffff00ff,0xffff0000}));layout.addView(rainbow,new LinearLayout.LayoutParams(-1,dp(12)));
   layout.addView(text("Оттенок",14,MUTED));layout.addView(hue);layout.addView(text("Насыщенность",14,MUTED));layout.addView(sat);layout.addView(text("Яркость",14,MUTED));layout.addView(value);
   Runnable update=()->{int raw=android.graphics.Color.HSVToColor(new float[]{hue.getProgress(),sat.getProgress()/100f,value.getProgress()/100f});int col=adjustAccent(raw,LIGHT);preview.setBackground(panel(col,12));preview.setTextColor(onAccent(col));preview.setText(String.format(Locale.ROOT,"#%06X",col&0xffffff));};
   SeekBar.OnSeekBarChangeListener listener=new SeekBar.OnSeekBarChangeListener(){public void onProgressChanged(SeekBar b,int n,boolean user){update.run();}public void onStartTrackingTouch(SeekBar b){}public void onStopTrackingTouch(SeekBar b){}};
   hue.setOnSeekBarChangeListener(listener);sat.setOnSeekBarChangeListener(listener);value.setOnSeekBarChangeListener(listener);update.run();
   Button random=button("Случайный цвет",false);layout.addView(random);random.setOnClickListener(v->{hue.setProgress(new Random().nextInt(360));sat.setProgress(65);value.setProgress(90);});
-  new AlertDialog.Builder(this).setTitle("Свой цвет").setView(layout).setNegativeButton("Отмена",null).setPositiveButton("Применить",(dialog,k)->{int col=android.graphics.Color.HSVToColor(new float[]{hue.getProgress(),sat.getProgress()/100f,value.getProgress()/100f});prefs.edit().putInt("custom_color",col).putBoolean("custom_accent",true).apply();reopenSettings();}).show();
+  new UiDialog(this).setTitle("Свой цвет").setView(layout).setNegativeButton("Отмена",null).setPositiveButton("Применить",(dialog,k)->{int col=android.graphics.Color.HSVToColor(new float[]{hue.getProgress(),sat.getProgress()/100f,value.getProgress()/100f});prefs.edit().putInt("custom_color",col).putBoolean("custom_accent",true).apply();reopenSettings();}).show();
  }
  static final String SENT="ru.prizrak.sms.SENT",KEY="prizrak_gsm_v1";
  SharedPreferences prefs; LinearLayout root,inbox; TextView status; String page="",pendingCode,pendingLabel; boolean observing;
@@ -90,7 +90,7 @@ public class MainActivity extends Activity {
   getWindow().setStatusBarColor(BG);getWindow().setNavigationBarColor(BG);getWindow().getDecorView().setSystemUiVisibility(LIGHT?(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR|(Build.VERSION.SDK_INT>=26?View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR:0)):0);getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
   receiver=new BroadcastReceiver(){@Override public void onReceive(Context c,Intent i){notice(getResultCode()==RESULT_OK?"SMS отправлена. Ответ смотрите во входящих.":"Ошибка отправки SMS: "+getResultCode());}};
   if(Build.VERSION.SDK_INT>=33)registerReceiver(receiver,new IntentFilter(SENT),Context.RECEIVER_NOT_EXPORTED);else registerReceiver(receiver,new IntentFilter(SENT));
-  cloud=new CloudScreen(this);String restore=b==null?"":b.getString("page","");if("settings".equals(restore))settings();else if("cloud_settings".equals(restore))cloud.settings();else if("sms_settings".equals(restore))smsSettings();else if("controls".equals(restore))controls();else if("inbox".equals(restore))showInbox();else cloud.show();
+  cloud=new CloudScreen(this);if(b!=null)cloud.metricsPage=b.getBoolean("hero_page",false);String restore=b==null?"":b.getString("page","");if("settings".equals(restore))settings();else if("cloud_settings".equals(restore))cloud.settings();else if("sms_settings".equals(restore))smsSettings();else if("controls".equals(restore))controls();else if("inbox".equals(restore))showInbox();else cloud.show();
  }
  @Override protected void onResume(){super.onResume();if(cloud!=null)cloud.resume();observe();if("inbox".equals(page))loadInbox();}
  @Override protected void onPause(){cancelHolds(root);super.onPause();if(cloud!=null)cloud.pause();if(observing){getContentResolver().unregisterContentObserver(observer);observing=false;}}
@@ -102,27 +102,27 @@ public class MainActivity extends Activity {
  int dp(float x){return (int)(getResources().getDisplayMetrics().density*x+.5f);}
  LinearLayout vertical(){LinearLayout l=new LinearLayout(this);l.setOrientation(1);return l;}
  TextView text(String s,int size,int color){TextView t=new TextView(this);t.setText(s);t.setTextSize(size);t.setTextColor(color);t.setPadding(0,dp(5),0,dp(5));return t;}
- Button button(String s,boolean a){Button b=new Button(this);b.setText(s);b.setAllCaps(false);b.setTextSize(15);b.setTextColor(a?onAccent(ACCENT):TEXT);b.setBackgroundTintList(ColorStateList.valueOf(a?ACCENT:PANEL));b.setMinHeight(dp(52));return b;}
+ Button button(String s,boolean a){Button b=new Button(this);b.setText(s);b.setAllCaps(false);b.setTextSize(14);b.setTextColor(a?onAccent(ACCENT):TEXT);b.setStateListAnimator(null);b.setPadding(dp(12),dp(8),dp(12),dp(8));b.setMinimumHeight(dp(46));b.setMinHeight(dp(46));GradientDrawable bg=panel(a?ACCENT:PANEL,13);if(!a)bg.setStroke(dp(1),BORDER);b.setBackground(new RippleDrawable(ColorStateList.valueOf(ripple()),bg,null));return b;}
+ TextView screenTitle,screenSubtitle; boolean wide(){return getResources().getConfiguration().screenWidthDp>=600;}
  void base(String id,String title,String sub){
   if(cloud!=null)cloud.detach();page=id;status=null;inbox=null;LinearLayout shell=vertical();shell.setBackgroundColor(BG);shell.setPadding(dp(16),dp(12),dp(16),dp(8));
-  TextView brand=text("Prizrak HA",14,ACCENT);brand.setTypeface(null,Typeface.BOLD);shell.addView(brand);
-  TextView h=text(title,28,TEXT);h.setTypeface(null,Typeface.BOLD);shell.addView(h);shell.addView(text(sub,14,MUTED));
-  ScrollView scroll=new ScrollView(this);scroll.setFillViewport(true);root=vertical();root.setPadding(0,dp(8),0,dp(8));scroll.addView(root);shell.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
+  LinearLayout header=vertical();header.setPadding(0,0,0,dp(4));TextView brand=text("Prizrak HA",11,ACCENT);brand.setPadding(0,0,0,0);brand.setTypeface(null,Typeface.BOLD);header.addView(brand);screenTitle=text(title,24,TEXT);screenTitle.setPadding(0,dp(1),0,0);screenTitle.setTypeface(null,Typeface.BOLD);header.addView(screenTitle);screenSubtitle=text(sub,12,MUTED);screenSubtitle.setPadding(0,0,0,dp(2));screenSubtitle.setSingleLine(true);screenSubtitle.setEllipsize(android.text.TextUtils.TruncateAt.END);header.addView(screenSubtitle);shell.addView(header);
+  ScrollView scroll=new ScrollView(this);scroll.setFillViewport(true);root=vertical();root.setPadding(0,dp(3),0,dp(4));scroll.addView(root);shell.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
   LinearLayout nav=new LinearLayout(this);String[] names={"Автомобиль","SMS-команды","Входящие SMS","Настройки"},ids={"cloud","controls","inbox","settings"};int[] icons={R.drawable.ic_nav_car,R.drawable.ic_nav_sms,R.drawable.ic_nav_inbox,R.drawable.ic_nav_settings};
   View line=new View(this);line.setBackgroundColor(BORDER);shell.addView(line,new LinearLayout.LayoutParams(-1,dp(1)));
   for(int j=0;j<4;j++){final int k=j;boolean active=id.equals(ids[j])||(j==3&&(id.equals("cloud_settings")||id.equals("sms_settings")));ImageButton b=new ImageButton(this);b.setImageResource(icons[j]);b.setColorFilter(active?ACCENT:MUTED);b.setScaleType(ImageView.ScaleType.CENTER_INSIDE);b.setPadding(dp(13),dp(13),dp(13),dp(13));b.setContentDescription(names[j]);if(Build.VERSION.SDK_INT>=26)b.setTooltipText(names[j]);b.setSelected(active);
    GradientDrawable bg=new GradientDrawable();bg.setColor(active?PANEL:BG);bg.setCornerRadius(dp(14));b.setBackground(new RippleDrawable(ColorStateList.valueOf(ripple()),bg,null));LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,dp(58),1);lp.setMargins(dp(4),dp(6),dp(4),dp(2));nav.addView(b,lp);b.setOnClickListener(v->{if(k==0)cloud.show();else if(k==1)controls();else if(k==2)showInbox();else settings();});}
-  shell.addView(nav);setContentView(shell);
+  if(wide()){shell.removeView(line);LinearLayout body=new LinearLayout(this);shell.removeView(scroll);nav.setOrientation(LinearLayout.VERTICAL);for(int i=0;i<nav.getChildCount();i++){View v=nav.getChildAt(i);LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(dp(60),dp(56));lp.setMargins(0,dp(4),dp(8),0);v.setLayoutParams(lp);}body.addView(nav,new LinearLayout.LayoutParams(dp(70),-1));body.addView(scroll,new LinearLayout.LayoutParams(0,-1,1));shell.addView(body,new LinearLayout.LayoutParams(-1,0,1));}else shell.addView(nav);setContentView(shell);
  }
  void section(String s){TextView t=text(s,17,ACCENT);t.setTypeface(null,Typeface.BOLD);root.addView(t);}
  static final int[] ICONS={R.drawable.ic_lock,R.drawable.ic_unlock,R.drawable.ic_engine,R.drawable.ic_stop,R.drawable.ic_heat,R.drawable.ic_heat,R.drawable.ic_snow,R.drawable.ic_trunk,R.drawable.ic_search,R.drawable.ic_search_off,R.drawable.ic_alarm,R.drawable.ic_alarm_off,R.drawable.ic_shield_lock,R.drawable.ic_shield_unlock,R.drawable.ic_tool,R.drawable.ic_tool_off,R.drawable.ic_wallet};
  static final String[] TILE_LABELS={"На охрану","Снять с охраны","Автозапуск / продлить","Остановить автозапуск","Запуск с прогревом","Включить отопитель","Выключить отопитель","Открыть багажник","Поиск автомобиля","Остановить поиск","Включить тревогу","Выключить тревогу","Включить блокировку","Выключить блокировку","Сервисный режим: вкл.","Сервисный режим: выкл.","Баланс SIM"};
  Button tile(int index){
-  Button b=new HoldButton(this);b.setAllCaps(false);b.setText(TILE_LABELS[index]);b.setContentDescription(COMMANDS[index][0]);b.setTextSize(14);b.setTextColor(TEXT);b.setGravity(Gravity.CENTER);b.setPadding(dp(8),dp(15),dp(8),dp(12));b.setMinHeight(dp(104));b.setMinimumHeight(dp(104));b.setStateListAnimator(null);
+  Button b=new HoldButton(this);b.setAllCaps(false);b.setText(TILE_LABELS[index]);b.setContentDescription(COMMANDS[index][0]);b.setTextSize(14);b.setTextColor(TEXT);b.setGravity(Gravity.CENTER);b.setPadding(dp(6),dp(6),dp(6),dp(5));b.setMinHeight(dp(66));b.setMinimumHeight(dp(66));b.setStateListAnimator(null);
   GradientDrawable bg=new GradientDrawable();bg.setColor(PANEL);bg.setCornerRadius(dp(16));bg.setStroke(dp(1),BORDER);
   b.setBackground(new RippleDrawable(ColorStateList.valueOf(ripple()),bg,null));
-  Drawable icon=getDrawable(ICONS[index]).mutate();icon.setBounds(0,0,dp(34),dp(34));icon.setTint(ACCENT);
-  b.setCompoundDrawables(null,icon,null,null);b.setCompoundDrawablePadding(dp(9));return b;
+  Drawable icon=getDrawable(ICONS[index]).mutate();icon.setBounds(0,0,dp(26),dp(26));icon.setTint(ACCENT);
+  b.setCompoundDrawables(null,icon,null,null);b.setCompoundDrawablePadding(dp(4));return b;
  }
  void controls(){
   String n=prefs.getString("number","");base("controls","Управление","SMS → "+(n.isEmpty()?"номер не задан":n));final boolean hold=prefs.getBoolean("hold_to_send",true);status=text(hold?"Касание — подтверждение. Удержание 1,5 с — отправка SMS.":"Касание — подтверждение отправки SMS.",14,MUTED);root.addView(status);
@@ -134,7 +134,7 @@ public class MainActivity extends Activity {
    final String[] c=COMMANDS[j];Button b=tile(j);LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,dp(112),1);lp.setMargins(dp(4),dp(4),dp(4),dp(4));tiles.addView(b,lp);col=(col+1)%2;
    Runnable sendNow=()->{if(prefs.getString("number","").isEmpty()){smsSettings();return;}requestSend(c[1],c[0]);};
    Runnable confirm=()->{if(prefs.getString("number","").isEmpty()){smsSettings();return;}
-    new AlertDialog.Builder(this).setTitle(c[0]+"?").setMessage("Отправить SMS сигнализации?"+(c[1].equals("825#On")?" Блокировка только на безопасно остановленном автомобиле.":c[1].equals("835#")||c[1].equals("834#")?" Не запускайте двигатель в закрытом помещении.":"")).setNegativeButton("Отмена",null).setPositiveButton("Отправить",(d,w)->sendNow.run()).show();};
+    new UiDialog(this).setTitle(c[0]+"?").setMessage("Отправить SMS сигнализации?"+(c[1].equals("825#On")?" Блокировка только на безопасно остановленном автомобиле.":c[1].equals("835#")||c[1].equals("834#")?" Не запускайте двигатель в закрытом помещении.":"")).setNegativeButton("Отмена",null).setPositiveButton("Отправить",(d,w)->sendNow.run()).show();};
    ((HoldButton)b).configure(hold,confirm,sendNow);
 
   }if(tiles!=null&&col==1){View filler=new View(this);tiles.addView(filler,new LinearLayout.LayoutParams(0,1,1));}
@@ -145,7 +145,7 @@ public class MainActivity extends Activity {
   settingsEntry("Home Assistant",prefs.contains("cloud_cipher")?"Адреса сервера · Wi-Fi · токен":"Подключение не настроено",R.drawable.ic_signal,()->cloud.settings());
   settingsEntry("SMS",prefs.contains("cipher")?"Номер SIM · GSM-код · формат SMS":"Резервное управление не настроено",R.drawable.ic_nav_sms,()->smsSettings());
   appearance();int from=root.getChildCount();
-  Switch hold=new Switch(this);hold.setText("Быстрая отправка удержанием");hold.setTextColor(TEXT);hold.setChecked(prefs.getBoolean("hold_to_send",true));hold.setMinHeight(dp(52));root.addView(hold);
+  Switch hold=new StyledToggle(this);hold.setText("Быстрая отправка удержанием");hold.setTextColor(TEXT);hold.setChecked(prefs.getBoolean("hold_to_send",true));hold.setMinHeight(dp(52));root.addView(hold);
   root.addView(text("Удержание 1,5 секунды с анимацией — без дополнительного подтверждения. Короткое касание всегда открывает подтверждение. Если выключить, остаётся только касание с подтверждением.",13,MUTED));hold.setOnCheckedChangeListener((v,checked)->prefs.edit().putBoolean("hold_to_send",checked).apply());wrapCard(from,"Управление",R.drawable.ic_lock);
  }
  void settingsEntry(String title,String subtitle,int icon,Runnable open){
@@ -157,14 +157,14 @@ public class MainActivity extends Activity {
   root.addView(text("Номер SIM-карты сигнализации",15,TEXT));EditText phone=new EditText(this);phone.setSingleLine(true);phone.setInputType(InputType.TYPE_CLASS_PHONE);phone.setHint("+7…");phone.setText(prefs.getString("number",""));styleField(phone);root.addView(phone);
   root.addView(text("GSM-код доступа (PIN)",15,TEXT));EditText pin=new EditText(this);pin.setSingleLine(true);pin.setInputType(InputType.TYPE_CLASS_NUMBER|InputType.TYPE_NUMBER_VARIATION_PASSWORD);pin.setHint(prefs.contains("cipher")?"Код сохранён; пустое поле — не менять":"4 цифры");styleField(pin);root.addView(pin);
   root.addView(text("Код хранится зашифрованным на устройстве. В отправленных SMS он будет виден по требованиям протокола.",13,MUTED));
-  CheckBox legacy=new CheckBox(this);legacy.setText("Старый формат с # вместо * (если указан в инструкции)");legacy.setTextColor(TEXT);legacy.setChecked(prefs.getBoolean("legacy",false));root.addView(legacy);
+  Switch legacy=new StyledToggle(this);legacy.setText("Старый формат с # вместо * (если указан в инструкции)");legacy.setTextColor(TEXT);legacy.setChecked(prefs.getBoolean("legacy",false));root.addView(legacy);
   wrapCard(from,"SIM и GSM-код",R.drawable.ic_nav_sms);from=root.getChildCount();Button save=button("Сохранить SMS-настройки",true);root.addView(save);save.setOnClickListener(v->{
    String n=phone.getText().toString().replaceAll("[\\s()\\-]",""),p=pin.getText().toString();
    if(!n.matches("\\+?[0-9]{7,15}")){phone.setError("Проверьте номер");return;}
    if((!p.isEmpty()&&!p.matches("[0-9]{4}"))||(p.isEmpty()&&!prefs.contains("cipher"))){pin.setError("Требуется 4-значный GSM-код");return;}
    try{SharedPreferences.Editor e=prefs.edit().putString("number",n).putBoolean("legacy",legacy.isChecked());if(!p.isEmpty())savePin(e,p);if(!e.commit())throw new IllegalStateException();pin.setText("");settings();notice("Настройки SMS сохранены");}catch(Exception ex){notice("Не удалось сохранить код");}
   });
-  Button clear=button("Удалить настройки",false);root.addView(clear);clear.setOnClickListener(v->new AlertDialog.Builder(this).setTitle("Удалить номер и код?").setNegativeButton("Отмена",null).setPositiveButton("Удалить",(d,w)->{prefs.edit().remove("number").remove("cipher").remove("iv").remove("legacy").commit();smsSettings();}).show());
+  Button clear=button("Удалить настройки",false);root.addView(clear);clear.setOnClickListener(v->new UiDialog(this).setTitle("Удалить номер и код?").setNegativeButton("Отмена",null).setPositiveButton("Удалить",(d,w)->{prefs.edit().remove("number").remove("cipher").remove("iv").remove("legacy").commit();smsSettings();}).show());
   root.addView(text("При двух SIM выберите SIM для SMS по умолчанию в настройках Android. SMS оплачиваются по тарифу оператора.",13,MUTED));wrapCard(from,"Сохранение",R.drawable.ic_nav_inbox);
  }
  SecretKey key()throws Exception{KeyStore ks=KeyStore.getInstance("AndroidKeyStore");ks.load(null);java.security.Key k=ks.getKey(KEY,null);if(k!=null)return(SecretKey)k;KeyGenerator g=KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES,"AndroidKeyStore");g.init(new KeyGenParameterSpec.Builder(KEY,KeyProperties.PURPOSE_ENCRYPT|KeyProperties.PURPOSE_DECRYPT).setBlockModes(KeyProperties.BLOCK_MODE_GCM).setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE).build());return g.generateKey();}
