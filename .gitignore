@@ -3,3 +3,18 @@
 **/build/
 local.properties
 *.iml
+
+# Local secrets and build outputs
+*.jks
+*.keystore
+*.p12
+*.pfx
+*.pem
+*.key
+*.apk
+*.aab
+.env
+.env.*
+!*.example
+secrets.properties
+signing.properties
