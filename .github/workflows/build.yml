@@ -1,9 +1,6 @@
 name: Build Android APK
 on:
   workflow_dispatch:
-  push:
-    branches: [main]
-    paths: ['.github/workflows/build.yml']
 permissions:
   contents: write
 concurrency:
@@ -29,11 +26,33 @@ jobs:
         with:
           gradle-version: '8.9'
           cache-disabled: true
-      - run: gradle --no-daemon :app:assembleDebug
-      - run: cp app/build/outputs/apk/debug/app-debug.apk Prizrak-SMS-v1.1.apk
-      - name: Publish APK to private repository release
+      - name: Check signing secret
+        env:
+          SIGNING_SECRET: ${{ secrets.PRIZRAK_SIGNING }}
+        run: |
+          if [ -z "$SIGNING_SECRET" ]; then
+            echo "::error::Set the PRIZRAK_SIGNING repository Actions secret before running this workflow."
+            exit 1
+          fi
+      - run: gradle --no-daemon :app:assembleRelease
+      - name: Sign release APK with permanent key
+        env:
+          SIGNING_SECRET: ${{ secrets.PRIZRAK_SIGNING }}
+        run: |
+          set -euo pipefail
+          umask 077
+          ks="$(mktemp "$RUNNER_TEMP/prizrak.XXXXXX.p12")"
+          trap 'rm -f "$ks"' EXIT
+          export SIGNING_PW="${SIGNING_SECRET%%:*}"
+          printf '%s' "${SIGNING_SECRET#*:}" | base64 --decode > "$ks"
+          unset SIGNING_SECRET
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" sign --ks "$ks" --ks-type PKCS12 --ks-key-alias prizrak --ks-pass env:SIGNING_PW --key-pass env:SIGNING_PW --out Prizrak-SMS-v1.1.1.apk app/build/outputs/apk/release/app-release-unsigned.apk
+          unset SIGNING_PW
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs Prizrak-SMS-v1.1.1.apk | tee "$RUNNER_TEMP/prizrak-cert.txt"
+          grep -qi '0dc7a026cbf77b4f229e4c8c3eb811d2df7fc4e97e7e809f413b1baf6186d3ef' "$RUNNER_TEMP/prizrak-cert.txt"
+      - name: Publish signed APK to private repository release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release view v1.1 >/dev/null 2>&1 || gh release create v1.1 --title 'Призрак SMS v1.1' --notes 'Добавлена защита от случайного нажатия: удержание кнопок по умолчанию. Android debug APK.' --target "$GITHUB_SHA"
-          gh release upload v1.1 Prizrak-SMS-v1.1.apk --clobber
+          gh release view v1.1.1 >/dev/null 2>&1 || gh release create v1.1.1 --title 'Призрак SMS v1.1.1' --notes 'Первая версия с постоянной подписью. Следующие обновления сохраняют настройки при установке поверх неё.' --target "$GITHUB_SHA"
+          gh release upload v1.1.1 Prizrak-SMS-v1.1.1.apk --clobber
