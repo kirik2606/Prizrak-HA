@@ -28,7 +28,7 @@ final class CloudScreen {
  final OkHttpClient client=new OkHttpClient.Builder().connectTimeout(12,TimeUnit.SECONDS).pingInterval(20,TimeUnit.SECONDS).retryOnConnectionFailure(false).followRedirects(false).followSslRedirects(false).build();
  final LinkedHashMap<String,JSONObject> devices=new LinkedHashMap<>(), entities=new LinkedHashMap<>(), states=new LinkedHashMap<>();
  final HashMap<Integer,String> requests=new HashMap<>();
- WebSocket ws; TecelClient tecel;final TecelClient.AuthCache tecelAuth=TecelClient.SHARED_AUTH;final HashMap<String,JSONObject> tecelRaw=new HashMap<>();final HashMap<String,Long> tecelSeen=new HashMap<>();long tecelClock;int seq,gen,attempt; boolean active,ready,attached,blocked,all,queued;
+ WebSocket ws; TecelClient tecel;final TecelClient.AuthCache tecelAuth=TecelClient.SHARED_AUTH;final HashMap<String,JSONObject> tecelRaw=new HashMap<>();final HashMap<String,Long> tecelSeen=new HashMap<>();long tecelClock;int seq,gen,attempt; boolean active,ready,attached,blocked,all,queued,tecelRateLimited;
  String selected,message="Не подключено"; long last; String routeKey=""; boolean backupRoute,fallbackMain; EditText wifiEditor; boolean pickNearby;
  LinearLayout actions,data,vehicleStatus,heroCar,heroMetrics; SwipeCard hero; TextView heroDots,primaryTab,allTab; boolean metricsPage=false; TextView name,status,doorSummary; VehicleDiagram diagram; String actionSignature="";int animatedEngine=-2,animatedGuard=-2; 
  static final long ACTION_WAIT_MS=20000,BURST_MS=30000,POLL_MS=2000,READ_TIMEOUT_MS=8000,MANUAL_TIMEOUT_MS=15000;
@@ -58,7 +58,7 @@ final class CloudScreen {
  void stopBurst(){burstUntil=0;ui.removeCallbacks(burstTick);}
  void finishManual(boolean ok,String error){if(!manualRefresh)return;manualRefresh=false;if(OnlineSettings.direct(p))refreshRequest=-1;ui.removeCallbacks(manualTimeout);if(a.dashboardPanes!=null)a.dashboardPanes.refreshing(false);if(attached&&!ok&&error!=null)a.notice(error);queue();}
  void manualUpdate(){if(!attached||!active||manualRefresh)return;manualRefresh=true;if(a.dashboardPanes!=null)a.dashboardPanes.refreshing(true);ui.removeCallbacks(manualTimeout);ui.postDelayed(manualTimeout,MANUAL_TIMEOUT_MS);
-  checkRoute();if(OnlineSettings.direct(p)){if(ready){readStates();return;}if(blocked){finishManual(false,"Проверьте логин и пароль Tecel");return;}if(tecel==null){ui.removeCallbacks(retry);attempt=0;connect();}return;}if(ready){readStates();return;}if(blocked){finishManual(false,"Проверьте токен и права Home Assistant");return;}if(p.getString("cloud_url","").isEmpty()){finishManual(false,"Сначала настройте Home Assistant");return;}if(ws==null){ui.removeCallbacks(retry);attempt=0;connect();}}
+  checkRoute();if(OnlineSettings.direct(p)){if(ready){readStates();return;}String restriction=TecelClient.restriction(a);if(!restriction.isEmpty()){finishManual(false,restriction);return;}if(blocked&&tecelRateLimited){blocked=false;tecelRateLimited=false;}if(blocked){finishManual(false,message);return;}if(tecel==null){ui.removeCallbacks(retry);attempt=0;connect();}return;}if(ready){readStates();return;}if(blocked){finishManual(false,"Проверьте токен и права Home Assistant");return;}if(p.getString("cloud_url","").isEmpty()){finishManual(false,"Сначала настройте Home Assistant");return;}if(ws==null){ui.removeCallbacks(retry);attempt=0;connect();}}
  void readStates(){if(!active||!ready||refreshRequest>=0)return;if(OnlineSettings.direct(p)){if(manualRefresh&&tecel!=null)try{tecel.refresh();refreshRequest=0;}catch(Exception e){finishManual(false,"Не удалось обновить Tecel");}return;}
   try{req("get_states","refresh_states");refreshRequest=seq;final int request=seq,session=gen;ui.postDelayed(()->{if(session!=gen||refreshRequest!=request)return;requests.remove(request);refreshRequest=-1;finishManual(false,"Home Assistant не ответил на обновление");},READ_TIMEOUT_MS);}catch(Exception e){refreshRequest=-1;failed("Не удалось получить данные Home Assistant");}}
 
@@ -166,16 +166,17 @@ final class CloudScreen {
   });ui.postDelayed(()->{if(g==gen&&!ready&&ws!=null)failed("Истекло время подключения");},30000);}catch(Exception e){failed("Ошибка адреса или сети");}
  }
 
- void resetSource(){disconnect("Подключение");tecelAuth.clear();tecelRaw.clear();tecelSeen.clear();states.clear();entities.clear();devices.clear();last=0;selected=p.getString("cloud_device","");blocked=false;attempt=0;fallbackMain=false;ui.removeCallbacks(retry);}
+ void resetSource(){disconnect("Подключение");tecelAuth.clear();tecelRaw.clear();tecelSeen.clear();states.clear();entities.clear();devices.clear();last=0;selected=p.getString("cloud_device","");blocked=false;tecelRateLimited=false;attempt=0;fallbackMain=false;ui.removeCallbacks(retry);}
  String tecelId(String domain,String device,String key){return domain+".tecel_"+device+"_"+key;}
  void tecelEntity(String domain,String device,String key)throws JSONException{String id=tecelId(domain,device,key);entities.put(id,obj("entity_id",id,"unique_id","tecel_"+device+"_"+key,"device_id",device,"platform","prizrak"));}
  String tecelTimestamp(){tecelClock=Math.max(System.currentTimeMillis(),tecelClock+1);java.text.SimpleDateFormat f=new java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'",Locale.US);f.setTimeZone(TimeZone.getTimeZone("UTC"));return f.format(new Date(tecelClock));}
  void tecelState(String domain,String device,String key,String value,String unit,String stamp)throws JSONException{String id=tecelId(domain,device,key);JSONObject old=states.get(id);String changed=old!=null&&value.equals(old.optString("state"))?old.optString("last_changed",stamp):stamp;JSONObject attrs=obj("unit_of_measurement",unit);states.put(id,obj("entity_id",id,"state",value,"attributes",attrs,"last_changed",changed,"last_updated",stamp));}
  void connectTecel(){
+  String restriction=TecelClient.restriction(a);if(!restriction.isEmpty()){blocked=true;tecelRateLimited=TecelClient.rateLimited(a);message=restriction;ui.removeCallbacks(retry);finishManual(false,restriction);queue();return;}
   if(TecelClient.inUse()){ui.removeCallbacks(retry);ui.postDelayed(retry,1000);return;}
   final String login,password;try{JSONObject credentials=OnlineSettings.credentials(a);login=credentials.optString("login","");password=credentials.optString("password","");if(login.isEmpty()||password.isEmpty())throw new Exception();}catch(Exception e){message="Настройте подключение Tecel";queue();return;}
   final int session=++gen;ready=false;backupRoute=false;requests.clear();states.clear();entities.clear();devices.clear();tecelRaw.clear();tecelSeen.clear();last=0;message="Подключение к Tecel…";queue();
-  tecel=new TecelClient(tecelAuth,new TecelClient.Listener(){
+  tecel=new TecelClient(a,tecelAuth,new TecelClient.Listener(){
    boolean current(){return session==gen&&active&&OnlineSettings.direct(p)&&tecel!=null;}
    public void devices(JSONArray list){if(!current())return;try{
     for(int i=0;i<list.length();i++){JSONObject d=list.optJSONObject(i);long n=d==null?-1:d.optLong("device_id",-1);if(n<=0)continue;String id=String.valueOf(n);devices.put(id,obj("id",id,"name",d.optString("name","Автомобиль")));for(String[] m:TecelModel.SENSORS)tecelEntity("sensor",id,m[0]);for(String[] m:TecelModel.BINARY)tecelEntity("binary_sensor",id,m[0]);for(String key:KEYS){tecelEntity("button",id,key);tecelState("button",id,key,"unknown","",tecelTimestamp());}}
@@ -188,7 +189,7 @@ final class CloudScreen {
     if(device.equals(selected)){last=System.currentTimeMillis();checkAction();finishManual(true,null);}queue();
    }catch(Exception e){failed("Неподдерживаемые данные Tecel");}}
    public void completion(int request,boolean ok){if(!current()||pendingAction==null||pendingAction.session!=session||pendingAction.request!=request)return;if(SystemClock.elapsedRealtime()>=pendingAction.deadline){clearAction();return;}if(ok){pendingAction.accepted=true;checkAction();}else endAction(false,"Команда отклонена","Tecel вернул ошибку выполнения.");queue();}
-   public void failure(String reason,boolean credentials){if(!current())return;if(credentials){blocked=true;disconnect(reason);finishManual(false,reason);}else failed(reason);}
+   public void failure(String reason,boolean credentials){if(!current())return;if(credentials){blocked=true;tecelRateLimited=TecelClient.rateLimited(a);ui.removeCallbacks(retry);disconnect(reason);finishManual(false,reason);}else failed(reason);}
   });tecel.start(login,password);
  }
  boolean tecelFresh(){Long at=tecelSeen.get(selected);return at!=null&&SystemClock.elapsedRealtime()-at<=120000;}
