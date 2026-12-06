@@ -44,7 +44,7 @@ final class TecelClient {
  }
  void start(String login,String password){if(!acquire(this)){fail("Другая сессия Tecel активна",false);return;}started=lastMessage=lastEvent=SystemClock.elapsedRealtime();ui.postDelayed(watchdog,15000);new Thread(()->{try{
   String token=auth.get();if(token.isEmpty()){token=login(login,password);if(closed)return;auth.set(token);}
-  JSONObject payload=json("Type",2154785295L,"Atoken",token,"ClientData",json("AppName","Monitoring Web","AppVersion","1.0.174","AppHost","monitoring.tecel.ru","UniqueId",fingerprint(),"OsVersion",UA),"Lang","ru");
+  JSONObject payload=json("Type",2154785295L,"Atoken",token,"ClientData",json("AppHost","monitoring.tecel.ru","UniqueId",fingerprint()),"Lang","ru");
   String connection=request(new Request.Builder().url(BASE+"/api/Control/negotiate?negotiateVersion=1").header("Authorization","Bearer "+payload.toString()).header("User-Agent",UA).header("X-SignalR-User-Agent","Microsoft SignalR/7.0").post(RequestBody.create(new byte[0],null)).build()).body.optString("connectionToken","");
   if(connection.isEmpty())throw new java.io.IOException();if(closed)return;
   HttpUrl url=HttpUrl.parse(BASE+"/api/Control").newBuilder().addQueryParameter("id",connection).addQueryParameter("access_token",payload.toString()).build();
