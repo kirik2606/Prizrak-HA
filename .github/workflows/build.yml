@@ -54,12 +54,12 @@ jobs:
           printf '%s' "${SIGNING_SECRET#*:}" | base64 --decode > "$ks"
           unset SIGNING_SECRET
           "$ANDROID_HOME/build-tools/35.0.0/zipalign" -f -p 4 app/build/outputs/apk/release/app-release-unsigned.apk "$RUNNER_TEMP/prizrak-aligned.apk"
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" sign --ks "$ks" --ks-type PKCS12 --ks-key-alias prizrak --ks-pass env:SIGNING_PW --key-pass env:SIGNING_PW --out Prizrak-HA-v3.2.1.apk "$RUNNER_TEMP/prizrak-aligned.apk"
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" sign --ks "$ks" --ks-type PKCS12 --ks-key-alias prizrak --ks-pass env:SIGNING_PW --key-pass env:SIGNING_PW --out Prizrak-HA-v3.2.2.apk "$RUNNER_TEMP/prizrak-aligned.apk"
           unset SIGNING_PW
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs Prizrak-HA-v3.2.1.apk | tee "$RUNNER_TEMP/prizrak-cert.txt"
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs Prizrak-HA-v3.2.2.apk | tee "$RUNNER_TEMP/prizrak-cert.txt"
           grep -qi '0dc7a026cbf77b4f229e4c8c3eb811d2df7fc4e97e7e809f413b1baf6186d3ef' "$RUNNER_TEMP/prizrak-cert.txt"
       - name: Publish signed APK to GitHub Releases
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create v3.2.1 Prizrak-HA-v3.2.1.apk --title 'Prizrak HA v3.2.1 — первый публичный релиз' --notes 'Первая официальная публичная версия. Управление Призраком через Home Assistant и SMS, динамические виджеты и встроенное обновление из нового репозитория Prizrak-HA. Установите поверх предыдущей версии: пакет и подпись сохранены.' --target "$GITHUB_SHA" --latest
+          gh release create v3.2.2 Prizrak-HA-v3.2.2.apk --title 'Prizrak HA v3.2.2' --notes 'Ручная проверка обновлений: индикатор проверки и скачивания, диалог об актуальной версии или ошибке, открытие штатного установщика после проверки APK. Повторные нажатия блокируются до завершения.' --target "$GITHUB_SHA" --latest
