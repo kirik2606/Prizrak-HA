@@ -25,12 +25,12 @@ final class CloudScreen {
  final HashMap<Integer,String> requests=new HashMap<>();
  WebSocket ws; int seq,gen,attempt; boolean active,ready,attached,blocked,all,queued,photoPicking;
  String selected,message="Не подключено"; long last;
- LinearLayout actions,data,vehicleStatus,heroCar,heroMetrics; SwipeCard hero; TextView heroDots; boolean metricsPage=false; TextView name,status,doorSummary; VehicleDiagram diagram; String actionSignature=""; 
+ LinearLayout actions,data,vehicleStatus,heroCar,heroMetrics; SwipeCard hero; TextView heroDots,primaryTab,allTab; boolean metricsPage=false; TextView name,status,doorSummary; VehicleDiagram diagram; String actionSignature=""; 
  final Runnable retry=()->connect(), redraw=()->{queued=false;render();};
  static final String[] KEYS={"guard_on","guard_off","autolaunch_on","autolaunch_off"}, LABELS={"На охрану","Снять с охраны","Автозапуск / продлить","Остановить автозапуск"};
  CloudScreen(MainActivity activity){a=activity;p=a.prefs;selected=p.getString("cloud_device","");}
  void show(){
-  a.base("cloud","Автомобиль","Home Assistant");attached=true;all=false;
+  a.base("cloud","Автомобиль","Home Assistant");attached=true;all=p.getBoolean("show_all_sensors",false);
   name=a.text("Автомобиль",23,MainActivity.TEXT);a.root.addView(name);
   status=a.text(message,14,MainActivity.MUTED);a.root.addView(status);
   hero=new SwipeCard(a,delta->{metricsPage=delta>0;switchHero();});hero.setOrientation(LinearLayout.VERTICAL);hero.setBackground(a.panel(MainActivity.PANEL,20));hero.setPadding(a.dp(5),a.dp(5),a.dp(5),a.dp(5));a.root.addView(hero);
@@ -44,13 +44,17 @@ final class CloudScreen {
   heroDots=a.text("",12,MainActivity.ACCENT);heroDots.setGravity(Gravity.CENTER);heroDots.setPadding(0,a.dp(8),0,a.dp(8));a.root.addView(heroDots);heroDots.setOnClickListener(v->{metricsPage=!metricsPage;switchHero();});switchHero();
 
   actionSignature="";actions=a.vertical();a.root.addView(actions);
-  LinearLayout bar=new LinearLayout(a);Button toggle=a.button("Все датчики",false),settings=a.button("Подключение",false);
-  bar.addView(toggle,new LinearLayout.LayoutParams(0,-2,1));bar.addView(settings,new LinearLayout.LayoutParams(0,-2,1));a.root.addView(bar);
-  toggle.setOnClickListener(v->{all=!all;toggle.setText(all?"Основные":"Все датчики");render();});settings.setOnClickListener(v->settings());
+  LinearLayout bar=new LinearLayout(a);bar.setOrientation(LinearLayout.HORIZONTAL);bar.setPadding(a.dp(4),a.dp(4),a.dp(4),a.dp(4));GradientDrawable tabBackground=a.panel(MainActivity.PANEL,16);tabBackground.setStroke(a.dp(1),MainActivity.BORDER);bar.setBackground(tabBackground);
+  primaryTab=new TextView(a);allTab=new TextView(a);primaryTab.setText("Основные");allTab.setText("Все датчики");
+  TextView[] tabs={primaryTab,allTab};for(int i=0;i<tabs.length;i++){final boolean showAll=i==1;TextView tab=tabs[i];tab.setGravity(Gravity.CENTER);tab.setTextSize(14);tab.setTypeface(null,Typeface.BOLD);tab.setClickable(true);tab.setFocusable(true);tab.setMinHeight(a.dp(44));LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,a.dp(44),1);lp.setMargins(a.dp(2),0,a.dp(2),0);bar.addView(tab,lp);tab.setOnClickListener(v->{all=showAll;p.edit().putBoolean("show_all_sensors",all).apply();updateSensorTabs();render();});}
+  LinearLayout.LayoutParams barLp=new LinearLayout.LayoutParams(-1,-2);barLp.setMargins(0,a.dp(8),0,a.dp(6));a.root.addView(bar,barLp);updateSensorTabs();
   data=a.vertical();a.root.addView(data);render();if(active&&ws==null&&!blocked)connect();
  }
+ void updateSensorTabs(){
+  if(primaryTab==null||allTab==null)return;TextView[] tabs={primaryTab,allTab};for(int i=0;i<tabs.length;i++){TextView tab=tabs[i];boolean chosen=all==(i==1);tab.setSelected(chosen);tab.setTextColor(chosen?MainActivity.onAccent(MainActivity.ACCENT):MainActivity.MUTED);tab.setBackground(new android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(a.ripple()),a.panel(chosen?MainActivity.ACCENT:MainActivity.PANEL,12),null));tab.setContentDescription(tab.getText()+(chosen?", выбрано":""));}
+ }
  void switchHero(){if(heroCar==null||heroMetrics==null)return;heroCar.setVisibility(metricsPage?View.GONE:View.VISIBLE);heroMetrics.setVisibility(metricsPage?View.VISIBLE:View.GONE);heroDots.setText(metricsPage?"○  ●   Датчики · свайп вправо":"●  ○   Автомобиль · свайп влево");}
- void detach(){attached=false;ui.removeCallbacks(redraw);queued=false;data=null;actions=null;vehicleStatus=null;diagram=null;doorSummary=null;heroCar=null;heroMetrics=null;hero=null;heroDots=null;actionSignature="";}
+ void detach(){attached=false;ui.removeCallbacks(redraw);queued=false;data=null;actions=null;vehicleStatus=null;diagram=null;doorSummary=null;heroCar=null;heroMetrics=null;hero=null;heroDots=null;primaryTab=null;allTab=null;actionSignature="";}
  void resume(){active=true;if(ws==null&&!blocked)connect();}
  void pause(){active=false;ui.removeCallbacks(retry);disconnect("Соединение приостановлено");}
  void close(){pause();client.dispatcher().executorService().shutdown();client.connectionPool().evictAll();}

@@ -20,7 +20,11 @@ final class VehicleDiagram extends View {
   rect(c,124,57,196,83,8,0xff14232e);rect(c,128,88,192,132,9,0xff263a49);rect(c,124,137,196,160,8,0xff14232e);
   for(int i=0;i<4;i++){boolean left=i==0||i==2;float top=i<2?85:121,bot=top+30;float l=left?116:195,r=left?125:204;panel(c,i,l,top,r,bot);
    if("on".equals(states[i])&&!stale){float hinge=left?120:200;float end=left?84:236;line(c,hinge,top,end,top+22,color(i),6);}}
-  rect(c,126,17,142,22,3,0xffe6d9bb);rect(c,178,17,194,22,3,0xffe6d9bb);rect(c,126,188,142,193,3,0xffbb6264);rect(c,178,188,194,193,3,0xffbb6264);
+  // Headlamps are a visual engine-running indicator, not actual lamp telemetry.
+  boolean running=engine==1&&!stale;
+  if(running){for(float x:new float[]{134,186}){p.setStyle(Paint.Style.FILL);p.setShader(new RadialGradient(x,17,14,new int[]{0x99fff0b0,0x33ffe9a0,0x00ffe9a0},new float[]{0f,.45f,1f},Shader.TileMode.CLAMP));c.drawCircle(x,17,14,p);p.setShader(null);}}
+  int frontLamp=running?0xffffedb3:0xff53616b, rearLamp=running?0xffd26c70:0xff583f49;
+  rect(c,126,17,142,22,3,frontLamp);rect(c,178,17,194,22,3,frontLamp);rect(c,126,188,142,193,3,rearLamp);rect(c,178,188,194,193,3,rearLamp);
   if(engine>=0){int col=stale?0xffa8bac9:engine==1?0xff67d9b6:engine==2?0xffffc477:0xffb4c3ce;drawSymbol(c,R.drawable.ic_engine,160,40,col);drawLabel(c,engineLabel,257,39,stale?MainActivity.MUTED:engine==1?MainActivity.GOOD:engine==2?MainActivity.WARN:MainActivity.MUTED);line(c,179,40,208,40,MainActivity.MUTED,1);}
   if("on".equals(lock)||"off".equals(lock)){boolean closed="off".equals(lock);drawSymbol(c,closed?R.drawable.ic_lock:R.drawable.ic_unlock,160,109,stale?0xffa8bac9:closed?0xff67d9b6:0xffffc477);drawLabel(c,closed?"Закрыт":"Открыт",257,108,stale?MainActivity.MUTED:closed?MainActivity.GOOD:MainActivity.WARN);line(c,179,109,208,109,MainActivity.MUTED,1);}
   if("on".equals(guard)||"off".equals(guard)){boolean armed="on".equals(guard);drawLabel(c,armed?"Под охраной":"Снят с охраны",257,125,stale?MainActivity.MUTED:armed?MainActivity.GOOD:MainActivity.MUTED);}
