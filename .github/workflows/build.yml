@@ -15,10 +15,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
         with:
           distribution: temurin
           java-version: '17'
@@ -28,10 +28,17 @@ jobs:
           if [ ! -d "$ANDROID_HOME/platforms/android-35" ] || [ ! -d "$ANDROID_HOME/build-tools/35.0.0" ]; then
             "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-35' 'build-tools;35.0.0'
           fi
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4
         with:
           gradle-version: '8.9'
           cache-disabled: true
+      - name: Verify repository and safety logic
+        run: |
+          set -euo pipefail
+          python3 tests/check_repository.py
+          mkdir -p "$RUNNER_TEMP/rak-tests"
+          javac -d "$RUNNER_TEMP/rak-tests" app/src/main/java/ru/rak/ha/{VehicleSafety,SmsAddress}.java tests/SafetyChecks.java
+          java -cp "$RUNNER_TEMP/rak-tests" ru.rak.ha.SafetyChecks
       - name: Check signing secret
         env:
           SIGNING_SECRET: ${{ secrets.PRIZRAK_SIGNING }}
@@ -42,6 +49,25 @@ jobs:
           fi
       - name: Compile Android release with update installer
         run: gradle --no-daemon :app:assembleRelease
+      - name: Verify bundled notices and prepare release inventory
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json, pathlib, zipfile
+          root = pathlib.Path(".")
+          report = root / "app/build/generated/dependencyNotices/assets/DEPENDENCY_NOTICES.md"
+          bom = json.loads((root / "app/build/reports/rak/sbom.json").read_text())
+          assert bom["bomFormat"] == "CycloneDX" and bom["components"]
+          assert bom["metadata"]["component"]["version"] == "4.0.14"
+          assert "REVIEW REQUIRED" not in report.read_text()
+          with zipfile.ZipFile("app/build/outputs/apk/release/app-release-unsigned.apk") as apk:
+              assert apk.read("assets/DEPENDENCY_NOTICES.md") == report.read_bytes()
+              for name in ("DISCLAIMER.md", "PRIVACY.md", "SECURITY.md"):
+                  assert apk.read("assets/" + name) == (root / name).read_bytes()
+          print("Verified dependency notices in APK and SBOM:", len(bom["components"]), "components")
+          PY
+          cp app/build/generated/dependencyNotices/assets/DEPENDENCY_NOTICES.md RAK-HA-v4.0.14-licenses.md
+          cp app/build/reports/rak/sbom.json RAK-HA-v4.0.14-sbom.json
       - name: Sign release APK with permanent key
         env:
           SIGNING_SECRET: ${{ secrets.PRIZRAK_SIGNING }}
@@ -54,12 +80,12 @@ jobs:
           printf '%s' "${SIGNING_SECRET#*:}" | base64 --decode > "$ks"
           unset SIGNING_SECRET
           "$ANDROID_HOME/build-tools/35.0.0/zipalign" -f -p 4 app/build/outputs/apk/release/app-release-unsigned.apk "$RUNNER_TEMP/rak-aligned.apk"
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" sign --ks "$ks" --ks-type PKCS12 --ks-key-alias prizrak --ks-pass env:SIGNING_PW --key-pass env:SIGNING_PW --out RAK-HA-v4.0.13.apk "$RUNNER_TEMP/rak-aligned.apk"
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" sign --ks "$ks" --ks-type PKCS12 --ks-key-alias prizrak --ks-pass env:SIGNING_PW --key-pass env:SIGNING_PW --out RAK-HA-v4.0.14.apk "$RUNNER_TEMP/rak-aligned.apk"
           unset SIGNING_PW
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs RAK-HA-v4.0.13.apk | tee "$RUNNER_TEMP/rak-cert.txt"
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs RAK-HA-v4.0.14.apk | tee "$RUNNER_TEMP/rak-cert.txt"
           grep -qi '0dc7a026cbf77b4f229e4c8c3eb811d2df7fc4e97e7e809f413b1baf6186d3ef' "$RUNNER_TEMP/rak-cert.txt"
       - name: Publish signed APK to GitHub Releases
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create v4.0.13 RAK-HA-v4.0.13.apk --title 'RAK HA v4.0.13' --notes 'RAK — Remote Access Key. Обновлено представление бренда на экране знакомства, PIN-экране, в карточке о приложении и документации. Настройки, условия, функциональность и подпись сохранены.' --target "$GITHUB_SHA" --latest
+          gh release create v4.0.14 RAK-HA-v4.0.14.apk RAK-HA-v4.0.14-licenses.md RAK-HA-v4.0.14-sbom.json --title 'RAK HA v4.0.14' --notes 'Предупреждение перед активацией прямого Tecel, строгие значения охраны и раздельная свежесть критических полей, минимизация чтения SMS, лицензии зависимостей и SBOM. Добавлены проверки и политика рассмотрения обращений правообладателей. Удержание, обычные переподключения и подпись сохранены.' --target "$GITHUB_SHA" --latest

@@ -1,0 +1,39 @@
+name: Сообщение об ошибке
+description: Ошибка приложения RAK HA без персональных данных
+title: "[Ошибка]: "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Issues публичны. Не публикуйте пароли, токены, GSM-коды, номера телефонов, VIN, координаты, адреса серверов и необработанные логи. Уязвимости сообщайте приватно через Security → Report a vulnerability. Не отправляйте реальные команды для воспроизведения опасных сценариев.
+  - type: input
+    id: version
+    attributes:
+      label: Версия RAK HA
+    validations:
+      required: true
+  - type: dropdown
+    id: transport
+    attributes:
+      label: Подключение
+      options:
+        - Home Assistant
+        - Tecel
+        - SMS
+        - Другое
+    validations:
+      required: true
+  - type: textarea
+    id: detail
+    attributes:
+      label: Что произошло и что ожидалось?
+      description: Безопасные шаги воспроизведения, Android, модель устройства без идентификаторов.
+    validations:
+      required: true
+  - type: checkboxes
+    id: privacy
+    attributes:
+      label: Безопасность
+      options:
+        - label: Я удалил персональные данные и секреты из сообщения.
+          required: true

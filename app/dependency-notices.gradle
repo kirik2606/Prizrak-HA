@@ -1,0 +1,150 @@
+import groovy.json.JsonOutput
+import org.gradle.api.artifacts.component.ModuleComponentIdentifier
+import org.gradle.api.artifacts.result.ResolvedArtifactResult
+import org.gradle.api.artifacts.result.ResolvedDependencyResult
+import org.gradle.maven.MavenModule
+import org.gradle.maven.MavenPomArtifact
+import java.util.zip.ZipFile
+import java.util.zip.ZipInputStream
+
+// Use the resolved release runtime graph, not a manually maintained list of direct dependencies.
+def noticesDir = layout.buildDirectory.dir('generated/dependencyNotices/assets')
+def reportsDir = layout.buildDirectory.dir('reports/rak')
+android.sourceSets.main.assets.srcDir(noticesDir)
+def licenseTask = tasks.register('generateDependencyNotices') {
+    outputs.dir(noticesDir)
+    outputs.dir(reportsDir)
+    // Resolve every build: Gradle module resolution can change even when direct declarations do not.
+    outputs.upToDateWhen { false }
+    doLast {
+        def runtime = configurations.getByName('releaseRuntimeClasspath')
+        def graph = runtime.incoming.resolutionResult
+        def modules = graph.allComponents.findAll { it.id instanceof ModuleComponentIdentifier }.sort { it.id.displayName }
+        def ids = modules.collect { it.id }
+        def poms = [:]
+        if (!ids.isEmpty()) {
+            def result = dependencies.createArtifactResolutionQuery().forComponents(ids).withArtifacts(MavenModule, MavenPomArtifact).execute()
+            result.resolvedComponents.each { component ->
+                component.getArtifacts(MavenPomArtifact).findAll { it instanceof ResolvedArtifactResult }.each { artifact ->
+                    poms[component.id] = new XmlSlurper(false, false).parse(artifact.file)
+                }
+            }
+        }
+        def artifacts = runtime.resolvedConfiguration.resolvedArtifacts.groupBy { it.moduleVersion.id.toString() }
+        def texts = [:]
+        def componentTexts = [:].withDefault { [] }
+        def isNotice = { String name ->
+            def base = name.tokenize('/').last().toUpperCase(Locale.ROOT)
+            (name.indexOf('/') < 0 || name.toUpperCase(Locale.ROOT).startsWith('META-INF/')) &&
+              (base ==~ /(?:LICENSE|LICENCE|NOTICE|COPYING|COPYRIGHT|DEPENDENCIES)(?:[._ -].*)?/)
+        }
+        def retain = { String coordinate, String path, byte[] bytes ->
+            if (bytes.length > 1048576) throw new GradleException("Oversized notice in " + coordinate)
+            String body = new String(bytes, 'UTF-8').trim()
+            if (body.isEmpty()) return
+            String key = java.security.MessageDigest.getInstance('SHA-256').digest(body.getBytes('UTF-8')).encodeHex().toString()
+            if (!texts.containsKey(key)) texts[key] = [body: body, origins: []]
+            texts[key].origins.add(coordinate + ' / ' + path)
+            componentTexts[coordinate].add(key)
+        }
+        artifacts.each { coordinate, resolved ->
+            resolved.each { item ->
+                if (!(item.file.name.endsWith('.jar') || item.file.name.endsWith('.aar'))) return
+                new ZipFile(item.file).withCloseable { zip ->
+                    zip.entries().each { entry ->
+                        if (!entry.directory && isNotice(entry.name)) {
+                            zip.getInputStream(entry).withCloseable { stream -> retain(coordinate, entry.name, stream.bytes) }
+                        }
+                        if (!entry.directory && (entry.name == 'classes.jar' || (entry.name.startsWith('libs/') && entry.name.endsWith('.jar')))) {
+                            new ZipInputStream(zip.getInputStream(entry)).withCloseable { nested ->
+                                def inner
+                                while ((inner = nested.nextEntry) != null) {
+                                    if (!inner.directory && isNotice(inner.name)) {
+                                        def bytes = new ByteArrayOutputStream()
+                                        byte[] buffer = new byte[8192]
+                                        int n
+                                        while ((n = nested.read(buffer)) != -1) {
+                                            bytes.write(buffer, 0, n)
+                                            if (bytes.size() > 1048576) throw new GradleException("Oversized nested notice in " + coordinate)
+                                        }
+                                        retain(coordinate, entry.name + '!/' + inner.name, bytes.toByteArray())
+                                    }
+                                    nested.closeEntry()
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        // Fallbacks only for these upstream projects with known Apache-2.0 licensing.
+        def upstream = { id ->
+            if (id.group.startsWith('androidx.')) return 'https://github.com/androidx/androidx/blob/androidx-main/LICENSE.txt'
+            if (id.group == 'com.squareup.okhttp3') return 'https://github.com/square/okhttp/blob/master/LICENSE.txt'
+            if (id.group == 'com.squareup.okio') return 'https://github.com/square/okio/blob/master/LICENSE.txt'
+            if (id.group == 'org.jetbrains.kotlin' && id.module.startsWith('kotlin-stdlib')) return 'https://github.com/JetBrains/kotlin/blob/master/license/LICENSE.txt'
+            if (id.group == 'org.jetbrains.kotlinx' && id.module.startsWith('kotlinx-coroutines')) return 'https://github.com/Kotlin/kotlinx.coroutines/blob/master/LICENSE.txt'
+            if (id.group == 'org.jetbrains' && id.module == 'annotations') return 'https://github.com/JetBrains/java-annotations/blob/master/LICENSE.txt'
+            if (id.group == 'com.google.guava' && id.module == 'listenablefuture') return 'https://github.com/google/guava/blob/master/COPYING'
+            return null
+        }
+        def report = new StringBuilder('# Runtime dependency licenses / Лицензии библиотек\n\n')
+        report.append('Generated from releaseRuntimeClasspath, including transitive dependencies. POM declarations are not legal conclusions; embedded license and NOTICE files follow. Metadata-only modules are listed separately.\n\n')
+        def components = []
+        def missing = []
+        modules.each { module ->
+            def id = module.id
+            String coordinate = id.group + ':' + id.module + ':' + id.version
+            def pom = poms[id]
+            def licenses = []
+            if (pom != null) pom.licenses.license.each { l ->
+                String name = l.name.text().trim(), url = l.url.text().trim()
+                if (name || url) licenses.add([name: name ?: url, url: url])
+            }
+            def fallback = upstream(id)
+            boolean binary = artifacts.containsKey(coordinate)
+            if (licenses.isEmpty() && fallback != null) licenses.add([name: 'Apache License 2.0 (upstream project)', url: fallback])
+            report.append('## ').append(coordinate).append(binary ? '' : ' (metadata only)').append('\n')
+            if (pom != null && pom.name.text()) report.append(pom.name.text()).append('\n')
+            if (pom != null && pom.organization.name.text()) report.append('Organization: ').append(pom.organization.name.text()).append('\n')
+            if (pom != null && pom.url.text()) report.append('Project: ').append(pom.url.text()).append('\n')
+            licenses.each { l -> report.append('- ').append(l.name).append(l.url ? ' — ' + l.url : '').append('\n') }
+            if (licenses.isEmpty()) {
+                report.append('- No license declared in resolved POM or reviewed upstream mapping.\n')
+                if (binary) missing.add(coordinate)
+            }
+            if (fallback != null) report.append('Upstream license: ').append(fallback).append('\n')
+            if (componentTexts[coordinate]) report.append('Packaged notices: ').append(componentTexts[coordinate].unique().size()).append('\n')
+            report.append('\n')
+            def component = [type: 'library', 'bom-ref': coordinate, group: id.group, name: id.module, version: id.version, purl: 'pkg:maven/' + id.group + '/' + id.module + '@' + id.version]
+            if (!licenses.isEmpty()) component.licenses = licenses.collect { l ->
+                def info = [name: l.name]
+                if (l.url.startsWith('https://') || l.url.startsWith('http://')) info.url = l.url
+                [license: info]
+            }
+            components.add(component)
+        }
+        report.append('# Apache License 2.0\n\n').append(rootProject.file('licenses/Apache-2.0.txt').getText('UTF-8')).append('\n\n')
+        report.append('# Notices extracted from the resolved artifacts\n\n')
+        texts.values().each { entry -> report.append(entry.origins.unique().join('\n')).append('\n\n').append(entry.body).append('\n\n---\n\n') }
+        if (!missing.isEmpty()) report.append('# REVIEW REQUIRED\n').append(missing.join('\n')).append('\n')
+        def dir = noticesDir.get().asFile
+        dir.mkdirs()
+        new File(dir, 'DEPENDENCY_NOTICES.md').setText(report.toString(), 'UTF-8')
+        def out = reportsDir.get().asFile
+        out.mkdirs()
+        def deps = modules.collect { node ->
+            ['ref': node.id.group + ':' + node.id.module + ':' + node.id.version,
+             dependsOn: node.dependencies.findAll { it instanceof ResolvedDependencyResult && it.selected.id instanceof ModuleComponentIdentifier }.collect { it.selected.id.group + ':' + it.selected.id.module + ':' + it.selected.id.version }.unique().sort()]
+        }
+        def roots = graph.root.dependencies.findAll { it instanceof ResolvedDependencyResult && it.selected.id instanceof ModuleComponentIdentifier }.collect { it.selected.id.group + ':' + it.selected.id.module + ':' + it.selected.id.version }.unique().sort()
+        deps.add([ref: 'rak-ha', dependsOn: roots])
+        def bom = [bomFormat: 'CycloneDX', specVersion: '1.5', version: 1, metadata: [component: [type: 'application', 'bom-ref': 'rak-ha', name: 'RAK HA', version: android.defaultConfig.versionName, licenses: [[license: [id: 'MIT']]]]], components: components, dependencies: deps]
+        new File(out, 'sbom.json').setText(JsonOutput.prettyPrint(JsonOutput.toJson(bom))+'\n','UTF-8')
+        logger.lifecycle("RAK runtime inventory: " + modules.size() + " modules, " + texts.size() + " unique embedded notices, " + missing.size() + " unclassified binary dependencies.")
+        if (!missing.isEmpty()) throw new GradleException("Review license metadata before distribution: " + missing.join(', '))
+    }
+}
+tasks.named('preBuild').configure { dependsOn(licenseTask) }
+
+tasks.configureEach { if (name == 'mergeReleaseAssets' || name == 'mergeDebugAssets') dependsOn(licenseTask) }

@@ -35,7 +35,8 @@ final class LegalScreen {
   a.wrapCard(from,"Важно",R.drawable.ic_guard_status);
   a.settingsEntry("Политика конфиденциальности","Данные, разрешения и сторонние сервисы",R.drawable.ic_lock,()->document(a,"Политика конфиденциальности","PRIVACY.md"));
   a.settingsEntry("Политика безопасности","Как сообщить об уязвимости",R.drawable.ic_guard_status,()->document(a,"Политика безопасности","SECURITY.md"));
-  a.settingsEntry("Лицензии сторонних компонентов","Уведомления об авторских правах",R.drawable.ic_nav_settings,()->document(a,"Лицензии","THIRD_PARTY_NOTICES.md"));
+  a.settingsEntry("Лицензии проекта и интеграции","MIT · авторские уведомления",R.drawable.ic_nav_settings,()->document(a,"Лицензии","THIRD_PARTY_NOTICES.md"));
+  a.settingsEntry("Лицензии библиотек","Перечень зависимостей этой сборки",R.drawable.ic_nav_settings,()->document(a,"Лицензии библиотек","DEPENDENCY_NOTICES.md"));
   from=a.root.getChildCount();
   a.root.addView(a.text(terms.isEmpty()?"Не удалось открыть условия использования.":terms,14,MainActivity.TEXT));
   a.wrapCard(from,"Условия и ограничения ответственности",R.drawable.ic_nav_settings);

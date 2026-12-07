@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Приватное сообщение об уязвимости
+    url: https://github.com/kirik2606/RAK-HA/security/advisories/new
+    about: Не раскрывайте детали уязвимостей публично.
+  - name: Обращения правообладателей
+    url: https://github.com/kirik2606/RAK-HA/blob/main/SECURITY.md
+    about: Порядок обращения и согласования приватного канала.

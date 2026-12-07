@@ -21,7 +21,7 @@ final class WidgetTecel implements TecelClient.Listener {
  final Runnable done;
  final ReadResult readResult;
  final Handler ui=new Handler(Looper.getMainLooper());
- final JSONObject raw=new JSONObject();
+ final JSONObject raw=new JSONObject();final Map<String,Long> fieldTimes=new HashMap<>();
  TecelClient client;
  boolean finished,attempted,received;
  int request=-1;
@@ -72,10 +72,12 @@ final class WidgetTecel implements TecelClient.Listener {
   for(int i=0;i<list.length();i++){JSONObject d=list.optJSONObject(i);if(d!=null&&device.equals(String.valueOf(d.optLong("device_id",-1))))return;}
   finish("Автомобиль не найден в Tecel",false);
  }
+ long fieldAt(String key){Long at=fieldTimes.get(key);return at==null?0:at;}
+ long[] criticalTimes(){long now=SystemClock.elapsedRealtime(),wall=System.currentTimeMillis();return new long[]{VehicleSafety.wallTime(fieldAt("guard"),now,wall),VehicleSafety.wallTime(fieldAt("rpm"),now,wall),VehicleSafety.wallTime(fieldAt("connection"),now,wall)};}
  String value(String key){
+  if(VehicleSafety.critical(key)&&!VehicleSafety.fresh(fieldAt(key),SystemClock.elapsedRealtime()))return "unknown";
   for(String[] m:TecelModel.BINARY)if(key.equals(m[0])){
    String v=TecelModel.value(raw,m[1]);
-   if("guard".equals(key))return "SafeGuardOn".equals(v)?"on":"SafeGuardOff".equals(v)?"off":"unknown";
    return TecelModel.binary(key,v);
   }
   for(String[] m:TecelModel.SENSORS)if(key.equals(m[0]))return TecelModel.value(raw,m[1]);
@@ -88,12 +90,12 @@ final class WidgetTecel implements TecelClient.Listener {
   SharedPreferences.Editor units=cache.edit();
   for(String[] m:TecelModel.SENSORS)if("battery_voltage".equals(m[0])||"rpm".equals(m[0])||"speed".equals(m[0])||"temperature".equals(m[0]))units.putString("unit_"+m[0],m[2]);
   units.apply();
-  VehicleWidgets.publish(c,device,values,!"on".equals(values[9]),System.currentTimeMillis(),ids);
+  VehicleWidgets.publish(c,device,values,!"on".equals(values[9]),System.currentTimeMillis(),ids,criticalTimes());
  }
  @Override public void event(String id,JSONObject patch){
   if(finished||!device.equals(id))return;
   if(!current()){if(attempted)uncertain();else finish("Источник изменился",false);return;}
-  try{TecelModel.merge(raw,patch);}catch(Exception e){if(attempted)uncertain();else finish("Некорректные данные Tecel",false);return;}
+  try{TecelModel.merge(raw,patch);long now=SystemClock.elapsedRealtime();for(String key:new String[]{"guard","rpm","connection"})VehicleSafety.observe(fieldTimes,key,patch.has(VehicleSafety.field(key)),now);}catch(Exception e){if(attempted)uncertain();else finish("Некорректные данные Tecel",false);return;}
   received=true;publish();
   String connection=value("connection");
   if(grant==null){

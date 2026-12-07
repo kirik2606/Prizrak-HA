@@ -13,7 +13,7 @@ final class TecelModel {
  static String value(JSONObject data,String path){Object v=data;for(String key:path.split("\\.")){if(!(v instanceof JSONObject))return "";v=((JSONObject)v).opt(key);}return v==null||v==JSONObject.NULL?"":String.valueOf(v);}
  static String binary(String key,String value){if(value.isEmpty()||"Unknown".equalsIgnoreCase(value)||"null".equalsIgnoreCase(value)||"None".equalsIgnoreCase(value))return "unknown";
   switch(key){case "connection":return "Connected".equals(value)?"on":"Disconnected".equals(value)?"off":"unknown";
-   case "guard":return "SafeGuardOff".equals(value)?"off":"on";
+   case "guard":return VehicleSafety.guard(value);
    case "alarm":return "Off".equals(value)?"off":"on";
    case "ignition":return "EngineOffNoKey".equals(value)||"EngineOff".equals(value)?"off":"on";
    case "parking_brake":return "On".equals(value)?"on":"Off".equals(value)?"off":"unknown";
