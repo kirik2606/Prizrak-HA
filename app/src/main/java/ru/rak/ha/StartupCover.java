@@ -1,0 +1,66 @@
+package ru.rak.ha;
+
+import android.graphics.*;
+import android.graphics.drawable.Drawable;
+import android.os.SystemClock;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.animation.DecelerateInterpolator;
+
+/** Opaque, theme-aware launch cover. Only whole loading cycles can reveal the dashboard. */
+final class StartupCover extends View {
+ static final long CYCLE_MS=1200,FADE_MS=280;
+ static final int MAX_CYCLES=5;
+ final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG);
+ final Drawable shield,glass,ink,accent;
+ final View hiddenContent;final int previousAccessibility;
+ long cycleStart;int cycles;boolean ready,closing,disposed;float progress;
+ final Runnable tick=new Runnable(){@Override public void run(){
+  if(disposed||closing||!isAttachedToWindow())return;
+  long now=SystemClock.uptimeMillis(),elapsed=now-cycleStart;
+  if(elapsed>=CYCLE_MS){
+   cycles++;progress=1;invalidate();
+   if(ready||cycles>=MAX_CYCLES){finish();return;}
+   cycleStart=now;progress=0;
+  }else progress=elapsed/(float)CYCLE_MS;
+  invalidate();if(MotionUi.enabled())postOnAnimation(this);else postDelayed(this,Math.max(1,CYCLE_MS-(now-cycleStart)));
+ }};
+ StartupCover(MainActivity a,View content){
+  super(a);hiddenContent=content;previousAccessibility=content.getImportantForAccessibility();content.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+  shield=layer(R.drawable.ic_brand_fill,DesignTokens.tint(MainActivity.PANEL,MainActivity.ACCENT,8));
+  glass=layer(R.drawable.ic_brand_glass,DesignTokens.tint(MainActivity.BG,MainActivity.ACCENT,22));
+  ink=layer(R.drawable.ic_brand_text,MainActivity.TEXT);accent=layer(R.drawable.ic_brand_accent,MainActivity.ACCENT);
+  setBackgroundColor(MainActivity.BG);setClickable(true);setFocusable(true);setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);
+  setContentDescription(a.getString(R.string.app_name)+". Загрузка данных");
+ }
+ Drawable layer(int id,int color){Drawable d=getContext().getDrawable(id).mutate();d.setTint(color);return d;}
+ void rendered(boolean complete){ready=complete;}
+ @Override protected void onAttachedToWindow(){super.onAttachedToWindow();cycleStart=SystemClock.uptimeMillis();progress=0;cycles=0;if(MotionUi.enabled())postOnAnimation(tick);else postDelayed(tick,CYCLE_MS);}
+ @Override protected void onDetachedFromWindow(){disposed=true;removeCallbacks(tick);animate().cancel();hiddenContent.setImportantForAccessibility(previousAccessibility);super.onDetachedFromWindow();}
+ void finish(){if(closing||disposed)return;closing=true;removeCallbacks(tick);if(!MotionUi.enabled()){stop();return;}animate().alpha(0f).setDuration(FADE_MS).setInterpolator(new DecelerateInterpolator()).withEndAction(this::stop).start();}
+ void stop(){if(disposed)return;disposed=true;removeCallbacks(tick);animate().cancel();hiddenContent.setImportantForAccessibility(previousAccessibility);if(getParent() instanceof ViewGroup)((ViewGroup)getParent()).removeView(this);}
+ void fill(int color){paint.setShader(null);paint.setStyle(Paint.Style.FILL);paint.setColor(color);}
+ void label(Canvas c,String s,float size,float y,int color,boolean bold){
+  fill(color);paint.setTypeface(Typeface.create("sans-serif",bold?Typeface.BOLD:Typeface.NORMAL));paint.setTextSize(size);paint.setTextAlign(Paint.Align.CENTER);c.drawText(s,0,y,paint);
+ }
+ @Override protected void onDraw(Canvas c){
+  super.onDraw(c);float scale=Math.min(getResources().getDisplayMetrics().density,Math.min(getWidth()/320f,getHeight()/380f));if(scale<=0)return;
+  // The cover has the same composition on small phones and wide windows.
+  c.save();c.translate(getWidth()/2f,getHeight()/2f-4*scale);c.scale(scale,scale);
+  int bg=MainActivity.BG,panel=MainActivity.PANEL,tone=MainActivity.ACCENT;
+  RectF tile=new RectF(-64,-148,64,-20);
+  paint.setStyle(Paint.Style.FILL);paint.setShader(new LinearGradient(-64,-148,64,-20,DesignTokens.tint(panel,tone,15),bg,Shader.TileMode.CLAMP));c.drawRoundRect(tile,29,29,paint);paint.setShader(null);
+  paint.setColor(DesignTokens.tint(MainActivity.BORDER,tone,25));paint.setStyle(Paint.Style.STROKE);paint.setStrokeWidth(1);c.drawRoundRect(tile,29,29,paint);paint.setStyle(Paint.Style.FILL);
+  for(Drawable d:new Drawable[]{shield,glass,ink,accent}){d.setBounds(-68,-152,68,-16);d.draw(c);}
+  fill(MainActivity.TEXT);paint.setTypeface(Typeface.create("sans-serif",Typeface.BOLD));paint.setTextSize(34);paint.setTextAlign(Paint.Align.LEFT);
+  float x=-(paint.measureText("RAK ")+paint.measureText("HA"))/2f;c.drawText("RAK ",x,24,paint);x+=paint.measureText("RAK ");paint.setColor(tone);c.drawText("HA",x,24,paint);
+  label(c,getContext().getString(R.string.brand_expansion),13,48,MainActivity.MUTED,false);
+  label(c,getContext().getString(R.string.brand_ha),13,67,MainActivity.MUTED,false);
+  RectF bar=new RectF(-108,114,108,119);fill(DesignTokens.tint(panel,tone,13));c.drawRoundRect(bar,2.5f,2.5f,paint);
+  float p=MotionUi.enabled()?progress:.5f,segment=94,left=-108-segment+(216+segment)*p;
+  c.save();Path clip=new Path();clip.addRoundRect(bar,2.5f,2.5f,Path.Direction.CW);c.clipPath(clip);
+  paint.setShader(new LinearGradient(left,0,left+segment,0,new int[]{tone&0xffffff,tone,tone&0xffffff},new float[]{0,.58f,1},Shader.TileMode.CLAMP));
+  c.drawRect(left,114,left+segment,119,paint);paint.setShader(null);c.restore();
+  label(c,"Загрузка данных",13,145,MainActivity.MUTED,false);c.restore();
+ }
+}

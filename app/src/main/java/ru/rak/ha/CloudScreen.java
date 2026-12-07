@@ -31,6 +31,10 @@ final class CloudScreen {
  WebSocket ws; TecelClient tecel;final TecelClient.AuthCache tecelAuth=TecelClient.SHARED_AUTH;final HashMap<String,JSONObject> tecelRaw=new HashMap<>();final HashMap<String,Long> tecelSeen=new HashMap<>();final HashMap<String,HashMap<String,Long>> tecelFields=new HashMap<>();String freshnessSignature="";long tecelClock;int seq,gen,attempt; boolean active,ready,attached,blocked,all,queued,tecelRateLimited;
  String selected,message="Не подключено"; long last; String routeKey=""; boolean backupRoute,fallbackMain; EditText wifiEditor; boolean pickNearby;
  LinearLayout actions,data,vehicleStatus,heroCar,heroMetrics; SwipeCard hero; TextView heroDots,primaryTab,allTab; boolean metricsPage=false; TextView name,status,doorSummary; VehicleDiagram diagram; String actionSignature="";int animatedEngine=-2,animatedGuard=-2; 
+ boolean startupSeen;StartupCover startup;
+ boolean startupSnapshotReady(){return ready&&(!OnlineSettings.direct(p)||selected.isEmpty()||tecelSeen.containsKey(selected));}
+ void startStartup(){if(startupSeen)return;startupSeen=true;if(startupSnapshotReady()||a.bannerHost==null||a.bannerHost.getChildCount()==0)return;startup=new StartupCover(a,a.bannerHost.getChildAt(0));a.bannerHost.addView(startup,new FrameLayout.LayoutParams(-1,-1));}
+ void stopStartup(){if(startup!=null){startup.stop();startup=null;}}
  static final long ACTION_WAIT_MS=20000,BURST_MS=30000,POLL_MS=2000,READ_TIMEOUT_MS=8000,MANUAL_TIMEOUT_MS=15000;
  long burstUntil=0;boolean manualRefresh=false;int refreshRequest=-1;
  static final class PendingAction {
@@ -73,23 +77,23 @@ final class CloudScreen {
   boolean wide=a.wide();FoldPanes panes=a.createDashboardPanes();panes.onRefresh=()->manualUpdate();LinearLayout left=panes.controls,right=panes.sensors;
   hero=new SwipeCard(a,delta->{metricsPage=!metricsPage;updateHeroDots();});hero.setBackground(a.panel(MainActivity.PANEL,DesignTokens.HERO));hero.setPadding(a.dp(8),a.dp(8),a.dp(8),a.dp(8));left.addView(hero,new LinearLayout.LayoutParams(-1,-2));
   heroCar=a.vertical();hero.addView(heroCar);
-  diagram=new VehicleDiagram(a);heroCar.addView(diagram,new LinearLayout.LayoutParams(-1,a.dp(180)));left.addOnLayoutChangeListener((view,ll,tt,rr,bb,ol,ot,orr,ob)->{int width=rr-ll;if(width<=0||diagram==null||!attached||view!=panes.controls)return;int target=Math.max(a.dp(150),Math.min(a.dp(280),(int)(width*.68f)));int windowHeight=panes.getHeight();if(windowHeight>0)target=Math.min(target,Math.max(a.dp(110),(int)(windowHeight*.56f)));if(diagram.getLayoutParams().height!=target){diagram.getLayoutParams().height=target;diagram.requestLayout();}if(rr-ll!=orr-ol)queue();});
+  diagram=new VehicleDiagram(a);diagram.reserveMetricSpace=true;heroCar.addView(diagram,new LinearLayout.LayoutParams(-1,a.dp(180)));left.addOnLayoutChangeListener((view,ll,tt,rr,bb,ol,ot,orr,ob)->{int width=rr-ll;if(width<=0||diagram==null||!attached||view!=panes.controls)return;int target=Math.max(a.dp(150),Math.min(a.dp(280),(int)(width*.68f)));int windowHeight=panes.getHeight();if(windowHeight>0)target=Math.min(target,Math.max(a.dp(110),(int)(windowHeight*.56f)));if(diagram.getLayoutParams().height!=target){diagram.getLayoutParams().height=target;diagram.requestLayout();}if(rr-ll!=orr-ol)queue();});
   doorSummary=a.text("",13,MainActivity.MUTED);doorSummary.setGravity(Gravity.CENTER);heroCar.addView(doorSummary);
   heroMetrics=a.vertical();hero.addView(heroMetrics);
   heroDots=a.text("",12,MainActivity.ACCENT);heroDots.setGravity(Gravity.CENTER);heroDots.setPadding(0,a.dp(8),0,a.dp(8));heroDots.setMinHeight(a.dp(DesignTokens.TOUCH));left.addView(heroDots);heroDots.setOnClickListener(v->{if(hero!=null)hero.advance(1);});switchHero();
 
   actionSignature="";animatedEngine=-2;animatedGuard=-2;actions=a.vertical();left.addView(actions);
   Button expand=a.button("Все параметры",false);right.addView(expand,new LinearLayout.LayoutParams(-1,a.dp(48)));data=a.vertical();right.addView(data);
-  boolean expanded=p.getBoolean("parameters_expanded",wide);data.setVisibility(expanded?View.VISIBLE:View.GONE);expand.setText(expanded?"Все параметры  ▴":"Все параметры  ▾");expand.setContentDescription(expanded?"Свернуть все параметры":"Раскрыть все параметры");expand.setOnClickListener(v->{boolean open=data.getVisibility()!=View.VISIBLE;data.setVisibility(open?View.VISIBLE:View.GONE);expand.setText(open?"Все параметры  ▴":"Все параметры  ▾");expand.setContentDescription(open?"Свернуть все параметры":"Раскрыть все параметры");p.edit().putBoolean("parameters_expanded",open).apply();render();if(open)MotionUi.reveal(data,a.dp(8));else MotionUi.reset(data);MotionUi.state(expand);});panes.post(()->panes.arrange());render();if(active&&ws==null&&!blocked)connect();
+  boolean expanded=p.getBoolean("parameters_expanded",wide);data.setVisibility(expanded?View.VISIBLE:View.GONE);expand.setText(expanded?"Все параметры  ▴":"Все параметры  ▾");expand.setContentDescription(expanded?"Свернуть все параметры":"Раскрыть все параметры");expand.setOnClickListener(v->{boolean open=data.getVisibility()!=View.VISIBLE;data.setVisibility(open?View.VISIBLE:View.GONE);expand.setText(open?"Все параметры  ▴":"Все параметры  ▾");expand.setContentDescription(open?"Свернуть все параметры":"Раскрыть все параметры");p.edit().putBoolean("parameters_expanded",open).apply();render();if(open)MotionUi.reveal(data,a.dp(8));else MotionUi.reset(data);MotionUi.state(expand);});panes.post(()->panes.arrange());startStartup();render();if(active&&ws==null&&!blocked)connect();
  }
  void updateSensorTabs(){
   if(primaryTab==null||allTab==null)return;TextView[] tabs={primaryTab,allTab};for(int i=0;i<tabs.length;i++){TextView tab=tabs[i];boolean chosen=all==(i==1);tab.setSelected(chosen);tab.setTextColor(chosen?MainActivity.onAccent(MainActivity.ACCENT):MainActivity.MUTED);tab.setBackground(new android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(a.ripple()),a.panel(chosen?MainActivity.ACCENT:MainActivity.PANEL,12),null));tab.setContentDescription(tab.getText()+(chosen?", выбрано":""));}
  }
  void switchHero(){if(hero!=null)hero.setPage(metricsPage?1:0);updateHeroDots();}
  void updateHeroDots(){if(heroDots==null)return;heroDots.setText(metricsPage?"•  ━  Датчики":"━  •  Автомобиль");heroDots.setContentDescription((metricsPage?"Датчики":"Автомобиль")+" · следующая карточка, свайп в любую сторону");}
- void detach(){displayedMetrics.clear();if(hero!=null)hero.cancelMotion();if(data!=null)MotionUi.reset(data);finishManual(false,null);attached=false;ui.removeCallbacks(redraw);queued=false;data=null;actions=null;vehicleStatus=null;diagram=null;doorSummary=null;heroCar=null;heroMetrics=null;hero=null;heroDots=null;primaryTab=null;allTab=null;actionSignature="";}
+ void detach(){stopStartup();displayedMetrics.clear();if(hero!=null)hero.cancelMotion();if(data!=null)MotionUi.reset(data);finishManual(false,null);attached=false;ui.removeCallbacks(redraw);queued=false;data=null;actions=null;vehicleStatus=null;diagram=null;doorSummary=null;heroCar=null;heroMetrics=null;hero=null;heroDots=null;primaryTab=null;allTab=null;actionSignature="";}
  void resume(){if(!LegalScreen.accepted(p))return;active=true;routeKey=networkKey();fallbackMain=false;ui.removeCallbacks(networkWatch);ui.post(networkWatch);if(ws==null&&!blocked)connect();}
- void pause(){if(hero!=null)hero.cancelMotion();if(data!=null)MotionUi.reset(data);active=false;clearAction();stopBurst();finishManual(false,null);ui.removeCallbacks(networkWatch);ui.removeCallbacks(retry);disconnect("Соединение приостановлено");}
+ void pause(){stopStartup();if(hero!=null)hero.cancelMotion();if(data!=null)MotionUi.reset(data);active=false;clearAction();stopBurst();finishManual(false,null);ui.removeCallbacks(networkWatch);ui.removeCallbacks(retry);disconnect("Соединение приостановлено");}
  Network activeNetwork(){try{ConnectivityManager manager=(ConnectivityManager)a.getSystemService(Context.CONNECTIVITY_SERVICE);return manager.getActiveNetwork();}catch(Exception e){return null;}}
  String currentSsid(){
   if(!a.granted(android.Manifest.permission.ACCESS_FINE_LOCATION))return "";
@@ -287,7 +291,7 @@ final class CloudScreen {
   }
   actions.addView(a.text(hold?"Касание — подтверждение · удержание 1,5 с — отправка":"Касание — подтверждение команды",12,MainActivity.MUTED));actions.addView(a.text("Не запускайте двигатель в закрытом помещении.",12,MainActivity.MUTED));}
   data.removeAllViews();
-  if(data.getVisibility()==View.VISIBLE)renderDashboard();renderHeroMetrics();publishWidget();a.consumeWidgetAction();
+  if(data.getVisibility()==View.VISIBLE)renderDashboard();renderHeroMetrics();if(startup!=null)startup.rendered(startupSnapshotReady()||blocked);publishWidget();a.consumeWidgetAction();
  }
  static final String[][] METRICS={
  {"battery_voltage","Аккумулятор","0","sensor"},{"fuel_level","Топливо","0","sensor"},{"odometer","Пробег","0","sensor"},{"speed","Скорость","0","sensor"},{"rpm","Обороты","0","sensor"},
@@ -307,7 +311,7 @@ final class CloudScreen {
  }JSONObject at=s.optJSONObject("attributes");String u=at==null?"":at.optString("unit_of_measurement","");return v+(valid(u)?" "+u:"");}
  int metricIcon(String[] m){if(m==null)return R.drawable.ic_nav_inbox;String k=m[0];if(k.contains("temperature"))return R.drawable.ic_temperature;if(k.contains("heating"))return R.drawable.ic_heat;if(k.equals("battery_voltage"))return R.drawable.ic_battery;if(k.equals("fuel_level"))return R.drawable.ic_fuel;if(k.equals("gsm_level")||k.equals("connection"))return R.drawable.ic_signal;if(k.contains("door")||k.equals("hood")||k.equals("trunk"))return R.drawable.ic_nav_car;if(k.equals("guard")||k.equals("central_lock"))return R.drawable.ic_lock;if(k.equals("rpm")||k.equals("ignition"))return R.drawable.ic_engine;if(k.equals("gps")||k.equals("satellites"))return R.drawable.ic_search;return R.drawable.ic_gauge;}
  final HashMap<String,String> displayedMetrics=new HashMap<>();
- void animateMetric(TextView view,String key,boolean stale){String value=view.getText().toString()+"|"+stale;String before=displayedMetrics.put(key,value);if(before!=null&&!before.equals(value)&&MotionUi.enabled()){view.setAlpha(.65f);view.animate().alpha(1f).setDuration(180).start();}}
+ void animateMetric(TextView view,String key,boolean stale){String value=view.getText().toString()+"|"+stale;String before=displayedMetrics.put(key,value);if(before!=null&&!before.equals(value)&&MotionUi.enabled()&&(startup==null||startup.disposed)){view.setAlpha(.65f);view.animate().alpha(1f).setDuration(180).start();}}
  void renderHeroMetrics(){
   if(heroMetrics==null)return;heroMetrics.removeAllViews();String[] keys={"battery_voltage","fuel_level","odometer","temperature","engine_temperature","outside_temperature","gsm_level","speed"};
   int columns=metricColumns(heroMetrics);int n=0;LinearLayout row=null;boolean stale=!ready||!"on".equals(stateOf("binary_sensor","connection"));

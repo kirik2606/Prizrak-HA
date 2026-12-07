@@ -4,7 +4,7 @@ import android.graphics.*;
 import android.view.View;
 
 final class VehicleDiagram extends View {
- final Paint p=new Paint(3);String[] states={"","","","","",""};boolean stale=true;String lock="",guard="",engineLabel="";int engine=-1;String[] telemetry={"","","",""};boolean compact=false;
+ final Paint p=new Paint(3);String[] states={"","","","","",""};boolean stale=true;String lock="",guard="",engineLabel="";int engine=-1;String[] telemetry={"","","",""};boolean compact=false;boolean reserveMetricSpace;
  VehicleDiagram(Context c){super(c);setContentDescription("Схема автомобиля: двери, капот, багажник");}
  void update(String[] s,boolean old,String l,String g,int e,String label){states=s.clone();stale=old;lock=l;guard=g;engine=e;engineLabel=label;setContentDescription("Автомобиль: "+("on".equals(l)?"замок открыт": "off".equals(l)?"замок закрыт":"")+", "+label+", "+("on".equals(g)?"под охраной":"off".equals(g)?"снят с охраны":"")+(old?", последние показания":""));invalidate();}
  void metrics(String[] values,boolean small){telemetry=values.clone();compact=small;invalidate();}
@@ -27,7 +27,7 @@ final class VehicleDiagram extends View {
   android.graphics.drawable.Drawable icon=getContext().getDrawable(icons[i]).mutate();icon.setTint(tint);icon.setBounds((int)x-7,(int)y-20,(int)x+7,(int)y-6);icon.draw(c);
   p.setStyle(Paint.Style.FILL);p.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));p.setTextAlign(Paint.Align.CENTER);p.setTextSize(13);while(p.measureText(value)>64&&p.getTextSize()>8)p.setTextSize(p.getTextSize()-1);p.setColor(stale?0xffa1aeb8:0xffedf4f9);c.drawText(value,x,y+8,p);p.setTypeface(Typeface.DEFAULT);p.setTextSize(9);p.setColor(0xffa6b8c5);c.drawText(labels[i],x,y+20,p);
  }
- @Override protected void onDraw(Canvas c){super.onDraw(c);boolean show=!compact&&getWidth()/Math.max(1f,getHeight())>=1.13f;boolean any=false;for(String s:telemetry)if(s!=null&&!s.isEmpty())any=true;show&=any;float width=show?320:174;float scale=Math.min(getWidth()/width,getHeight()/220f);c.save();c.translate((getWidth()-320*scale)/2,(getHeight()-220*scale)/2);c.scale(scale,scale);
+ @Override protected void onDraw(Canvas c){super.onDraw(c);boolean show=!compact&&getWidth()/Math.max(1f,getHeight())>=1.13f;boolean any=false;for(String s:telemetry)if(s!=null&&!s.isEmpty())any=true;show&=any||reserveMetricSpace;float width=show?320:174;float scale=Math.min(getWidth()/width,getHeight()/220f);c.save();c.translate((getWidth()-320*scale)/2,(getHeight()-220*scale)/2);c.scale(scale,scale);
   if(show){metric(c,0,42,64);metric(c,1,278,64);metric(c,2,42,155);metric(c,3,278,155);}
   // One continuous body; moving panels are drawn only when the corresponding
   // fresh sensor reports open. All paths stay within the existing 320 x 220 canvas.
