@@ -1,0 +1,12 @@
+# Narrow reviewed false positive: a historical Android Keystore alias, not key material.
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Historical GSM Keystore alias in original MainActivity only"
+targetRules = ["generic-api-key"]
+condition = "AND"
+regexTarget = "secret"
+regexes = ['''^prizrak_gsm_v1$''']
+paths = ['''^app/src/main/java/ru/prizrak/sms/MainActivity\.java$''']
+commits = ["36f6af4fa8f49f96d78eba1395755b5777ed6465"]

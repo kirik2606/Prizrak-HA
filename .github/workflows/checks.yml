@@ -74,6 +74,15 @@ jobs:
           scan current dir "$RUNNER_TEMP/rak-snapshot" || snapshot_status=$?
           scan history git --log-opts='--all' . || history_status=$?
           rm -rf "$RUNNER_TEMP/rak-snapshot"
+          # Run the unfiltered scan first. Only the exact reviewed historical alias may be excluded.
+          if [ "$snapshot_status" -eq 0 ] && [ "$history_status" -eq 23 ]; then
+            reviewed_status=0
+            scan reviewed-history git --log-opts='--all' --config "$GITHUB_WORKSPACE/tests/gitleaks.toml" . || reviewed_status=$?
+            if [ "$reviewed_status" -eq 0 ]; then
+              echo 'All history findings match the narrowly scoped, reviewed non-secret Android Keystore alias.'
+              history_status=0
+            fi
+          fi
           if [ "$snapshot_status" -ne 0 ] || [ "$history_status" -ne 0 ]; then
             echo '::error::Potential secrets or scan failure; review locally in a trusted environment. No secret values, paths or commit IDs are published.'
             exit 1
