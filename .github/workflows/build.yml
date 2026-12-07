@@ -5,20 +5,43 @@ on:
     branches: [main]
     paths: ['.github/workflows/build.yml']
 permissions:
-  contents: write
+  contents: read
 concurrency:
   group: apk-build
   cancel-in-progress: true
 jobs:
-  build:
+  release-needed:
     if: github.repository == 'kirik2606/RAK-HA' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      publish: ${{ steps.release.outputs.publish }}
+    steps:
+      - name: Do not rebuild an already published version
+        id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tags="$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[].tag_name')"
+          if grep -Fxq 'v4.0.15' <<< "$tags"; then
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+            echo "Release v4.0.15 already exists; no signing or publication will be performed."
+          else
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+          fi
+  build:
+    needs: release-needed
+    if: github.repository == 'kirik2606/RAK-HA' && github.ref == 'refs/heads/main' && needs.release-needed.outputs.publish == 'true'
+    permissions:
+      contents: write
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version: '17'
@@ -28,7 +51,7 @@ jobs:
           if [ ! -d "$ANDROID_HOME/platforms/android-35" ] || [ ! -d "$ANDROID_HOME/build-tools/35.0.0" ]; then
             "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-35' 'build-tools;35.0.0'
           fi
-      - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
         with:
           gradle-version: '8.9'
           cache-disabled: true
