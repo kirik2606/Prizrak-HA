@@ -144,4 +144,15 @@ assert "verified(" not in updates[updates.index(" static void launchInstaller(")
 assert "verified(" not in updates[updates.index(" static void show("):]
 assert "getPackageArchiveInfo" not in updates[updates.index(" static void show("):]
 assert "getWorkInfoById" in updates and "query.cancel(false)" in updates
+# Explicit single-contact selection; display name is not an identity or permission.
+sender_name = (java / "SmsSenderName.java").read_text()
+assert 'DEFAULT="Сигнализация"' in sender_name and 'SmsAddress.normalize(x).equals(SmsAddress.normalize(y))' in sender_name
+assert "READ_CONTACTS" not in manifest
+assert "new Intent(Intent.ACTION_PICK)" in main and "Phone.CONTENT_TYPE" in main
+assert "ContactsContract.AUTHORITY.equals(uri.getAuthority())" in main
+assert "getContentResolver().query(uri,new String[]{android.provider.ContactsContract.CommonDataKinds.Phone.NUMBER,android.provider.ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME}" in main
+assert "applyPickedSmsContact();previewSmsSender()" in main and 'TextView sender=text(smsSender(),13,ACCENT)' in main
+assert 'remove("sms_contact_number").remove("sms_contact_name")' in main
+assert 'text("Демо · Призрак' not in main and 'sender=text("Призрак"' not in main
+assert "SmsSenderName.same(n,smsDraftNumber)" in main
 print("RAK repository consistency checks passed")

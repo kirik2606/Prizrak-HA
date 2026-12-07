@@ -70,6 +70,13 @@ public final class SafetyChecks {
   expect(UpdatePolicy.remaining(150000,149999)==1&&UpdatePolicy.remaining(150000,150001)==0,"shared deadline");
   expect(!UpdatePolicy.expired(1000,180999)&&UpdatePolicy.expired(1000,181000),"UI wait bound");
   expect(UpdatePolicy.expired(1000,999)&&UpdatePolicy.expired(0,1000),"clock change and legacy request");
+  expect(SmsSenderName.label("+79991234567","","").equals("Сигнализация"),"default sender");
+  expect(SmsSenderName.label("+79991234567","8 (999) 123-45-67","Моя машина").equals("Моя машина"),"same normalized contact");
+  expect(SmsSenderName.label("+79991234568","+79991234567","Моя машина").equals("Сигнализация"),"changed number drops name");
+  expect(SmsSenderName.label("+79991234567","+79991234567"," ").equals("Сигнализация"),"blank name defaults");
+  expect(SmsSenderName.phone("+7 (999) 123-45-67").equals("+79991234567"),"format picked phone");
+  expect(SmsSenderName.phone("+79991234567;123").isEmpty(),"reject extensions");
+  expect(SmsSenderName.clean("Имя\nКонтакт").equals("Имя Контакт"),"single line display");
   System.out.println("RAK safety checks passed: "+checked);
  }
 }
