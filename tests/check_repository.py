@@ -55,4 +55,15 @@ assert "Path lamp=headlight()" in diagram and "outline(c,tail()" in diagram
 assert "ic_engine,160,37" in diagram and "160,112,stale" in diagram and "160,145,stale" in diagram
 assert 'boolean running=engine==1&&!stale' in diagram
 assert 'return !stale&&"on".equals(states[i])' in diagram
+# Disclosure and map are different controls; both retain native button semantics.
+buttons = (java / "DashboardButtons.java").read_text()
+assert "R.drawable.ic_list" in buttons and "R.drawable.ic_chevron_up" in buttons and "R.drawable.ic_chevron_down" in buttons
+assert "R.drawable.ic_map_pin" in buttons and "Координаты недоступны" in buttons
+assert "b.setEnabled(available)" in buttons and "AppPalette.statusSurface" in buttons
+assert "DashboardButtons.disclosure(a,expanded)" in cloud and "DashboardButtons.setExpanded(a,expand,open)" in cloud
+assert "DashboardButtons.map(a,mapCoordinates()!=null)" in cloud
+assert "if(coordinates!=null)VehicleMap.open(a,coordinates)" in cloud
+assert "if(visible==0)data.addView" in cloud
+assert "filler.setMargins(margin,0,margin,0)" in cloud
+assert 'screenSubtitle.setMaxLines("cloud".equals(id)?2:1)' in main
 print("RAK repository consistency checks passed")

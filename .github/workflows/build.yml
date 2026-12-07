@@ -27,9 +27,9 @@ jobs:
             exit 0
           fi
           tags="$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[].tag_name')"
-          if grep -Fxq 'v4.3.9' <<< "$tags"; then
+          if grep -Fxq 'v4.4.0' <<< "$tags"; then
             echo "publish=false" >> "$GITHUB_OUTPUT"
-            echo "Release v4.3.9 already exists; no signing or publication will be performed."
+            echo "Release v4.4.0 already exists; no signing or publication will be performed."
           elif [ "$GITHUB_EVENT_NAME" = 'workflow_dispatch' ]; then
             echo 'publish=true' >> "$GITHUB_OUTPUT"
           else
@@ -117,7 +117,7 @@ jobs:
           report = root / "app/build/generated/dependencyNotices/assets/DEPENDENCY_NOTICES.md"
           bom = json.loads((root / "app/build/reports/rak/sbom.json").read_text())
           assert bom["bomFormat"] == "CycloneDX" and bom["components"]
-          assert bom["metadata"]["component"]["version"] == "4.3.9"
+          assert bom["metadata"]["component"]["version"] == "4.4.0"
           assert "REVIEW REQUIRED" not in report.read_text()
           with zipfile.ZipFile("app/build/outputs/apk/release/app-release-unsigned.apk") as apk:
               assert apk.read("assets/DEPENDENCY_NOTICES.md") == report.read_bytes()
@@ -125,8 +125,8 @@ jobs:
                   assert apk.read("assets/" + name) == (root / name).read_bytes()
           print("Verified dependency notices in APK and SBOM:", len(bom["components"]), "components")
           PY
-          cp app/build/generated/dependencyNotices/assets/DEPENDENCY_NOTICES.md RAK-HA-v4.3.9-licenses.md
-          cp app/build/reports/rak/sbom.json RAK-HA-v4.3.9-sbom.json
+          cp app/build/generated/dependencyNotices/assets/DEPENDENCY_NOTICES.md RAK-HA-v4.4.0-licenses.md
+          cp app/build/reports/rak/sbom.json RAK-HA-v4.4.0-sbom.json
       - name: Sign release APK with permanent key
         env:
           SIGNING_SECRET: ${{ secrets.PRIZRAK_SIGNING }}
@@ -139,15 +139,15 @@ jobs:
           printf '%s' "${SIGNING_SECRET#*:}" | base64 --decode > "$ks"
           unset SIGNING_SECRET
           "$ANDROID_HOME/build-tools/35.0.0/zipalign" -f -p 4 app/build/outputs/apk/release/app-release-unsigned.apk "$RUNNER_TEMP/rak-aligned.apk"
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" sign --ks "$ks" --ks-type PKCS12 --ks-key-alias prizrak --ks-pass env:SIGNING_PW --key-pass env:SIGNING_PW --out RAK-HA-v4.3.9.apk "$RUNNER_TEMP/rak-aligned.apk"
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" sign --ks "$ks" --ks-type PKCS12 --ks-key-alias prizrak --ks-pass env:SIGNING_PW --key-pass env:SIGNING_PW --out RAK-HA-v4.4.0.apk "$RUNNER_TEMP/rak-aligned.apk"
           unset SIGNING_PW
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs RAK-HA-v4.3.9.apk | tee "$RUNNER_TEMP/rak-cert.txt"
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs RAK-HA-v4.4.0.apk | tee "$RUNNER_TEMP/rak-cert.txt"
           grep -qi '0dc7a026cbf77b4f229e4c8c3eb811d2df7fc4e97e7e809f413b1baf6186d3ef' "$RUNNER_TEMP/rak-cert.txt"
       - name: Publish signed APK to GitHub Releases
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create v4.3.9 RAK-HA-v4.3.9.apk RAK-HA-v4.3.9-licenses.md RAK-HA-v4.3.9-sbom.json --title 'RAK HA v4.3.9' --notes 'Обновлена векторная схема автомобиля по согласованному варианту B: цельный кузов с мягким металликом, прикреплённые зеркала, тонкие швы вне стёкол, капот внутри кузова, багажник между задними фонарями, объёмные передние фары. Открывающиеся четыре двери, капот и багажник сохраняют независимую индикацию; задние фонари, отдельные замок/охрана/двигатель и палитра метрик сохранены. Общая схема используется на экране и в виджетах. Логика команд не менялась.' --target "$GITHUB_SHA" --latest
+          gh release create v4.4.0 RAK-HA-v4.4.0.apk RAK-HA-v4.4.0-licenses.md RAK-HA-v4.4.0-sbom.json --title 'RAK HA v4.4.0' --notes 'Новый интерфейс раскрытия параметров и отдельная акцентная кнопка карты с пиктограммой. Недоступные координаты объясняются текстом, пустой список получает понятное состояние ожидания или отсутствия данных. Дополнительный аудит: статус подключения до двух строк, одинаковые отступы неполных рядов датчиков, повторная адаптация к ширине панели Fold, единообразное оформление устаревших показаний Tecel, иконки GPS и спутников, увеличенные цели выбора цвета и адаптивная высота кнопок диалогов. На PIN-экране добавлена расшифровка HA. Сохранены согласованная схема B, все палитры, правила команд, авторизация и геометрия карты.' --target "$GITHUB_SHA" --latest
   safety-and-lint:
     needs: release-needed
     if: needs.release-needed.outputs.publish != 'true'
