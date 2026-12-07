@@ -81,4 +81,15 @@ assert "SmsWidget.owns(this,smsId)" in auth and "sameSms()" in auth
 assert "!confirmed" in auth and "prefs.contains(\"app_pin_mac\")&&!authorized" in auth
 assert "SmsWidgetTransport.send" in auth
 assert "SmsManager" not in demo and "VehicleWidgets.publish" not in demo
+# Configurable read-only slots: four around the vehicle, six on the second page.
+hold = (java / "MetricHold.java").read_text()
+assert "HOLD_MS=1000" in hold and "pick.open(slot)" in hold
+assert "ACTION_CANCEL" in hold and "ACTION_POINTER_DOWN" in hold and "getScaledTouchSlop()" in hold
+assert "HERO_COUNT=6" in cloud and "CAR_DEFAULTS" in cloud
+assert "metric_slot:" in cloud and 'a.demo()?"demo"' in cloud
+assert "slotEntity(keys.get(k))!=null" in cloud and "По умолчанию" in cloud
+assert "heroCards.size()!=HERO_COUNT" in cloud and "renderCarMetrics();" in cloud
+assert "metricAt(float x,float y)" in diagram and "customMetrics(" in diagram
+assert "cancelMetricHolds();if(pausedAt" in cloud and "cancelMetricHolds();heroLayoutKey" in cloud
+assert "SmsManager" not in hold and "WidgetCommand" not in hold
 print("RAK repository consistency checks passed")
