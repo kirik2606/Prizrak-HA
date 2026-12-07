@@ -2,7 +2,7 @@ plugins { id 'com.android.application' }
 android {
  namespace 'ru.rak.ha'
  compileSdk 35
- defaultConfig { applicationId 'ru.rak.ha'; minSdk 29; targetSdk 34; versionCode 68; versionName '4.3.5' }
+ defaultConfig { applicationId 'ru.rak.ha'; minSdk 29; targetSdk 34; versionCode 69; versionName '4.3.6' }
  compileOptions { sourceCompatibility JavaVersion.VERSION_1_8; targetCompatibility JavaVersion.VERSION_1_8 }
 }
 

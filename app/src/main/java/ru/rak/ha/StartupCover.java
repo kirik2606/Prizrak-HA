@@ -11,6 +11,7 @@ import android.view.animation.DecelerateInterpolator;
 final class StartupCover extends View {
  static final long CYCLE_MS=1200,FADE_MS=280;
  static final int MAX_CYCLES=5;
+ static final float COMPOSITION_SCALE=1.30f;
  final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG);
  final Drawable shield,glass,ink,accent;
  final View hiddenContent;final int previousAccessibility;
@@ -33,7 +34,12 @@ final class StartupCover extends View {
   setBackgroundColor(MainActivity.BG);setClickable(true);setFocusable(true);setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);
   setContentDescription(a.getString(R.string.app_name)+". Загрузка данных");
  }
- Drawable layer(int id,int color){Drawable d=getContext().getDrawable(id).mutate();d.setTint(color);return d;}
+ static Drawable layer(android.content.Context c,int id,int color){Drawable d=c.getDrawable(id).mutate();d.setTint(color);return d;}
+ Drawable layer(int id,int color){return layer(getContext(),id,color);}
+ static Drawable brandDrawable(android.content.Context c){
+  AppPalette p=AppPalette.read(c);
+  return new android.graphics.drawable.LayerDrawable(new Drawable[]{layer(c,R.drawable.ic_brand_fill,DesignTokens.tint(p.panel,p.accent,8)),layer(c,R.drawable.ic_brand_glass,DesignTokens.tint(p.bg,p.accent,22)),layer(c,R.drawable.ic_brand_text,p.text),layer(c,R.drawable.ic_brand_accent,p.accent)});
+ }
  void rendered(boolean complete){ready=complete;}
  @Override protected void onAttachedToWindow(){super.onAttachedToWindow();cycleStart=SystemClock.uptimeMillis();progress=0;cycles=0;if(MotionUi.enabled())postOnAnimation(tick);else postDelayed(tick,CYCLE_MS);}
  @Override protected void onDetachedFromWindow(){disposed=true;removeCallbacks(tick);animate().cancel();hiddenContent.setImportantForAccessibility(previousAccessibility);super.onDetachedFromWindow();}
@@ -44,7 +50,7 @@ final class StartupCover extends View {
   fill(color);paint.setTypeface(Typeface.create("sans-serif",bold?Typeface.BOLD:Typeface.NORMAL));paint.setTextSize(size);paint.setTextAlign(Paint.Align.CENTER);c.drawText(s,0,y,paint);
  }
  @Override protected void onDraw(Canvas c){
-  super.onDraw(c);float scale=Math.min(getResources().getDisplayMetrics().density,Math.min(getWidth()/320f,getHeight()/380f));if(scale<=0)return;
+  super.onDraw(c);float scale=Math.min(getResources().getDisplayMetrics().density*COMPOSITION_SCALE,Math.min(getWidth()/272f,getHeight()/340f));if(scale<=0)return;
   // The cover has the same composition on small phones and wide windows.
   c.save();c.translate(getWidth()/2f,getHeight()/2f-4*scale);c.scale(scale,scale);
   int bg=MainActivity.BG,panel=MainActivity.PANEL,tone=MainActivity.ACCENT;

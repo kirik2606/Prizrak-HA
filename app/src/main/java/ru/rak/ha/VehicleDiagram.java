@@ -4,8 +4,8 @@ import android.graphics.*;
 import android.view.View;
 
 final class VehicleDiagram extends View {
- final Paint p=new Paint(3);String[] states={"","","","","",""};boolean stale=true;String lock="",guard="",engineLabel="";int engine=-1;String[] telemetry={"","","",""};boolean compact=false;boolean reserveMetricSpace;
- VehicleDiagram(Context c){super(c);setContentDescription("Схема автомобиля: двери, капот, багажник");}
+ final Paint p=new Paint(3);final AppPalette palette;String[] states={"","","","","",""};boolean stale=true;String lock="",guard="",engineLabel="";int engine=-1;String[] telemetry={"","","",""};boolean compact=false;boolean reserveMetricSpace;
+ VehicleDiagram(Context c){super(c);palette=AppPalette.read(c);setContentDescription("Схема автомобиля: двери, капот, багажник");}
  void update(String[] s,boolean old,String l,String g,int e,String label){states=s.clone();stale=old;lock=l;guard=g;engine=e;engineLabel=label;setContentDescription("Автомобиль: "+("on".equals(l)?"замок открыт": "off".equals(l)?"замок закрыт":"")+", "+label+", "+("on".equals(g)?"под охраной":"off".equals(g)?"снят с охраны":"")+(old?", последние показания":""));invalidate();}
  void metrics(String[] values,boolean small){telemetry=values.clone();compact=small;invalidate();}
  void rect(Canvas c,float l,float t,float r,float b,float radius,int color){p.setColor(color);p.setStyle(Paint.Style.FILL);c.drawRoundRect(l,t,r,b,radius,radius,p);}
@@ -22,10 +22,10 @@ final class VehicleDiagram extends View {
  }
 
  void outline(Canvas c,Path path,int color,float width){p.setColor(color);p.setStrokeWidth(width);p.setStyle(Paint.Style.STROKE);c.drawPath(path,p);p.setStyle(Paint.Style.FILL);}
- void metric(Canvas c,int i,float x,float y){if(i>=telemetry.length||telemetry[i]==null||telemetry[i].isEmpty())return;String[] labels={"АКБ","Обороты","Скорость","Салон"};int[] icons={R.drawable.ic_battery,R.drawable.ic_engine,R.drawable.ic_gauge,R.drawable.ic_temperature};String value=telemetry[i];int tint=stale?0xff84939e:0xff69baff;
-  rect(c,x-36,y-25,x+36,y+25,11,0xff202f3b);
+ void metric(Canvas c,int i,float x,float y){if(i>=telemetry.length||telemetry[i]==null||telemetry[i].isEmpty())return;String[] labels={"АКБ","Обороты","Скорость","Салон"};int[] icons={R.drawable.ic_battery,R.drawable.ic_engine,R.drawable.ic_gauge,R.drawable.ic_temperature};String value=telemetry[i];int tint=stale?palette.muted:palette.accent;
+  rect(c,x-36,y-25,x+36,y+25,11,palette.bg);
   android.graphics.drawable.Drawable icon=getContext().getDrawable(icons[i]).mutate();icon.setTint(tint);icon.setBounds((int)x-7,(int)y-20,(int)x+7,(int)y-6);icon.draw(c);
-  p.setStyle(Paint.Style.FILL);p.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));p.setTextAlign(Paint.Align.CENTER);p.setTextSize(13);while(p.measureText(value)>64&&p.getTextSize()>8)p.setTextSize(p.getTextSize()-1);p.setColor(stale?0xffa1aeb8:0xffedf4f9);c.drawText(value,x,y+8,p);p.setTypeface(Typeface.DEFAULT);p.setTextSize(9);p.setColor(0xffa6b8c5);c.drawText(labels[i],x,y+20,p);
+  p.setStyle(Paint.Style.FILL);p.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));p.setTextAlign(Paint.Align.CENTER);p.setTextSize(13);while(p.measureText(value)>64&&p.getTextSize()>8)p.setTextSize(p.getTextSize()-1);p.setColor(stale?palette.muted:palette.text);c.drawText(value,x,y+8,p);p.setTypeface(Typeface.DEFAULT);p.setTextSize(9);p.setColor(palette.muted);c.drawText(labels[i],x,y+20,p);
  }
  @Override protected void onDraw(Canvas c){super.onDraw(c);boolean show=!compact&&getWidth()/Math.max(1f,getHeight())>=1.13f;boolean any=false;for(String s:telemetry)if(s!=null&&!s.isEmpty())any=true;show&=any||reserveMetricSpace;float width=show?320:174;float scale=Math.min(getWidth()/width,getHeight()/220f);c.save();c.translate((getWidth()-320*scale)/2,(getHeight()-220*scale)/2);c.scale(scale,scale);
   if(show){metric(c,0,42,64);metric(c,1,278,64);metric(c,2,42,155);metric(c,3,278,155);}

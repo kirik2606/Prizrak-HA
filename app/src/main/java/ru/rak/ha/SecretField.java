@@ -21,7 +21,7 @@ final class SecretField extends LinearLayout {
   GradientDrawable bg=new GradientDrawable();bg.setColor(background);bg.setCornerRadius(dp(DesignTokens.CARD));bg.setStroke(dp(1),border);setBackground(bg);
   input=new EditText(c);input.setSingleLine(true);input.setInputType(pin?InputType.TYPE_CLASS_NUMBER|InputType.TYPE_NUMBER_VARIATION_PASSWORD:InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD);
   if(pin){input.setFilters(new InputFilter[]{new InputFilter.LengthFilter(4)});input.setGravity(Gravity.CENTER);input.setTextSize(22);input.setLetterSpacing(.15f);}else input.setTextSize(16);
-  input.setTypeface(Typeface.DEFAULT);input.setTextColor(text);input.setHintTextColor(muted);input.setHint(hint);input.setSaveEnabled(false);input.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
+  input.setTypeface(Typeface.DEFAULT);input.setTextColor(text);input.setHintTextColor(muted);AppPalette.tintInput(input,accent);input.setHint(hint);input.setSaveEnabled(false);input.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
   input.setBackground(null);input.setPadding(dp(12),dp(10),dp(8),dp(10));input.setMinHeight(dp(56));addView(input,new LinearLayout.LayoutParams(0,-2,1));
   eye=new ImageButton(c);eye.setColorFilter(accent);eye.setScaleType(android.widget.ImageView.ScaleType.CENTER);GradientDrawable mask=new GradientDrawable();mask.setColor(0xffffffff);mask.setCornerRadius(dp(12));eye.setBackground(new RippleDrawable(ColorStateList.valueOf((accent&0xffffff)|0x33000000),null,mask));addView(eye,new LinearLayout.LayoutParams(dp(48),dp(48)));
   eye.setOnClickListener(v->reveal(!visible));reveal(false);

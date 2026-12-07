@@ -30,19 +30,13 @@ public class MainActivity extends Activity {
  static final int[] LIGHT_ACCENTS={0xff08785f,0xff1859b4,0xff52616d,0xffa64d10,0xffb42626,0xff467317,0xff087987,0xff846600};
  static final String[] PALETTE_NAMES={"Мятный","Синий","Графит","Оранжевый","Красный","Оливковый","Бирюзовый","Золотой"};
  void applyPalette(){
-  String mode=prefs.getString("theme_mode","system");
-  LIGHT="light".equals(mode)||("system".equals(mode)&&(getResources().getConfiguration().uiMode&android.content.res.Configuration.UI_MODE_NIGHT_MASK)!=android.content.res.Configuration.UI_MODE_NIGHT_YES);
-  setTheme(LIGHT?android.R.style.Theme_Material_Light_NoActionBar:android.R.style.Theme_Material_NoActionBar);
-  BG=LIGHT?0xfff1f4f7:"amoled".equals(mode)?0xff000000:0xff101923;PANEL=LIGHT?0xffffffff:"amoled".equals(mode)?0xff141719:0xff1d2b38;TEXT=LIGHT?0xff172732:0xffedf4f9;MUTED=LIGHT?0xff546471:0xffa8bac9;BORDER=LIGHT?0xffd5dfe6:"amoled".equals(mode)?0xff353b3e:0xff304453;GOOD=LIGHT?0xff08785f:0xff67d9b6;WARN=LIGHT?0xffa64d10:0xffffc477;
-  int i=Math.max(0,Math.min(PALETTE_NAMES.length-1,prefs.getInt("accent_index",0)));ACCENT=prefs.getBoolean("custom_accent",false)?adjustAccent(prefs.getInt("custom_color",0xff609fff),LIGHT):(LIGHT?LIGHT_ACCENTS:DARK_ACCENTS)[i];
+  AppPalette colors=AppPalette.read(this);LIGHT=colors.light;setTheme(LIGHT?android.R.style.Theme_Material_Light_NoActionBar:android.R.style.Theme_Material_NoActionBar);
+  BG=colors.bg;PANEL=colors.panel;TEXT=colors.text;MUTED=colors.muted;BORDER=colors.border;GOOD=colors.good;WARN=colors.warn;ACCENT=colors.accent;
  }
- static int adjustAccent(int color,boolean light){
-  float[] hsv=new float[3];android.graphics.Color.colorToHSV(color,hsv);int result=android.graphics.Color.HSVToColor(hsv);int bg=light?0xfff1f4f7:0xff101923;
-  for(int n=0;n<40&&contrast(result,bg)<4.5;n++){if(light)hsv[2]=Math.max(0,hsv[2]-.035f);else{hsv[2]=Math.min(1,hsv[2]+.035f);hsv[1]=Math.max(0,hsv[1]-.025f);}result=android.graphics.Color.HSVToColor(hsv);}return result;
- }
+ static int adjustAccent(int color,boolean light){return AppPalette.accessibleAccent(color,light,BG,PANEL);}
  static double luminance(int color){double sum=0;int[] v={android.graphics.Color.red(color),android.graphics.Color.green(color),android.graphics.Color.blue(color)};double[] weights={.2126,.7152,.0722};for(int i=0;i<3;i++){double x=v[i]/255.0;sum+=weights[i]*(x<=.04045?x/12.92:Math.pow((x+.055)/1.055,2.4));}return sum;}
  static double contrast(int a,int b){double x=luminance(a),y=luminance(b);return (Math.max(x,y)+.05)/(Math.min(x,y)+.05);}
- static int onAccent(int color){return contrast(color,0xff101923)>contrast(color,0xffffffff)?0xff101923:0xffffffff;}
+ static int onAccent(int color){int dark=contrast(color,0xff101923)>=4.5?0xff101923:0xff000000;return contrast(color,dark)>contrast(color,0xffffffff)?dark:0xffffffff;}
  int ripple(){return (ACCENT&0x00ffffff)|0x33000000;}
  GradientDrawable panel(int color,int radius){GradientDrawable bg=new GradientDrawable();bg.setColor(color);bg.setCornerRadius(dp(radius));return bg;}
  void wrapCard(int from,String title,int icon){
@@ -52,8 +46,8 @@ public class MainActivity extends Activity {
   LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.setMargins(0,dp(6),0,dp(6));root.addView(card,lp);
  }
  void settingsBack(Runnable action){Button b=button(firstSetup()?"‹  Выбор подключения":"cloud_settings".equals(page)||"tecel_settings".equals(page)?"‹  Онлайн-подключение":"‹  Все настройки",false);LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.bottomMargin=dp(8);root.addView(b,lp);b.setOnClickListener(v->{if(!handleInternalBack())action.run();});}
- void styleField(EditText e){e.setTextColor(TEXT);e.setHintTextColor(MUTED);GradientDrawable bg=panel(BG,DesignTokens.CARD);bg.setStroke(dp(1),BORDER);e.setBackground(bg);e.setPadding(dp(12),dp(12),dp(12),dp(12));e.setMinHeight(dp(48));}
- void reopenSettings(){recreate();}
+ void styleField(EditText e){e.setTextColor(TEXT);e.setHintTextColor(MUTED);AppPalette.tintInput(e,ACCENT);GradientDrawable bg=panel(BG,DesignTokens.CARD);bg.setStroke(dp(1),BORDER);e.setBackground(bg);e.setPadding(dp(12),dp(12),dp(12),dp(12));e.setMinHeight(dp(48));}
+ void reopenSettings(){VehicleWidgets.refresh(this);recreate();}
  @Override protected void onSaveInstanceState(Bundle out){super.onSaveInstanceState(out);out.putString("page",gate!=null&&gate.locked?restorePage:page);out.putString("last_main_page",lastMainPage);if(cloud!=null)out.putBoolean("hero_page",cloud.metricsPage);}
  void appearance(){
   int from=root.getChildCount();String[] modes={"system","light","dark","amoled"},labels={"Системная","Светлая","Тёмная","AMOLED"};
@@ -101,7 +95,7 @@ public class MainActivity extends Activity {
  boolean firstSetup(){return !prefs.getBoolean("onboarding_seen",false)&&!haConfigured()&&!smsConfigured();}
  void onboarding(){
   base("onboarding","Добро пожаловать","Выберите способ подключения");
-  ImageView logo=new ImageView(this);logo.setImageResource(R.mipmap.ic_launcher);logo.setScaleType(ImageView.ScaleType.FIT_CENTER);root.addView(logo,new LinearLayout.LayoutParams(-1,dp(88)));
+  ImageView logo=new ImageView(this);logo.setImageDrawable(StartupCover.brandDrawable(this));logo.setScaleType(ImageView.ScaleType.FIT_CENTER);root.addView(logo,new LinearLayout.LayoutParams(-1,dp(88)));
   TextView brandName=text(getString(R.string.app_name),28,TEXT);brandName.setGravity(Gravity.CENTER);brandName.setTypeface(null,Typeface.BOLD);root.addView(brandName);
   TextView brandLong=text(getString(R.string.brand_expansion),17,ACCENT);brandLong.setGravity(Gravity.CENTER);root.addView(brandLong);
   TextView brandHa=text(getString(R.string.brand_ha),13,MUTED);brandHa.setGravity(Gravity.CENTER);root.addView(brandHa);
