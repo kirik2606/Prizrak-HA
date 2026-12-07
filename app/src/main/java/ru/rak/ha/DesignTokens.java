@@ -1,5 +1,6 @@
 package ru.rak.ha;
 final class DesignTokens {
+ static final int ACTION_OFFSET=3;
  static final int SCREEN=16,GAP=8,CARD_MARGIN=GAP/2,CARD=16,BUTTON=16,HERO=24,DIALOG=28,NAV=26,TOUCH=48,ICON=24;
  private DesignTokens(){}
  static int tint(int surface,int accent,int percent){
