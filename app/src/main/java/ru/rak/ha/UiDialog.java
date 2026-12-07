@@ -23,7 +23,7 @@ final class UiDialog {
  UiDialog setItems(CharSequence[] s,DialogInterface.OnClickListener l){items=s;itemsListener=l;return this;}
  UiDialog setMultiChoiceItems(CharSequence[] s,boolean[] c,DialogInterface.OnMultiChoiceClickListener l){items=s;checked=c;multi=l;return this;}
  Dialog show(){
-  Dialog dialog=new Dialog(a);dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+  Dialog dialog=new SafeTouch.ProtectedDialog(a);dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
   LinearLayout card=a.vertical();card.setPadding(a.dp(18),a.dp(12),a.dp(18),a.dp(18));GradientDrawable bg=a.panel(MainActivity.PANEL,DesignTokens.DIALOG);bg.setStroke(a.dp(1),MainActivity.BORDER);card.setBackground(bg);
   if(!a.wide()){View handle=new View(a);handle.setBackground(a.panel(MainActivity.MUTED,3));LinearLayout.LayoutParams hp=new LinearLayout.LayoutParams(a.dp(36),a.dp(4));hp.gravity=Gravity.CENTER;hp.setMargins(0,0,0,a.dp(12));card.addView(handle,hp);}
   TextView h=a.text(title,21,MainActivity.TEXT);h.setTypeface(null,android.graphics.Typeface.BOLD);card.addView(h);

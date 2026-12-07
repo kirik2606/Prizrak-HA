@@ -30,6 +30,7 @@ final class HoldButton extends Button {
   performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
   Runnable action=direct;if(action!=null)action.run();postDelayed(()->{if(!tracking){progress=0;invalidate();}},180);
  }
+ @Override public boolean onFilterTouchEventForSecurity(MotionEvent event){if((event.getFlags()&(MotionEvent.FLAG_WINDOW_IS_OBSCURED|MotionEvent.FLAG_WINDOW_IS_PARTIALLY_OBSCURED))!=0){cancelHold();return false;}return super.onFilterTouchEventForSecurity(event);}
  @Override public boolean onTouchEvent(MotionEvent event){
   if(!fast)return super.onTouchEvent(event);
   switch(event.getActionMasked()){

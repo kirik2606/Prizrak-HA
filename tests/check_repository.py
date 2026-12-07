@@ -92,4 +92,19 @@ assert "heroCards.size()!=HERO_COUNT" in cloud and "renderCarMetrics();" in clou
 assert "metricAt(float x,float y)" in diagram and "customMetrics(" in diagram
 assert "cancelMetricHolds();if(pausedAt" in cloud and "cancelMetricHolds();heroLayoutKey" in cloud
 assert "SmsManager" not in hold and "WidgetCommand" not in hold
+# Always-on touch protection and narrowly scoped command/PIN changes.
+touch = (java / "SafeTouch.java").read_text()
+gate = (java / "AppGate.java").read_text()
+dialog = (java / "UiDialog.java").read_text()
+manifest = (app / "src/main/AndroidManifest.xml").read_text()
+assert "HIDE_OVERLAY_WINDOWS" in manifest and "setHideOverlayWindows(true)" in touch
+assert "FLAG_WINDOW_IS_OBSCURED" in touch and "FLAG_WINDOW_IS_PARTIALLY_OBSCURED" in touch and "ACTION_CANCEL" in touch
+assert "touchGuard.dispatch" in main and "touchGuard.dispatch" in auth
+assert "SafeTouch.ProtectedDialog" in dialog and auth.count("new SafeTouch.ProtectedDialog(")==2
+assert 'configure(hold&&!"825#On".equals(c[1]),confirm,sendNow)' in main
+assert "PinPolicy.valid" in gate and "PinPolicy.delayMs(count)" in gate and "PinPolicy.valid" in auth
+assert "BIOMETRIC_WEAK" not in gate+auth and "BIOMETRIC_STRONG" in gate and "BIOMETRIC_STRONG" in auth
+assert "new InputFilter.LengthFilter(4)" in (java / "SecretField.java").read_text()
+assert "tire(c,112,34,126,65)" in diagram and "rect(c,l,t,r,b,5,0xff000000)" in diagram
+assert "tests/audit_dependencies.py" in workflow
 print("RAK repository consistency checks passed")

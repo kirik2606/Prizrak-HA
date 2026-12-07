@@ -27,9 +27,9 @@ jobs:
             exit 0
           fi
           tags="$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[].tag_name')"
-          if grep -Fxq 'v4.5.1' <<< "$tags"; then
+          if grep -Fxq 'v4.5.2' <<< "$tags"; then
             echo "publish=false" >> "$GITHUB_OUTPUT"
-            echo "Release v4.5.1 already exists; no signing or publication will be performed."
+            echo "Release v4.5.2 already exists; no signing or publication will be performed."
           elif [ "$GITHUB_EVENT_NAME" = 'workflow_dispatch' ]; then
             echo 'publish=true' >> "$GITHUB_OUTPUT"
           else
@@ -76,7 +76,7 @@ jobs:
           set -euo pipefail
           python3 tests/check_repository.py
           mkdir -p "$RUNNER_TEMP/rak-tests"
-          javac -d "$RUNNER_TEMP/rak-tests" app/src/main/java/ru/rak/ha/{VehicleSafety,SmsAddress,SmsDisplay}.java tests/SafetyChecks.java
+          javac -d "$RUNNER_TEMP/rak-tests" app/src/main/java/ru/rak/ha/{VehicleSafety,SmsAddress,SmsDisplay,PinPolicy}.java tests/SafetyChecks.java
           java -cp "$RUNNER_TEMP/rak-tests" ru.rak.ha.SafetyChecks
       - name: Check signing secret
         env:
@@ -117,7 +117,7 @@ jobs:
           report = root / "app/build/generated/dependencyNotices/assets/DEPENDENCY_NOTICES.md"
           bom = json.loads((root / "app/build/reports/rak/sbom.json").read_text())
           assert bom["bomFormat"] == "CycloneDX" and bom["components"]
-          assert bom["metadata"]["component"]["version"] == "4.5.1"
+          assert bom["metadata"]["component"]["version"] == "4.5.2"
           assert "REVIEW REQUIRED" not in report.read_text()
           with zipfile.ZipFile("app/build/outputs/apk/release/app-release-unsigned.apk") as apk:
               assert apk.read("assets/DEPENDENCY_NOTICES.md") == report.read_bytes()
@@ -125,8 +125,11 @@ jobs:
                   assert apk.read("assets/" + name) == (root / name).read_bytes()
           print("Verified dependency notices in APK and SBOM:", len(bom["components"]), "components")
           PY
-          cp app/build/generated/dependencyNotices/assets/DEPENDENCY_NOTICES.md RAK-HA-v4.5.1-licenses.md
-          cp app/build/reports/rak/sbom.json RAK-HA-v4.5.1-sbom.json
+          cp app/build/generated/dependencyNotices/assets/DEPENDENCY_NOTICES.md RAK-HA-v4.5.2-licenses.md
+          cp app/build/reports/rak/sbom.json RAK-HA-v4.5.2-sbom.json
+      - name: Audit resolved dependencies against OSV (advisory)
+        continue-on-error: true
+        run: python3 tests/audit_dependencies.py app/build/reports/rak/sbom.json
       - name: Sign release APK with permanent key
         env:
           SIGNING_SECRET: ${{ secrets.PRIZRAK_SIGNING }}
@@ -139,15 +142,15 @@ jobs:
           printf '%s' "${SIGNING_SECRET#*:}" | base64 --decode > "$ks"
           unset SIGNING_SECRET
           "$ANDROID_HOME/build-tools/35.0.0/zipalign" -f -p 4 app/build/outputs/apk/release/app-release-unsigned.apk "$RUNNER_TEMP/rak-aligned.apk"
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" sign --ks "$ks" --ks-type PKCS12 --ks-key-alias prizrak --ks-pass env:SIGNING_PW --key-pass env:SIGNING_PW --out RAK-HA-v4.5.1.apk "$RUNNER_TEMP/rak-aligned.apk"
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" sign --ks "$ks" --ks-type PKCS12 --ks-key-alias prizrak --ks-pass env:SIGNING_PW --key-pass env:SIGNING_PW --out RAK-HA-v4.5.2.apk "$RUNNER_TEMP/rak-aligned.apk"
           unset SIGNING_PW
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs RAK-HA-v4.5.1.apk | tee "$RUNNER_TEMP/rak-cert.txt"
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs RAK-HA-v4.5.2.apk | tee "$RUNNER_TEMP/rak-cert.txt"
           grep -qi '0dc7a026cbf77b4f229e4c8c3eb811d2df7fc4e97e7e809f413b1baf6186d3ef' "$RUNNER_TEMP/rak-cert.txt"
       - name: Publish signed APK to GitHub Releases
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create v4.5.1 RAK-HA-v4.5.1.apk RAK-HA-v4.5.1-licenses.md RAK-HA-v4.5.1-sbom.json --title 'RAK HA v4.5.1' --notes 'Настраиваемые показатели главного экрана: четыре вокруг автомобиля и ровно шесть карточек на странице датчиков в обычном и деморежиме. Удержание выбранного показателя 1 секунду без анимации открывает список доступных датчиков текущего автомобиля; меняются значение, подпись и иконка. Настройки сохраняются отдельно для источника и автомобиля, демо изолировано. Пункт «По умолчанию» возвращает исходный показатель; отсутствующие данные обозначаются прочерком. Карточки не пересоздаются при поступлении телеметрии, свайп, прокрутка и уход с экрана отменяют удержание. Команды, виджеты и правила безопасности не изменены.' --target "$GITHUB_SHA" --latest
+          gh release create v4.5.2 RAK-HA-v4.5.2.apk RAK-HA-v4.5.2-licenses.md RAK-HA-v4.5.2-sbom.json --title 'RAK HA v4.5.2' --notes 'Защита от наложения сторонних окон постоянно включена: Android 12+ скрывает недоверенные оверлеи, на всех поддерживаемых версиях перекрытые касания отменяют жесты. Включение блокировки двигателя по SMS всегда требует явного подтверждения, удержание остальных команд — 1 секунда. PIN приложения 4 или 6 цифр без сброса существующего PIN; увеличивающаяся задержка после неверных попыток, надёжная биометрия класса 3 на Android 11+ с переходом на PIN при недоступности. GSM-код остаётся четырёхзначным. Чёрные шины с тонким контуром видны на AMOLED и других темах. Аудит известных уязвимостей зависимостей по SBOM в CI без новых библиотек приложения. Скриншоты, SMS-баннеры, виджеты, актуальность телеметрии и маршруты авторизации сохранены.' --target "$GITHUB_SHA" --latest
   safety-and-lint:
     needs: release-needed
     if: needs.release-needed.outputs.publish != 'true'
@@ -170,7 +173,7 @@ jobs:
           set -euo pipefail
           python3 tests/check_repository.py
           mkdir -p "$RUNNER_TEMP/rak-tests"
-          javac -d "$RUNNER_TEMP/rak-tests" app/src/main/java/ru/rak/ha/{VehicleSafety,SmsAddress,SmsDisplay}.java tests/SafetyChecks.java
+          javac -d "$RUNNER_TEMP/rak-tests" app/src/main/java/ru/rak/ha/{VehicleSafety,SmsAddress,SmsDisplay,PinPolicy}.java tests/SafetyChecks.java
           java -cp "$RUNNER_TEMP/rak-tests" ru.rak.ha.SafetyChecks
       - name: Android static analysis and unsigned release build
         run: |

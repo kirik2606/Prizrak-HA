@@ -24,6 +24,8 @@ import javax.crypto.spec.GCMParameterSpec;
 import android.util.Base64;
 
 public class MainActivity extends Activity {
+ final SafeTouch.Guard touchGuard=new SafeTouch.Guard();
+ @Override public boolean dispatchTouchEvent(MotionEvent e){return touchGuard.dispatch(e,super::dispatchTouchEvent);}
  static int BG=0xff101923,PANEL=0xff1d2b38,TEXT=0xffedf4f9,MUTED=0xffa8bac9,ACCENT=0xff67d9b6,BORDER=0xff304453,GOOD=0xff67d9b6,WARN=0xffffc477;
  static boolean LIGHT=false;
  static final int[] DARK_ACCENTS={0xff67d9b6,0xff609fff,0xffa4acb5,0xffff9e43,0xffee6666,0xff96c765,0xff37c3d7,0xffe6c45c};
@@ -81,7 +83,7 @@ public class MainActivity extends Activity {
  static final String[][] COMMANDS={
  {"Поставить на охрану","822#","0"},{"Снять с охраны","823#","1"},{"Запустить или продлить работу двигателя","835#","1"},{"Остановить автозапуск","836#","0"},{"Запуск с прогревом","834#","1"},{"Включить или продлить работу отопителя","832#","1"},{"Выключить отопитель","833#","0"},{"Открыть багажник","828#On","1"},{"Поиск автомобиля","827#On","0"},{"Остановить поиск","827#Off","0"},{"Включить тревогу","824#On","1"},{"Выключить тревогу","824#Off","0"},{"Включить блокировку","825#On","1"},{"Выключить блокировку","825#Off","1"},{"Включить сервисный режим","829#On","1"},{"Выключить сервисный режим","829#Off","1"},{"Баланс SIM-карты","842#","0"}};
  @Override public void onCreate(Bundle b){
-  prefs=getSharedPreferences("settings",MODE_PRIVATE);applyPalette();super.onCreate(b);
+  prefs=getSharedPreferences("settings",MODE_PRIVATE);applyPalette();super.onCreate(b);SafeTouch.protect(getWindow());
   // Remove only the obsolete private copy, never the original image in the gallery.
   deleteFile("car_photo.jpg");
   getWindow().setStatusBarColor(BG);getWindow().setNavigationBarColor(BG);getWindow().getDecorView().setSystemUiVisibility(LIGHT?(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR|(Build.VERSION.SDK_INT>=26?View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR:0)):0);getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
@@ -181,7 +183,7 @@ public class MainActivity extends Activity {
   b.setCompoundDrawables(null,icon,null,null);b.setCompoundDrawablePadding(dp(5));return b;
  }
  void controls(){
-  if(!smsConfigured()){settings();return;}String n=demo()?"":prefs.getString("number","");base("controls","Управление",demo()?"Деморежим · имитация SMS":"SMS → "+(n.isEmpty()?"номер не задан":n));final boolean hold=prefs.getBoolean("hold_to_send",true);status=text(hold?"Касание — подтверждение. Удержание 1 с — отправка SMS.":"Касание — подтверждение отправки SMS.",14,MUTED);root.addView(status);
+  if(!smsConfigured()){settings();return;}String n=demo()?"":prefs.getString("number","");base("controls","Управление",demo()?"Деморежим · имитация SMS":"SMS → "+(n.isEmpty()?"номер не задан":n));final boolean hold=prefs.getBoolean("hold_to_send",true);status=text(hold?"Касание — подтверждение. Удержание 1 с — отправка SMS (кроме включения блокировки).":"Касание — подтверждение отправки SMS.",14,MUTED);root.addView(status);
   LinearLayout tiles=null;int col=0;
   for(int j=0;j<COMMANDS.length;j++){
    String heading=j==0?"Охрана":j==2?"Двигатель и отопитель":j==7?"Дополнительные команды":j==16?"Информация":null;
@@ -191,7 +193,8 @@ public class MainActivity extends Activity {
    Runnable sendNow=()->{if(!demo()&&prefs.getString("number","").isEmpty()){smsSettings();return;}requestSend(c[1],c[0]);};
    Runnable confirm=()->{if(!demo()&&prefs.getString("number","").isEmpty()){smsSettings();return;}
     new UiDialog(this).setTitle(c[0]+"?").setMessage("Отправить SMS сигнализации?"+(c[1].equals("825#On")?" Блокировка только на безопасно остановленном автомобиле.":c[1].equals("835#")||c[1].equals("834#")?" Не запускайте двигатель в закрытом помещении.":"")).setNegativeButton("Отмена",null).setPositiveButton("Отправить",(d,w)->sendNow.run()).show();};
-   ((HoldButton)b).configure(hold,confirm,sendNow);
+   // Enabling engine immobilization is never sent by a hold.
+   ((HoldButton)b).configure(hold&&!"825#On".equals(c[1]),confirm,sendNow);
 
   }if(tiles!=null&&col==1){View filler=new View(this);LinearLayout.LayoutParams fillerParams=new LinearLayout.LayoutParams(0,1,1);fillerParams.setMargins(dp(DesignTokens.CARD_MARGIN),dp(DesignTokens.CARD_MARGIN),dp(DesignTokens.CARD_MARGIN),dp(DesignTokens.CARD_MARGIN));tiles.addView(filler,fillerParams);}
   root.addView(text("Доступность команд зависит от модели сигнализации. Не запускайте двигатель в закрытом помещении. Блокировка — только на безопасно остановленном автомобиле.",13,MUTED));
@@ -205,7 +208,7 @@ public class MainActivity extends Activity {
   settingsEntry("Условия использования","Дисклеймер · конфиденциальность · безопасность",R.drawable.ic_nav_settings,()->LegalScreen.show(this,false));
   appearance();int from=root.getChildCount();
   Switch hold=new StyledToggle(this);hold.setText("Быстрая отправка удержанием");hold.setTextColor(TEXT);hold.setChecked(prefs.getBoolean("hold_to_send",true));hold.setMinHeight(dp(52));root.addView(hold);
-  root.addView(text("Удержание 1 секунду с анимацией — без дополнительного подтверждения. Короткое касание всегда открывает подтверждение. Если выключить, остаётся только касание с подтверждением.",13,MUTED));hold.setOnCheckedChangeListener((v,checked)->prefs.edit().putBoolean("hold_to_send",checked).apply());wrapCard(from,"Управление",R.drawable.ic_lock);
+  root.addView(text("Удержание 1 секунду с анимацией — без дополнительного подтверждения, кроме включения блокировки двигателя. Короткое касание всегда открывает подтверждение. Если выключить, остаётся только касание с подтверждением.",13,MUTED));hold.setOnCheckedChangeListener((v,checked)->prefs.edit().putBoolean("hold_to_send",checked).apply());wrapCard(from,"Управление",R.drawable.ic_lock);
   from=root.getChildCount();TextView brandName=text(getString(R.string.app_name),24,TEXT);brandName.setTypeface(null,Typeface.BOLD);root.addView(brandName);root.addView(text("RAK — "+getString(R.string.brand_expansion)+"\nКлюч удалённого доступа",16,ACCENT));root.addView(text("HA — "+getString(R.string.brand_ha)+"\nВысокая доступность",16,ACCENT));root.addView(text("High Availability — часть названия проекта, не гарантия бесперебойной связи.",13,MUTED));root.addView(text("Версия "+AppUpdates.version(this)+" · MIT",13,MUTED));root.addView(text("Независимое приложение для удалённого управления автомобилем.",14,MUTED));wrapCard(from,"О приложении",R.drawable.ic_nav_car);
  }
  void settingsEntry(String title,String subtitle,int icon,Runnable open){

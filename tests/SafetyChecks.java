@@ -50,6 +50,15 @@ public final class SafetyChecks {
   expect(SmsDisplay.format("Команда 8350").equals("Команда 8350"),"no partial match");
   expect(SmsDisplay.format("Команда 829#Unexpected").equals("Команда 829#Unexpected"),"unknown suffix unchanged");
   expect(SmsDisplay.format("Ошибка выполнения команды 835").equals("Ошибка выполнения команды \"Автозапуск\""),"preserve outcome");
+  for(String pin:new String[]{"0123","123456","000000"})expect(PinPolicy.valid(pin),"compatible application PIN length");
+  for(String pin:new String[]{null,"","123","12345","1234567","abcd","12 3","１２３４"})expect(!PinPolicy.valid(pin),"invalid application PIN");
+  expect(PinPolicy.delayMs(4)==0,"first four attempts");
+  expect(PinPolicy.delayMs(5)==30000,"first lockout");
+  expect(PinPolicy.delayMs(10)==60000,"second lockout");
+  expect(PinPolicy.delayMs(15)==120000,"third lockout");
+  expect(PinPolicy.delayMs(30)==900000,"bounded lockout");
+  expect(PinPolicy.delayMs(1000)==900000,"bounded persistent lockout");
+  expect(PinPolicy.nextFailure(1000)==1000,"failure counter bounded");
   System.out.println("RAK safety checks passed: "+checked);
  }
 }
