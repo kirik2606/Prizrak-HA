@@ -59,6 +59,17 @@ public final class SafetyChecks {
   expect(PinPolicy.delayMs(30)==900000,"bounded lockout");
   expect(PinPolicy.delayMs(1000)==900000,"bounded persistent lockout");
   expect(PinPolicy.nextFailure(1000)==1000,"failure counter bounded");
+  expect(UpdatePolicy.version("4.5.5"),"valid release version");
+  for(String v:new String[]{null,"","v4.5.5","../4.5.5","4.5.5.apk","4.5.5/","4..5","1000000.1"})expect(!UpdatePolicy.version(v),"reject malformed release path");
+  expect(UpdatePolicy.compare("4.5.10","4.5.9")>0,"numeric version compare");
+  expect(UpdatePolicy.compare("4.5.4","4.5.5")<0,"reject downgrade");
+  expect(UpdatePolicy.compare("4.5","4.5.0")==0,"version padding");
+  expect(UpdatePolicy.percent(42,65)==64,"download progress");
+  expect(UpdatePolicy.percent(100,50)==100,"clamp progress");
+  expect(UpdatePolicy.percent(1,0)==-1,"unknown progress");
+  expect(UpdatePolicy.remaining(150000,149999)==1&&UpdatePolicy.remaining(150000,150001)==0,"shared deadline");
+  expect(!UpdatePolicy.expired(1000,180999)&&UpdatePolicy.expired(1000,181000),"UI wait bound");
+  expect(UpdatePolicy.expired(1000,999)&&UpdatePolicy.expired(0,1000),"clock change and legacy request");
   System.out.println("RAK safety checks passed: "+checked);
  }
 }

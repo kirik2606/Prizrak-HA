@@ -124,4 +124,23 @@ assert 'for(int group=0;group<DASHBOARD_GROUPS.length;group++)' in cloud
 assert 'if(s==null||!valid(s.optString("state","")))return "—"' in cloud
 assert 'if(group==0&&n>0)' in cloud and 'animateMetric(val,"all:"+id,muted)' in cloud
 assert '"Дополнительные данные GPS","Служебные данные","Другие датчики"' in cloud
+# Update security and lifecycle: no archive parsing on the installer/UI path.
+updates = (java / "AppUpdates.java").read_text()
+policy = (java / "UpdatePolicy.java").read_text()
+assert "OPERATION_MS=150000L, UI_WAIT_MS=180000L" in policy
+assert "LOCK.tryLock(200,TimeUnit.MILLISECONDS)" in updates and "synchronized(LOCK)" not in updates
+assert "onStopped(){abort();" in updates and "running.cancel()" in updates
+assert "callTimeout(Math.max(1,remaining),TimeUnit.MILLISECONDS)" in updates
+assert "getPackageArchiveInfo" in updates and "signed(p)&&signed(own)" in updates
+assert "code(p)>code(own)" in updates and '"sha256:"+hex(hash.digest())' in updates
+assert 'new File(folder(c),"release-"+v+".apk")' in updates and "android.system.Os.rename" in updates
+assert "dest.delete()" not in updates
+assert 'putString("manual_work_id",request.getId().toString()).putLong("manual_started"' in updates
+assert "cancelWorkById" in updates and "UpdatePolicy.expired" in updates
+assert 'putLong("bytes",bytes).putLong("total",total).putLong("rate",rate)' in updates
+assert 'a.startActivity(i);p.edit().putBoolean("install_prompted_"+v,true)' in updates
+assert "verified(" not in updates[updates.index(" static void launchInstaller("):updates.index(" Result finish(")]
+assert "verified(" not in updates[updates.index(" static void show("):]
+assert "getPackageArchiveInfo" not in updates[updates.index(" static void show("):]
+assert "getWorkInfoById" in updates and "query.cancel(false)" in updates
 print("RAK repository consistency checks passed")
