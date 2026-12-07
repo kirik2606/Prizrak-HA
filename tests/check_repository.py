@@ -128,6 +128,7 @@ assert '"Дополнительные данные GPS","Служебные да
 updates = (java / "AppUpdates.java").read_text()
 policy = (java / "UpdatePolicy.java").read_text()
 assert "OPERATION_MS=150000L, UI_WAIT_MS=180000L" in policy
+assert "import android.os.SystemClock;" in updates
 assert "LOCK.tryLock(200,TimeUnit.MILLISECONDS)" in updates and "synchronized(LOCK)" not in updates
 assert "onStopped(){abort();" in updates and "running.cancel()" in updates
 assert "callTimeout(Math.max(1,remaining),TimeUnit.MILLISECONDS)" in updates

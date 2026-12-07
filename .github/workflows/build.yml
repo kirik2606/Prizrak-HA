@@ -86,6 +86,7 @@ jobs:
             echo "::error::Set the PRIZRAK_SIGNING repository Actions secret before running this workflow."
             exit 1
           fi
+      # 4.5.5 retry: disambiguate Android SystemClock in the update worker.
       - name: Compile Android release with update installer
         run: gradle --no-daemon :app:lintRelease :app:assembleRelease
       - name: Summarize all Android Lint findings
