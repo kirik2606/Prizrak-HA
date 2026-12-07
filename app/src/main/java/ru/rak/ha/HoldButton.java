@@ -9,7 +9,7 @@ import android.view.animation.LinearInterpolator;
 
 /** Tap requests confirmation; a deliberate uninterrupted hold sends once. */
 final class HoldButton extends Button {
- static final long HOLD_MS=1500,TAP_MS=250;
+ static final long HOLD_MS=1000,TAP_MS=250;
  final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG);
  Runnable direct;boolean fast,tracking,consumed;int pointer=-1;long downAt;float x,y,progress;
  ValueAnimator animator;

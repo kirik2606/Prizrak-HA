@@ -44,7 +44,7 @@ final class WidgetTecel implements TecelClient.Listener {
  static void command(Context c,WidgetCommand.Grant grant,long ticket,Runnable done){new WidgetTecel(c,grant,ticket,done,null).start();}
  static void read(Context c,ReadResult callback){new WidgetTecel(c,null,0,null,callback).start();}
  boolean current(){
-  return OnlineSettings.direct(settings)&&!device.isEmpty()&&device.equals(settings.getString("cloud_device",""))
+  return !DemoSession.enabled(c)&&OnlineSettings.direct(settings)&&!device.isEmpty()&&device.equals(settings.getString("cloud_device",""))
     &&!cipher.isEmpty()&&cipher.equals(settings.getString("tecel_cipher",""))&&iv.equals(settings.getString("tecel_iv",""));
  }
  boolean authorized(){

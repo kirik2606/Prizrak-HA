@@ -62,8 +62,23 @@ assert "R.drawable.ic_map_pin" in buttons and "Координаты недост
 assert "b.setEnabled(available)" in buttons and "AppPalette.statusSurface" in buttons
 assert "DashboardButtons.disclosure(a,expanded)" in cloud and "DashboardButtons.setExpanded(a,expand,open)" in cloud
 assert "DashboardButtons.map(a,mapCoordinates()!=null)" in cloud
-assert "if(coordinates!=null)VehicleMap.open(a,coordinates)" in cloud
+assert "if(coordinates!=null){if(a.demo())DemoSession.map(a);else VehicleMap.open(a,coordinates);}" in cloud
 assert "if(visible==0)data.addView" in cloud
 assert "filler.setMargins(margin,0,margin,0)" in cloud
 assert 'screenSubtitle.setMaxLines("cloud".equals(id)?2:1)' in main
+# Demo and SMS widgets: explicit routing, independent command IDs and authorization.
+demo = (java / "DemoSession.java").read_text()
+smswidget = (java / "SmsWidget.java").read_text()
+auth = (java / "WidgetActionActivity.java").read_text()
+assert "HOLD_MS=1000" in (java / "HoldButton.java").read_text()
+assert "DemoSession.online(key)" in cloud and "if(a.demo()||!ready" in cloud
+assert "if(demo()){String raw=DemoSession.sms(cmd)" in main
+assert "if(!haConfigured()&&!smsConfigured())settingsEntry(\"Демонстрационный режим\"" in main
+assert "Выйти из деморежима" in main
+assert "SmsDisplay.format(raw)" in main and "sms||success?3000:5000" in main
+assert 'getString("cmd_"+id' in smswidget
+assert "SmsWidget.owns(this,smsId)" in auth and "sameSms()" in auth
+assert "!confirmed" in auth and "prefs.contains(\"app_pin_mac\")&&!authorized" in auth
+assert "SmsWidgetTransport.send" in auth
+assert "SmsManager" not in demo and "VehicleWidgets.publish" not in demo
 print("RAK repository consistency checks passed")

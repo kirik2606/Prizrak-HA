@@ -1,0 +1,31 @@
+package ru.rak.ha;
+import android.app.*;
+import android.appwidget.*;
+import android.content.*;
+import android.content.pm.PackageManager;
+import android.os.*;
+import android.widget.RemoteViews;
+
+/** Each widget stores its own explicit command, never credentials. */
+public final class SmsWidget extends AppWidgetProvider {
+ static final String STORE="sms_widget_commands",EXTRA="sms_widget_id";
+ static int index(Context c,int id){String code=c.getSharedPreferences(STORE,0).getString("cmd_"+id,"");for(int i=0;i<MainActivity.COMMANDS.length;i++)if(MainActivity.COMMANDS[i][1].equals(code))return i;return -1;}
+ static boolean configured(Context c){SharedPreferences p=c.getSharedPreferences("settings",0);return !DemoSession.enabled(c)&&LegalScreen.accepted(p)&&p.contains("cipher")&&!p.getString("number","").trim().isEmpty();}
+ static boolean owns(Context c,int id){return id!=AppWidgetManager.INVALID_APPWIDGET_ID&&new ComponentName(c,SmsWidget.class).equals(AppWidgetManager.getInstance(c).getAppWidgetInfo(id)==null?null:AppWidgetManager.getInstance(c).getAppWidgetInfo(id).provider);}
+ static void refresh(Context c){AppWidgetManager m=AppWidgetManager.getInstance(c);for(int id:m.getAppWidgetIds(new ComponentName(c,SmsWidget.class)))draw(c,m,id);}
+ static void draw(Context c,AppWidgetManager m,int id){
+  int i=index(c,id);boolean ok=configured(c)&&i>=0;AppPalette palette=AppPalette.read(c);Bundle size=m.getAppWidgetOptions(id);
+  int width=size.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH),height=size.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT);
+  int layout=width>=145&&height<100?R.layout.widget_button_wide:height>0&&height<66?R.layout.widget_button_icon:R.layout.widget_button;
+  RemoteViews v=new RemoteViews(c.getPackageName(),layout);
+  v.setInt(R.id.widget_button_root,"setBackgroundResource",palette.light?R.drawable.widget_panel_light:palette.amoled?R.drawable.widget_panel_amoled:R.drawable.widget_panel);
+  v.setImageViewResource(R.id.widget_button_icon,i<0?R.drawable.ic_nav_sms:MainActivity.ICONS[i]);v.setInt(R.id.widget_button_icon,"setColorFilter",ok?palette.accent:palette.muted);
+  String label=i<0?"Выбрать SMS":MainActivity.TILE_LABELS[i];if(layout!=R.layout.widget_button_icon){v.setTextViewText(R.id.widget_button,label+" · SMS");v.setTextColor(R.id.widget_button,ok?palette.text:palette.muted);}
+  v.setContentDescription(R.id.widget_button_root,label+" · SMS"+(ok?"":" · недоступно"));
+  Intent intent=new Intent(c,WidgetActionActivity.class).setAction("ru.rak.ha.SMS_WIDGET").setData(android.net.Uri.parse("rak-sms-widget://"+id)).putExtra(EXTRA,id).putExtra("sms_code",i<0?"":MainActivity.COMMANDS[i][1]).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS|Intent.FLAG_ACTIVITY_NO_ANIMATION);
+  v.setOnClickPendingIntent(R.id.widget_button_root,PendingIntent.getActivity(c,id,intent,PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE));m.updateAppWidget(id,v);
+ }
+ @Override public void onUpdate(Context c,AppWidgetManager m,int[] ids){for(int id:ids)draw(c,m,id);}
+ @Override public void onAppWidgetOptionsChanged(Context c,AppWidgetManager m,int id,Bundle options){draw(c,m,id);}
+ @Override public void onDeleted(Context c,int[] ids){SharedPreferences.Editor e=c.getSharedPreferences(STORE,0).edit();for(int id:ids)e.remove("cmd_"+id);e.apply();}
+}
