@@ -10,7 +10,7 @@ import java.nio.charset.StandardCharsets;
 
 /** Offline documents and versioned, local-only acceptance. */
 final class LegalScreen {
- static final int REVISION=4;
+ static final int REVISION=5;
  static boolean accepted(Context c){return accepted(c.getSharedPreferences("settings",0));}
  static boolean accepted(SharedPreferences p){return p.getInt("legal_revision",0)==REVISION;}
  static String read(MainActivity a,String file){

@@ -35,7 +35,7 @@ final class VehicleMap {
  }
  static void open(MainActivity a,double[] coords){
   if(coords==null||!a.resumed||a.gate==null||a.gate.locked)return;
-  new UiDialog(a).setTitle("Яндекс Карты").setMessage("При открытии карты координаты и технические данные соединения передаются Яндексу. Это последние полученные координаты, а не положение в реальном времени.").setNegativeButton("Отмена",null).setPositiveButton("Открыть",(d,k)->show(a,mapUri(coords))).show();
+  show(a,mapUri(coords));
  }
  static void browser(MainActivity a,Uri uri){
   if(!a.resumed||a.gate==null||a.gate.locked)return;
@@ -48,14 +48,16 @@ final class VehicleMap {
   dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
   LinearLayout root=a.vertical();
   root.setBackgroundColor(MainActivity.PANEL);
-  root.setPadding(a.dp(12),a.dp(12),a.dp(12),a.dp(12));
-  root.addView(a.text("Последние координаты автомобиля",18,MainActivity.TEXT));
+  root.setPadding(a.dp(8),a.dp(8),a.dp(8),a.dp(8));
+  TextView title=a.text("Последние координаты автомобиля",18,MainActivity.TEXT);
+  title.setPadding(a.dp(4),0,a.dp(4),a.dp(8));root.addView(title);
   TextView status=a.text("Загрузка карты…",13,MainActivity.MUTED);
   root.addView(status);
   LinearLayout area=a.vertical();root.addView(area,new LinearLayout.LayoutParams(-1,0,1));
-  Button external=a.button("Открыть в браузере",false);root.addView(external);
+  LinearLayout footer=new LinearLayout(a);footer.setOrientation(LinearLayout.HORIZONTAL);footer.setPadding(0,a.dp(10),0,0);root.addView(footer,new LinearLayout.LayoutParams(-1,-2));
+  Button external=a.button("Открыть в браузере",false);footer.addView(external,new LinearLayout.LayoutParams(0,-2,2f));
   external.setOnClickListener(v->browser(a,uri));
-  Button close=a.button("Закрыть",false);root.addView(close);close.setOnClickListener(v->dialog.dismiss());
+  Button close=a.button("Закрыть",false);LinearLayout.LayoutParams closeParams=new LinearLayout.LayoutParams(0,-2,1f);closeParams.leftMargin=a.dp(10);footer.addView(close,closeParams);close.setOnClickListener(v->dialog.dismiss());
   WebView web;
   try{web=new WebView(a);}catch(RuntimeException|LinkageError e){a.notice("WebView недоступен. Откройте карту в браузере.");browser(a,uri);return;}
   area.addView(web,new LinearLayout.LayoutParams(-1,-1));
@@ -98,7 +100,13 @@ final class VehicleMap {
   });
   try{
    dialog.show();
-   if(window!=null)window.setLayout(Math.min(a.dp(640),a.getResources().getDisplayMetrics().widthPixels-a.dp(24)),Math.max(a.dp(180),Math.min(a.dp(660),a.getResources().getDisplayMetrics().heightPixels-a.dp(80))));
+   if(window!=null){
+    // Use the available activity bounds, not a fixed phone-size height cap.
+    int width=a.getWindow().getDecorView().getWidth(),height=a.getWindow().getDecorView().getHeight();
+    android.util.DisplayMetrics metrics=a.getResources().getDisplayMetrics();
+    if(width<=0)width=metrics.widthPixels;if(height<=0)height=metrics.heightPixels;
+    window.setLayout(Math.max(a.dp(160),width-a.dp(12)),Math.max(a.dp(160),height-a.dp(24)));
+   }
    status.postDelayed(timeout,15000);
    web.loadUrl(uri.toString());
   }catch(RuntimeException e){if(dialog.isShowing())dialog.dismiss();else{a.dialogs.remove(dialog);a.vehicleMapDialog=null;area.removeView(web);web.destroy();}a.notice("Не удалось открыть карту");}
