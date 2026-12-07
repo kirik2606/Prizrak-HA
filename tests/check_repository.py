@@ -43,4 +43,16 @@ assert "int tone=MainActivity.ACCENT;" in cloud and "k==3||k==0?MainActivity.WAR
 assert "smsPermissionStatus.setTextColor(ok?ACCENT:WARN)" in main
 assert "success?MainActivity.ACCENT:MainActivity.WARN" in (java / "ActionBanner.java").read_text()
 assert "int success=normal;" in widgets and "colors.good" not in widgets
+# Approved B vehicle geometry, shared by dashboard and widget bitmap rendering.
+diagram = (java / "VehicleDiagram.java").read_text()
+assert "getHeight()/232f" in diagram
+assert "metal(c,body()" in diagram and "metal(c,mirror()" in diagram
+assert "outline(c,hood(),seam(4),1)" in diagram
+assert "outline(c,trunk(),seam(5),1)" in diagram
+assert "outline(c,front?frontSeam():rearSeam(),seam(i),.9f)" in diagram
+assert "c.rotate(42,122,front?88:125)" in diagram
+assert "Path lamp=headlight()" in diagram and "outline(c,tail()" in diagram
+assert "ic_engine,160,37" in diagram and "160,112,stale" in diagram and "160,145,stale" in diagram
+assert 'boolean running=engine==1&&!stale' in diagram
+assert 'return !stale&&"on".equals(states[i])' in diagram
 print("RAK repository consistency checks passed")

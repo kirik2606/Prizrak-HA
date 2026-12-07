@@ -27,50 +27,92 @@ final class VehicleDiagram extends View {
   android.graphics.drawable.Drawable icon=getContext().getDrawable(icons[i]).mutate();icon.setTint(tint);icon.setBounds((int)x-7,(int)y-20,(int)x+7,(int)y-6);icon.draw(c);
   p.setStyle(Paint.Style.FILL);p.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));p.setTextAlign(Paint.Align.CENTER);p.setTextSize(13);while(p.measureText(value)>64&&p.getTextSize()>8)p.setTextSize(p.getTextSize()-1);p.setColor(stale?palette.muted:palette.text);c.drawText(value,x,y+8,p);p.setTypeface(Typeface.DEFAULT);p.setTextSize(9);p.setColor(palette.muted);c.drawText(labels[i],x,y+20,p);
  }
- @Override protected void onDraw(Canvas c){super.onDraw(c);boolean show=!compact&&getWidth()/Math.max(1f,getHeight())>=1.13f;boolean any=false;for(String s:telemetry)if(s!=null&&!s.isEmpty())any=true;show&=any||reserveMetricSpace;float width=show?320:174;float scale=Math.min(getWidth()/width,getHeight()/220f);c.save();c.translate((getWidth()-320*scale)/2,(getHeight()-220*scale)/2);c.scale(scale,scale);
-  if(show){metric(c,0,42,64);metric(c,1,278,64);metric(c,2,42,155);metric(c,3,278,155);}
-  // One continuous body; moving panels are drawn only when the corresponding
-  // fresh sensor reports open. All paths stay within the existing 320 x 220 canvas.
-  for(float y:new float[]{38,158}){rect(c,114,y,128,y+33,5,0xff0b121a);rect(c,192,y,206,y+33,5,0xff0b121a);}
-  Path body=new Path();body.moveTo(139,12);body.quadTo(160,6,181,12);body.cubicTo(198,16,203,32,203,52);body.lineTo(198,85);body.lineTo(201,167);body.quadTo(205,188,193,204);body.quadTo(180,214,160,214);body.quadTo(140,214,127,204);body.quadTo(115,188,119,167);body.lineTo(122,85);body.lineTo(117,52);body.cubicTo(117,32,122,16,139,12);body.close();
-  paintBody(c,body);
-  Path front=new Path();front.moveTo(129,62);front.quadTo(160,55,191,62);front.lineTo(183,86);front.quadTo(160,80,137,86);front.close();glass(c,front,58,86);
-  Path side=new Path();side.moveTo(130,69);side.lineTo(136,92);side.lineTo(136,157);side.lineTo(128,171);side.lineTo(126,97);side.close();glass(c,side,69,171);
-  c.save();c.scale(-1,1,160,0);glass(c,side,69,171);c.restore();
-  Path roof=new Path();roof.moveTo(139,89);roof.quadTo(160,83,181,89);roof.lineTo(182,157);roof.quadTo(160,164,138,157);roof.close();paintBody(c,roof);
-  Path rear=new Path();rear.moveTo(137,164);rear.quadTo(160,171,183,164);rear.lineTo(191,182);rear.quadTo(160,190,129,182);rear.close();glass(c,rear,164,186);
-  Path mirror=new Path();mirror.moveTo(119,77);mirror.lineTo(109,82);mirror.quadTo(107,89,119,89);mirror.lineTo(124,83);mirror.close();fill(c,mirror,0xff6d8493);outline(c,mirror,0xffa2b7c4,1);
-  c.save();c.scale(-1,1,160,0);fill(c,mirror,0xff6d8493);outline(c,mirror,0xffa2b7c4,1);c.restore();
-  // Hood hinge is at the windshield side. The open lid is foreshortened
-  // toward its hinge; the engine icon stays at (160,34) in both states.
-  boolean hood=isOpen(4);Path hoodPath=new Path();hoodPath.moveTo(133,20);hoodPath.quadTo(160,13,187,20);hoodPath.lineTo(190,55);hoodPath.quadTo(160,59,130,55);hoodPath.close();
-  if(hood){fill(c,hoodPath,0xff101e28);outline(c,hoodPath,SYMBOL_WARN,1);rect(c,144,23,176,50,5,0xff41525e);for(int x=149;x<=173;x+=6)line(c,x,26,x,46,0xff263b49,1.6f);
-   Path lid=new Path();lid.moveTo(132,55);lid.lineTo(135,49);lid.quadTo(160,46,185,49);lid.lineTo(188,55);lid.quadTo(160,59,132,55);lid.close();lid(c,lid,47,59,SYMBOL_WARN,1.5f);
-  }else{lid(c,hoodPath,17,59,seam(4),.9f);line(c,140,23,135,49,0x88b3c2ca,1);line(c,180,23,185,49,0x88b3c2ca,1);}
-  // Narrow trunk opening and lid are between the fixed rear lights.
-  boolean trunk=isOpen(5);Path trunkPath=new Path();trunkPath.moveTo(140,188);trunkPath.quadTo(160,192,180,188);trunkPath.lineTo(179,207);trunkPath.quadTo(160,211,141,207);trunkPath.close();
-  if(trunk){fill(c,trunkPath,0xff101d26);outline(c,trunkPath,SYMBOL_WARN,1);Path floor=new Path();floor.moveTo(146,201);floor.quadTo(160,204,174,201);outline(c,floor,0xff526571,1);Path lid=new Path();lid.moveTo(140,188);lid.quadTo(160,193,180,188);lid.lineTo(179,196);lid.quadTo(160,201,141,196);lid.close();lid(c,lid,188,201,SYMBOL_WARN,1.5f);
-  }else{fill(c,trunkPath,0xff738997);outline(c,trunkPath,seam(5),1);}
-  for(int i=0;i<4;i++){boolean left=i==0||i==2;float x=left?124:196,y=i<2?92:130;
-   if(isOpen(i)){rect(c,x-5,y,x+7,y+30,2,0xff101d26);p.setColor(SYMBOL_WARN);p.setStrokeWidth(.7f);p.setStyle(Paint.Style.STROKE);c.drawRoundRect(x-5,y,x+7,y+30,2,2,p);p.setStyle(Paint.Style.FILL);
-    c.save();c.rotate(left?42:-42,x,y);Path door=new Path();door.moveTo(x-4,y);door.quadTo(x,y-2,x+5,y+3);door.lineTo(x+4,y+29);door.quadTo(x,y+33,x-4,y+29);door.close();fill(c,door,0xff8298a7);outline(c,door,SYMBOL_WARN,1.5f);line(c,x,y+5,x,y+26,0xff263d4c,1.8f);c.restore();
-   }else{float outer=left?123:197,inner=left?136:184;line(c,left?128:192,y,outer,y+30,seam(i),1);line(c,outer,y+30,inner,y+30,seam(i),1);}
+ @Override protected void onDraw(Canvas c){
+  super.onDraw(c);boolean show=!compact&&getWidth()/Math.max(1f,getHeight())>=1.13f;boolean any=false;for(String s:telemetry)if(s!=null&&!s.isEmpty())any=true;show&=any||reserveMetricSpace;
+  float width=show?320:174;float scale=Math.min(getWidth()/width,getHeight()/232f);c.save();c.translate((getWidth()-320*scale)/2,(getHeight()-232*scale)/2);c.scale(scale,scale);
+  if(show){metric(c,0,43,65);metric(c,1,277,65);metric(c,2,43,162);metric(c,3,277,162);}
+  // Approved B geometry: all fixed body panels share one metal fill. Closed
+  // seams are strokes only; their endpoints stay clear of glazing and lights.
+  p.setStrokeJoin(Paint.Join.ROUND);p.setStrokeCap(Paint.Cap.ROUND);
+  for(int side=0;side<2;side++){
+   c.save();if(side==1)c.scale(-1,1,160,0);
+   rect(c,114,34,126,65,5,0xff121a20);rect(c,114,166,126,197,5,0xff121a20);c.restore();
   }
+  metal(c,body(),0xffa1b3bc,1.3f);
+  for(int side=0;side<2;side++){
+   c.save();if(side==1)c.scale(-1,1,160,0);
+   metal(c,mirror(),0xff96aab6,1);outline(c,mirrorHighlight(),0xffb1c2cb,1.2f);c.restore();
+  }
+  glass(c,frontGlass(),48,88);glass(c,rearGlass(),159,195);
+  glass(c,sideGlass(),75,169);c.save();c.scale(-1,1,160,0);glass(c,sideGlass(),75,169);c.restore();
+  metal(c,roof(),0xff647b88,.8f);
+  // Hood is contained inside the body, above the front glass, between the lamps.
+  if(isOpen(4)){
+   fill(c,hood(),0xff0c151c);outline(c,hood(),SYMBOL_WARN,1.2f);rect(c,143,29,177,46,3,0xff465661);
+   line(c,138,31,182,31,0xff718792,1);line(c,138,36,182,36,0xff718792,1);
+   metal(c,hoodLid(),SYMBOL_WARN,1.4f);
+  }else{
+   outline(c,hood(),seam(4),1);line(c,139,31,135,53,0x88a1b3bc,.7f);line(c,181,31,185,53,0x88a1b3bc,.7f);
+  }
+  // All four doors use the same local coordinates, mirrored for the right side.
+  for(int i=0;i<4;i++){
+   boolean front=i<2;c.save();if(i%2==1)c.scale(-1,1,160,0);
+   if(isOpen(i)){
+    Path bay=front?frontBay():rearBay();fill(c,bay,0xff101a22);outline(c,bay,SYMBOL_WARN,1.1f);
+    c.save();c.rotate(42,122,front?88:125);
+    metal(c,front?frontDoor():rearDoor(),SYMBOL_WARN,1.5f);fill(c,front?frontDoorGlass():rearDoorGlass(),0xff29404e);c.restore();
+   }else{
+    outline(c,front?frontSeam():rearSeam(),seam(i),.9f);
+    line(c,124.6f,front?110:141,124.6f,front?116:147,0xffb1c2cb,1.1f);
+   }
+   c.restore();
+  }
+  // Trunk stays between the rear lamps. Two-unit inset prevents the thick
+  // rear lamp stroke touching the closed or opened lid.
+  if(isOpen(5)){
+   fill(c,trunk(),0xff101a22);outline(c,trunk(),SYMBOL_WARN,1.2f);metal(c,trunkLid(),SYMBOL_WARN,1.3f);
+  }else outline(c,trunk(),seam(5),1);
   boolean running=engine==1&&!stale;
-  if(running){for(float x:new float[]{127,193}){p.setShader(new RadialGradient(x,27,13,new int[]{0x66ffedb3,0x00ffedb3},null,Shader.TileMode.CLAMP));p.setStyle(Paint.Style.FILL);c.drawCircle(x,27,13,p);p.setShader(null);}}
-  Path lamp=new Path();lamp.moveTo(123,33);lamp.quadTo(125,22,131,19);p.setStrokeCap(Paint.Cap.ROUND);outline(c,lamp,running?0xfffff1c1:0xffa5bac8,3);
-  Path tail=new Path();tail.moveTo(126,193);tail.quadTo(129,202,135,205);outline(c,tail,running?0xffed7275:0xff855660,3.5f);
-  c.save();c.scale(-1,1,160,0);outline(c,lamp,running?0xfffff1c1:0xffa5bac8,3);outline(c,tail,running?0xffed7275:0xff855660,3.5f);c.restore();
-  if(engine>=0)drawSymbol(c,R.drawable.ic_engine,160,34,running?SYMBOL_WARN:SYMBOL_IDLE,running);
-  if("on".equals(lock)||"off".equals(lock)){boolean closed="off".equals(lock);drawSymbol(c,closed?R.drawable.ic_lock:R.drawable.ic_unlock,160,111,stale?SYMBOL_IDLE:closed?SYMBOL_GOOD:SYMBOL_WARN,!stale);}
+  for(int side=0;side<2;side++){
+   c.save();if(side==1)c.scale(-1,1,160,0);
+   Path lamp=headlight();
+   if(running)outline(c,lamp,0x26ffe8a0,7);
+   p.setShader(new LinearGradient(121,22,134,42,running?new int[]{0xfffffce5,0xffffe6a3,0xffcf9e49}:new int[]{0xffe0eaf0,0xffa2b9c5,0xff617d8b},new float[]{0,.55f,1},Shader.TileMode.CLAMP));p.setStyle(Paint.Style.FILL);c.drawPath(lamp,p);p.setShader(null);
+   outline(c,lamp,running?0xfffff5ce:0xff607984,.9f);outline(c,headlightHighlight(),running?0xfffffdf1:0xffe3edf2,1.3f);
+   outline(c,tail(),running?0xffeb747b:0xff92505b,2.8f);c.restore();
+  }
+  if(engine>=0)drawSymbol(c,R.drawable.ic_engine,160,37,running?SYMBOL_WARN:SYMBOL_IDLE,running);
+  if("on".equals(lock)||"off".equals(lock)){boolean closed="off".equals(lock);drawSymbol(c,closed?R.drawable.ic_lock:R.drawable.ic_unlock,160,112,stale?SYMBOL_IDLE:closed?SYMBOL_GOOD:SYMBOL_WARN,!stale);}
   if("on".equals(guard)||"off".equals(guard)){boolean armed="on".equals(guard);drawSymbol(c,armed?R.drawable.ic_guard_status:R.drawable.ic_guard_status_off,160,145,stale?SYMBOL_IDLE:armed?SYMBOL_GOOD:SYMBOL_WARN,!stale);}
   c.restore();
  }
  boolean isOpen(int i){return !stale&&"on".equals(states[i]);}
- // Known closed seams are discreet blue-gray; unknown/stale seams neutral.
- int seam(int i){return !stale&&"off".equals(states[i])?0xff345c73:0xff84939e;}
+ // A closed/unknown seam remains subdued; actual openings alone receive an amber border.
+ int seam(int i){return !stale&&"off".equals(states[i])?0xff536975:0xff6d818c;}
  void fill(Canvas c,Path path,int color){p.setShader(null);p.setColor(color);p.setStyle(Paint.Style.FILL);c.drawPath(path,p);}
- void paintBody(Canvas c,Path path){p.setShader(new LinearGradient(117,0,203,0,new int[]{0xff425460,0xff899eac,0xff657c8b,0xff899eac,0xff425460},new float[]{0,.2f,.5f,.8f,1},Shader.TileMode.CLAMP));p.setStyle(Paint.Style.FILL);c.drawPath(path,p);p.setShader(null);outline(c,path,0xffa9becb,1.2f);}
- void glass(Canvas c,Path path,float top,float bottom){p.setShader(new LinearGradient(0,top,0,bottom,0xff2b4252,0xff13232f,Shader.TileMode.CLAMP));p.setStyle(Paint.Style.FILL);c.drawPath(path,p);p.setShader(null);outline(c,path,0xff94a9b8,.8f);}
- void lid(Canvas c,Path path,float top,float bottom,int border,float width){p.setShader(new LinearGradient(0,top,0,bottom,0xffa1b3be,0xff647b8a,Shader.TileMode.CLAMP));p.setStyle(Paint.Style.FILL);c.drawPath(path,p);p.setShader(null);outline(c,path,border,width);}
+ void metal(Canvas c,Path path,int border,float width){p.setShader(new LinearGradient(119,0,201,0,new int[]{0xff536671,0xff879ca7,0xff768c98,0xff879ca7,0xff536671},new float[]{0,.25f,.5f,.75f,1},Shader.TileMode.CLAMP));p.setStyle(Paint.Style.FILL);c.drawPath(path,p);p.setShader(null);outline(c,path,border,width);}
+ void glass(Canvas c,Path path,float top,float bottom){p.setShader(new LinearGradient(0,top,0,bottom,0xff304653,0xff172731,Shader.TileMode.CLAMP));p.setStyle(Paint.Style.FILL);c.drawPath(path,p);p.setShader(null);outline(c,path,0xff647b88,1);}
+ private static Path body(){Path q=new Path();q.moveTo(160,12);q.cubicTo(135,12,119,23,119,49);q.quadTo(119,64,122,81);q.lineTo(122,153);q.quadTo(117,175,120,194);q.cubicTo(124,212,138,219,160,219);q.cubicTo(182,219,196,212,200,194);q.quadTo(203,175,198,153);q.lineTo(198,81);q.quadTo(201,64,201,49);q.cubicTo(201,23,185,12,160,12);q.close();return q;}
+ private static Path mirror(){Path q=new Path();q.moveTo(125,74);q.lineTo(119,77);q.lineTo(115,77);q.quadTo(108,78,107,83);q.quadTo(106,87,113,88);q.lineTo(122,85);q.lineTo(125,80);q.close();return q;}
+ private static Path mirrorHighlight(){Path q=new Path();q.moveTo(122,78);q.lineTo(115,81);q.lineTo(112,84);return q;}
+ private static Path frontGlass(){Path q=new Path();q.moveTo(128,65);q.quadTo(160,48,192,65);q.lineTo(183,88);q.quadTo(160,79,137,88);q.close();return q;}
+ private static Path rearGlass(){Path q=new Path();q.moveTo(139,159);q.quadTo(160,169,181,159);q.lineTo(192,183);q.quadTo(160,195,128,183);q.close();return q;}
+ private static Path sideGlass(){Path q=new Path();q.moveTo(130,75);q.lineTo(136,92);q.lineTo(136,154);q.lineTo(130,169);q.quadTo(128,154,128,140);q.lineTo(127,96);q.close();return q;}
+ private static Path roof(){Path q=new Path();q.moveTo(137,91);q.quadTo(160,84,183,91);q.lineTo(181,156);q.quadTo(160,165,139,156);q.close();return q;}
+ private static Path hood(){Path q=new Path();q.moveTo(136,27);q.quadTo(160,20,184,27);q.lineTo(188,58);q.quadTo(160,47,132,58);q.close();return q;}
+ private static Path hoodLid(){Path q=new Path();q.moveTo(134,47);q.quadTo(160,40,186,47);q.lineTo(188,58);q.quadTo(160,47,132,58);q.close();return q;}
+ private static Path frontBay(){Path q=new Path();q.moveTo(122,88);q.lineTo(127,96);q.lineTo(128,121);q.lineTo(122,121);q.close();return q;}
+ private static Path rearBay(){Path q=new Path();q.moveTo(122,125);q.lineTo(128,125);q.lineTo(129,149);q.lineTo(122,158);q.close();return q;}
+ private static Path frontDoor(){Path q=new Path();q.moveTo(122,88);q.quadTo(127,91,132,97);q.lineTo(133,121);q.lineTo(122,121);q.close();return q;}
+ private static Path rearDoor(){Path q=new Path();q.moveTo(122,125);q.lineTo(133,125);q.lineTo(134,149);q.lineTo(122,158);q.close();return q;}
+ private static Path frontDoorGlass(){Path q=new Path();q.moveTo(126,94);q.lineTo(130,99);q.lineTo(130,115);q.lineTo(126,115);q.close();return q;}
+ private static Path rearDoorGlass(){Path q=new Path();q.moveTo(126,130);q.lineTo(130,130);q.lineTo(130,148);q.lineTo(126,152);q.close();return q;}
+ private static Path frontSeam(){Path q=new Path();q.moveTo(122.5f,88);q.lineTo(126,96);q.lineTo(126.8f,121);q.lineTo(122.5f,121);return q;}
+ private static Path rearSeam(){Path q=new Path();q.moveTo(122.5f,125);q.lineTo(127,125);q.lineTo(128,149);q.lineTo(122.5f,158);return q;}
+ private static Path trunk(){Path q=new Path();q.moveTo(139,195);q.quadTo(160,202,181,195);q.lineTo(179,207);q.quadTo(160,214,141,207);q.close();return q;}
+ private static Path trunkLid(){Path q=new Path();q.moveTo(138,193);q.quadTo(160,200,182,193);q.lineTo(179,199);q.quadTo(160,206,141,199);q.close();return q;}
+ private static Path headlight(){Path q=new Path();q.moveTo(123,40);q.quadTo(121,29,134,22);q.lineTo(131,36);q.quadTo(128,42,123,40);q.close();return q;}
+ private static Path headlightHighlight(){Path q=new Path();q.moveTo(125,37);q.quadTo(125,30,130,27);return q;}
+ private static Path tail(){Path q=new Path();q.moveTo(124,197);q.quadTo(128,207,137,209);return q;}
+
 }
