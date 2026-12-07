@@ -35,6 +35,26 @@ jobs:
             "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-35' 'build-tools;35.0.0'
           fi
           gradle --no-daemon :app:lintRelease
+      - name: Summarize all Android Lint findings
+        if: always()
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+          report = Path("app/build/reports/lint-results-release.xml")
+          if not report.is_file():
+              print("Lint XML report not generated")
+          else:
+              issues = ET.parse(report).getroot().findall("issue")
+              for issue in issues:
+                  loc = issue.find("location")
+                  f = loc.get("file","") if loc is not None else ""
+                  f = f.split("/RAK-HA/RAK-HA/")[-1]
+                  line = loc.get("line","") if loc is not None else ""
+                  print(f'{issue.get("severity")} [{issue.get("id")}] {f}:{line}: {issue.get("message")}')
+              from collections import Counter
+              print("Totals:", dict(Counter(i.get("severity") for i in issues)))
+          PY
   history-secrets:
     runs-on: ubuntu-latest
     timeout-minutes: 10
