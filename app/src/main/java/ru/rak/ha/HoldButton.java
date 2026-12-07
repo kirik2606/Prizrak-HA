@@ -1,6 +1,8 @@
 package ru.rak.ha;
 import android.content.Context;
 import android.graphics.*;
+import android.graphics.drawable.Drawable;
+import android.text.Layout;
 import android.os.SystemClock;
 import android.view.*;
 import android.widget.Button;
@@ -57,6 +59,16 @@ final class HoldButton extends Button {
   if(progress>0){int save=c.save();float inset=getResources().getDisplayMetrics().density;float radius=DesignTokens.BUTTON*inset;Path shape=new Path();shape.addRoundRect(new RectF(inset,inset,getWidth()-inset,getHeight()-inset),radius,radius,Path.Direction.CW);c.clipPath(shape);
    paint.setColor((MainActivity.ACCENT&0xffffff)|0x44000000);c.drawRect(0,0,getWidth()*progress,getHeight(),paint);
    paint.setColor(MainActivity.ACCENT);c.drawRect(0,getHeight()-4*inset,getWidth()*progress,getHeight(),paint);c.restoreToCount(save);}
-  super.onDraw(c);
+  // TextView anchors a top compound drawable to the padding, not to the
+  // centered text. Draw both as one measured group instead. Keep Button's
+  // native layout, drawable state, text, accessibility and touch handling.
+  Drawable icon=getCompoundDrawables()[1];Layout layout=getLayout();
+  if(icon==null||layout==null||layout.getLineCount()==0){super.onDraw(c);return;}
+  Rect bounds=icon.getBounds();int textHeight=layout.getHeight();int gap=getCompoundDrawablePadding();
+  float groupHeight=bounds.height()+gap+textHeight;
+  float offset=DesignTokens.ACTION_OFFSET*getResources().getDisplayMetrics().density;
+  float top=Math.max(getPaddingTop(),Math.min((getHeight()-groupHeight)/2f+offset,getHeight()-getPaddingBottom()-groupHeight));
+  int save=c.save();c.translate((getWidth()-bounds.width())/2f-bounds.left,top-bounds.top);icon.draw(c);c.restoreToCount(save);
+  save=c.save();c.translate((getWidth()-layout.getWidth())/2f,top+bounds.height()+gap);layout.getPaint().setColor(getCurrentTextColor());layout.draw(c);c.restoreToCount(save);
  }
 }
