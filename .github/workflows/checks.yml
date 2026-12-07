@@ -51,11 +51,33 @@ jobs:
           echo '551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb  gitleaks.tar.gz' | sha256sum --check
           tar -xzf gitleaks.tar.gz gitleaks
           cd "$GITHUB_WORKSPACE"
-          if ! "$RUNNER_TEMP/gitleaks" git --redact=100 --no-banner --log-opts='--all' . >/dev/null 2>&1; then
-            echo '::error::History scan reported findings or an execution error. Review privately; do not disclose secrets in an issue.'
+          umask 077
+          scan() {
+            local label="$1"; shift
+            local report="$RUNNER_TEMP/rak-${label}.json"
+            local rc=0
+            "$RUNNER_TEMP/gitleaks" "$@" --redact=100 --no-banner --exit-code=23 --report-format=json --report-path="$report" >/dev/null 2>&1 || rc=$?
+            if [ "$rc" -eq 0 ]; then
+              echo "$label: no findings."
+            elif [ "$rc" -eq 23 ] && [ -f "$report" ]; then
+              python3 -c 'import json,sys; print(sys.argv[1]+": "+str(len(json.load(open(sys.argv[2]))))+" potential findings; review privately.")' "$label" "$report"
+            else
+              echo "::error::$label: scanner execution error (exit $rc)."
+            fi
+            rm -f "$report"
+            return "$rc"
+          }
+          mkdir -p "$RUNNER_TEMP/rak-snapshot"
+          git archive HEAD | tar -xf - -C "$RUNNER_TEMP/rak-snapshot"
+          snapshot_status=0
+          history_status=0
+          scan current dir "$RUNNER_TEMP/rak-snapshot" || snapshot_status=$?
+          scan history git --log-opts='--all' . || history_status=$?
+          rm -rf "$RUNNER_TEMP/rak-snapshot"
+          if [ "$snapshot_status" -ne 0 ] || [ "$history_status" -ne 0 ]; then
+            echo '::error::Potential secrets or scan failure; review locally in a trusted environment. No secret values, paths or commit IDs are published.'
             exit 1
           fi
-          echo 'Accessible Git history scan passed.'
   dependency-review:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
