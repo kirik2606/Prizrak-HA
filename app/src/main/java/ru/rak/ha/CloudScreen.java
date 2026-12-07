@@ -31,9 +31,14 @@ final class CloudScreen {
  WebSocket ws; TecelClient tecel;final TecelClient.AuthCache tecelAuth=TecelClient.SHARED_AUTH;final HashMap<String,JSONObject> tecelRaw=new HashMap<>();final HashMap<String,Long> tecelSeen=new HashMap<>();final HashMap<String,HashMap<String,Long>> tecelFields=new HashMap<>();String freshnessSignature="";long tecelClock;int seq,gen,attempt; boolean active,ready,attached,blocked,all,queued,tecelRateLimited;
  String selected,message="Не подключено"; long last; String routeKey=""; boolean backupRoute,fallbackMain; EditText wifiEditor; boolean pickNearby;
  LinearLayout actions,data,vehicleStatus,heroCar,heroMetrics; SwipeCard hero; TextView heroDots,primaryTab,allTab; boolean metricsPage=false; TextView name,status,doorSummary; VehicleDiagram diagram; String actionSignature="";int animatedEngine=-2,animatedGuard=-2; 
- boolean startupSeen;StartupCover startup;
+ static final long RESUME_COVER_IDLE_MS=30000;
+ boolean startupSeen,interruptedStartup;long pausedAt=-1;StartupCover startup;
  boolean startupSnapshotReady(){return ready&&(!OnlineSettings.direct(p)||selected.isEmpty()||tecelSeen.containsKey(selected));}
- void startStartup(){if(startupSeen)return;startupSeen=true;if(startupSnapshotReady()||a.bannerHost==null||a.bannerHost.getChildCount()==0)return;startup=new StartupCover(a,a.bannerHost.getChildAt(0));a.bannerHost.addView(startup,new FrameLayout.LayoutParams(-1,-1));}
+ void startStartup(){if(startupSeen)return;startupSeen=true;showStartup();}
+ void showStartup(){
+  if(!attached||!"cloud".equals(a.page)||a.gate!=null&&a.gate.locked||startupSnapshotReady()||a.bannerHost==null||a.bannerHost.getChildCount()==0||startup!=null&&!startup.disposed)return;
+  startup=new StartupCover(a,a.bannerHost.getChildAt(0));a.bannerHost.addView(startup,new FrameLayout.LayoutParams(-1,-1));
+ }
  void stopStartup(){if(startup!=null){startup.stop();startup=null;}}
  static final long ACTION_WAIT_MS=20000,BURST_MS=30000,POLL_MS=2000,READ_TIMEOUT_MS=8000,MANUAL_TIMEOUT_MS=15000;
  long burstUntil=0;boolean manualRefresh=false;int refreshRequest=-1;
@@ -92,8 +97,8 @@ final class CloudScreen {
  void switchHero(){if(hero!=null)hero.setPage(metricsPage?1:0);updateHeroDots();}
  void updateHeroDots(){if(heroDots==null)return;heroDots.setText(metricsPage?"•  ━  Датчики":"━  •  Автомобиль");heroDots.setContentDescription((metricsPage?"Датчики":"Автомобиль")+" · следующая карточка, свайп в любую сторону");}
  void detach(){stopStartup();displayedMetrics.clear();if(hero!=null)hero.cancelMotion();if(data!=null)MotionUi.reset(data);finishManual(false,null);attached=false;ui.removeCallbacks(redraw);queued=false;data=null;actions=null;vehicleStatus=null;diagram=null;doorSummary=null;heroCar=null;heroMetrics=null;hero=null;heroDots=null;primaryTab=null;allTab=null;actionSignature="";}
- void resume(){if(!LegalScreen.accepted(p))return;active=true;routeKey=networkKey();fallbackMain=false;ui.removeCallbacks(networkWatch);ui.post(networkWatch);if(ws==null&&!blocked)connect();}
- void pause(){stopStartup();if(hero!=null)hero.cancelMotion();if(data!=null)MotionUi.reset(data);active=false;clearAction();stopBurst();finishManual(false,null);ui.removeCallbacks(networkWatch);ui.removeCallbacks(retry);disconnect("Соединение приостановлено");}
+ void resume(){if(!LegalScreen.accepted(p))return;long now=SystemClock.elapsedRealtime();boolean reload=interruptedStartup||pausedAt>=0&&now-pausedAt>=RESUME_COVER_IDLE_MS;pausedAt=-1;interruptedStartup=false;if(reload&&!blocked)showStartup();active=true;routeKey=networkKey();fallbackMain=false;ui.removeCallbacks(networkWatch);ui.post(networkWatch);if(ws==null&&!blocked)connect();}
+ void pause(){if(pausedAt<0)pausedAt=SystemClock.elapsedRealtime();if(startup!=null&&!startup.disposed&&!startup.closing)interruptedStartup=true;stopStartup();if(hero!=null)hero.cancelMotion();if(data!=null)MotionUi.reset(data);active=false;clearAction();stopBurst();finishManual(false,null);ui.removeCallbacks(networkWatch);ui.removeCallbacks(retry);disconnect("Соединение приостановлено");}
  Network activeNetwork(){try{ConnectivityManager manager=(ConnectivityManager)a.getSystemService(Context.CONNECTIVITY_SERVICE);return manager.getActiveNetwork();}catch(Exception e){return null;}}
  String currentSsid(){
   if(!a.granted(android.Manifest.permission.ACCESS_FINE_LOCATION))return "";
