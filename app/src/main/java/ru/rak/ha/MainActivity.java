@@ -85,7 +85,7 @@ public class MainActivity extends Activity {
   @Override public void onChange(boolean self){if("inbox".equals(page))loadInbox();}
  };
  static final String[][] COMMANDS={
- {"Поставить на охрану","822#","0"},{"Снять с охраны","823#","1"},{"Запустить двигатель","835#","1"},{"Остановить двигатель","836#","0"},{"Запуск с прогревом","834#","1"},{"Включить отопитель","832#","1"},{"Выключить отопитель","833#","0"},{"Открыть багажник","828#On","1"},{"Поиск автомобиля","827#On","0"},{"Остановить поиск","827#Off","0"},{"Включить тревогу","824#On","1"},{"Выключить тревогу","824#Off","0"},{"Включить блокировку","825#On","1"},{"Выключить блокировку","825#Off","1"},{"Включить сервисный режим","829#On","1"},{"Выключить сервисный режим","829#Off","1"},{"Баланс SIM-карты","842#","0"}};
+ {"Поставить на охрану","822#","0"},{"Снять с охраны","823#","1"},{"Запустить или продлить работу двигателя","835#","1"},{"Остановить автозапуск","836#","0"},{"Запуск с прогревом","834#","1"},{"Включить или продлить работу отопителя","832#","1"},{"Выключить отопитель","833#","0"},{"Открыть багажник","828#On","1"},{"Поиск автомобиля","827#On","0"},{"Остановить поиск","827#Off","0"},{"Включить тревогу","824#On","1"},{"Выключить тревогу","824#Off","0"},{"Включить блокировку","825#On","1"},{"Выключить блокировку","825#Off","1"},{"Включить сервисный режим","829#On","1"},{"Выключить сервисный режим","829#Off","1"},{"Баланс SIM-карты","842#","0"}};
  @Override public void onCreate(Bundle b){
   prefs=getSharedPreferences("settings",MODE_PRIVATE);applyPalette();super.onCreate(b);
   // Remove only the obsolete private copy, never the original image in the gallery.
@@ -175,28 +175,28 @@ public class MainActivity extends Activity {
  int navPosition(String id){if("cloud".equals(id))return 0;if("controls".equals(id))return 1;if("inbox".equals(id))return 2;return 3;}
  void section(String s){TextView t=text(s,17,ACCENT);t.setTypeface(null,Typeface.BOLD);root.addView(t);}
  static final int[] ICONS={R.drawable.ic_lock,R.drawable.ic_unlock,R.drawable.ic_engine,R.drawable.ic_stop,R.drawable.ic_heat,R.drawable.ic_heat,R.drawable.ic_snow,R.drawable.ic_trunk,R.drawable.ic_search,R.drawable.ic_search_off,R.drawable.ic_alarm,R.drawable.ic_alarm_off,R.drawable.ic_shield_lock,R.drawable.ic_shield_unlock,R.drawable.ic_tool,R.drawable.ic_tool_off,R.drawable.ic_wallet};
- static final String[] TILE_LABELS={"На охрану","Снять с охраны","Автозапуск / продлить","Остановить автозапуск","Запуск с прогревом","Включить отопитель","Выключить отопитель","Открыть багажник","Поиск автомобиля","Остановить поиск","Включить тревогу","Выключить тревогу","Включить блокировку","Выключить блокировку","Сервисный режим: вкл.","Сервисный режим: выкл.","Баланс SIM"};
+ static final String[] TILE_LABELS={"На охрану","Снять с охраны","Автозапуск / продлить","Остановить автозапуск","Запуск с прогревом","Отопитель: вкл. / продлить","Выключить отопитель","Открыть багажник","Поиск автомобиля","Остановить поиск","Включить тревогу","Выключить тревогу","Включить блокировку","Выключить блокировку","Сервисный режим: вкл.","Сервисный режим: выкл.","Баланс SIM"};
  Button tile(int index){
-  Button b=new HoldButton(this);b.setAllCaps(false);b.setText(TILE_LABELS[index]);b.setContentDescription(COMMANDS[index][0]);b.setTextSize(14);b.setTextColor(TEXT);b.setGravity(Gravity.CENTER);b.setPadding(dp(6),dp(6),dp(6),dp(5));b.setMinHeight(dp(66));b.setMinimumHeight(dp(66));b.setStateListAnimator(null);
+  Button b=new HoldButton(this);b.setAllCaps(false);b.setText(TILE_LABELS[index]);b.setContentDescription(COMMANDS[index][0]);b.setTextSize(14);b.setTextColor(TEXT);b.setGravity(Gravity.CENTER);b.setTextAlignment(View.TEXT_ALIGNMENT_CENTER);b.setIncludeFontPadding(false);b.setMinLines(2);b.setPadding(dp(8),dp(10),dp(8),dp(10));b.setMinHeight(dp(92));b.setMinimumHeight(dp(92));b.setStateListAnimator(null);
   GradientDrawable bg=new GradientDrawable();bg.setColor(PANEL);bg.setCornerRadius(dp(16));bg.setStroke(dp(1),BORDER);
   b.setBackground(new RippleDrawable(ColorStateList.valueOf(ripple()),bg,null));
-  Drawable icon=getDrawable(ICONS[index]).mutate();icon.setBounds(0,0,dp(26),dp(26));icon.setTint(ACCENT);
-  b.setCompoundDrawables(null,icon,null,null);b.setCompoundDrawablePadding(dp(4));return b;
+  Drawable icon=getDrawable(ICONS[index]).mutate();icon.setBounds(0,0,dp(24),dp(24));icon.setTint(ACCENT);
+  b.setCompoundDrawables(null,icon,null,null);b.setCompoundDrawablePadding(dp(5));return b;
  }
  void controls(){
   if(!smsConfigured()){settings();return;}String n=prefs.getString("number","");base("controls","Управление","SMS → "+(n.isEmpty()?"номер не задан":n));final boolean hold=prefs.getBoolean("hold_to_send",true);status=text(hold?"Касание — подтверждение. Удержание 1,5 с — отправка SMS.":"Касание — подтверждение отправки SMS.",14,MUTED);root.addView(status);
   LinearLayout tiles=null;int col=0;
   for(int j=0;j<COMMANDS.length;j++){
    String heading=j==0?"Охрана":j==2?"Двигатель и отопитель":j==7?"Дополнительные команды":j==16?"Информация":null;
-   if(heading!=null){if(tiles!=null&&col==1){View filler=new View(this);tiles.addView(filler,new LinearLayout.LayoutParams(0,1,1));}section(heading);col=0;}
-   if(col==0){tiles=new LinearLayout(this);tiles.setOrientation(LinearLayout.HORIZONTAL);root.addView(tiles,new LinearLayout.LayoutParams(-1,-2));}
-   final String[] c=COMMANDS[j];Button b=tile(j);LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,dp(112),1);lp.setMargins(dp(4),dp(4),dp(4),dp(4));tiles.addView(b,lp);col=(col+1)%2;
+   if(heading!=null){if(tiles!=null&&col==1){View filler=new View(this);LinearLayout.LayoutParams fillerParams=new LinearLayout.LayoutParams(0,1,1);fillerParams.setMargins(dp(4),dp(4),dp(4),dp(4));tiles.addView(filler,fillerParams);}section(heading);col=0;}
+   if(col==0){tiles=new LinearLayout(this);tiles.setOrientation(LinearLayout.HORIZONTAL);tiles.setBaselineAligned(false);root.addView(tiles,new LinearLayout.LayoutParams(-1,-2));}
+   final String[] c=COMMANDS[j];Button b=tile(j);LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-1,1);lp.setMargins(dp(4),dp(4),dp(4),dp(4));tiles.addView(b,lp);col=(col+1)%2;
    Runnable sendNow=()->{if(prefs.getString("number","").isEmpty()){smsSettings();return;}requestSend(c[1],c[0]);};
    Runnable confirm=()->{if(prefs.getString("number","").isEmpty()){smsSettings();return;}
     new UiDialog(this).setTitle(c[0]+"?").setMessage("Отправить SMS сигнализации?"+(c[1].equals("825#On")?" Блокировка только на безопасно остановленном автомобиле.":c[1].equals("835#")||c[1].equals("834#")?" Не запускайте двигатель в закрытом помещении.":"")).setNegativeButton("Отмена",null).setPositiveButton("Отправить",(d,w)->sendNow.run()).show();};
    ((HoldButton)b).configure(hold,confirm,sendNow);
 
-  }if(tiles!=null&&col==1){View filler=new View(this);tiles.addView(filler,new LinearLayout.LayoutParams(0,1,1));}
+  }if(tiles!=null&&col==1){View filler=new View(this);LinearLayout.LayoutParams fillerParams=new LinearLayout.LayoutParams(0,1,1);fillerParams.setMargins(dp(4),dp(4),dp(4),dp(4));tiles.addView(filler,fillerParams);}
   root.addView(text("Доступность команд зависит от модели сигнализации. Не запускайте двигатель в закрытом помещении. Блокировка — только на безопасно остановленном автомобиле.",13,MUTED));
  }
  void settings(){
