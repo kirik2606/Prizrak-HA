@@ -3,35 +3,51 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ['.github/workflows/build.yml']
+  pull_request:
 permissions:
   contents: read
 concurrency:
-  group: apk-build
-  cancel-in-progress: true
+  group: rak-ci-${{ github.ref }}
+  cancel-in-progress: false
 jobs:
   release-needed:
-    if: github.repository == 'kirik2606/RAK-HA' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
       publish: ${{ steps.release.outputs.publish }}
     steps:
-      - name: Do not rebuild an already published version
+      - name: Check release intent and existing version
         id: release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
+          if [ "$GITHUB_REPOSITORY" != 'kirik2606/RAK-HA' ] || [ "$GITHUB_REF" != 'refs/heads/main' ] || [ "$GITHUB_EVENT_NAME" = 'pull_request' ]; then
+            echo 'publish=false' >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           tags="$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[].tag_name')"
           if grep -Fxq 'v4.3' <<< "$tags"; then
             echo "publish=false" >> "$GITHUB_OUTPUT"
             echo "Release v4.3 already exists; no signing or publication will be performed."
+          elif [ "$GITHUB_EVENT_NAME" = 'workflow_dispatch' ]; then
+            echo 'publish=true' >> "$GITHUB_OUTPUT"
           else
-            echo "publish=true" >> "$GITHUB_OUTPUT"
+            # Only a push changing the release workflow can start a signed release.
+            before=$(python3 -c 'import json,os; print(json.load(open(os.environ["GITHUB_EVENT_PATH"]))["before"])')
+            if [ "$before" = '0000000000000000000000000000000000000000' ]; then
+              echo 'publish=false' >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            files=$(gh api "repos/$GITHUB_REPOSITORY/compare/$before...$GITHUB_SHA" --jq '.files[].filename')
+            if grep -Fxq '.github/workflows/build.yml' <<< "$files"; then
+              echo 'publish=true' >> "$GITHUB_OUTPUT"
+            else
+              echo 'publish=false' >> "$GITHUB_OUTPUT"
+            fi
           fi
   build:
-    needs: release-needed
+    needs: [release-needed, history-secrets]
     if: github.repository == 'kirik2606/RAK-HA' && github.ref == 'refs/heads/main' && needs.release-needed.outputs.publish == 'true'
     permissions:
       contents: write
@@ -72,6 +88,26 @@ jobs:
           fi
       - name: Compile Android release with update installer
         run: gradle --no-daemon :app:lintRelease :app:assembleRelease
+      - name: Summarize all Android Lint findings
+        if: always()
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+          report = Path("app/build/reports/lint-results-release.xml")
+          if not report.is_file():
+              print("Lint XML report not generated")
+          else:
+              issues = ET.parse(report).getroot().findall("issue")
+              for issue in issues:
+                  loc = issue.find("location")
+                  f = loc.get("file","") if loc is not None else ""
+                  f = f.split("/RAK-HA/RAK-HA/")[-1]
+                  line = loc.get("line","") if loc is not None else ""
+                  print(f'{issue.get("severity")} [{issue.get("id")}] {f}:{line}: {issue.get("message")}')
+              from collections import Counter
+              print("Totals:", dict(Counter(i.get("severity") for i in issues)))
+          PY
       - name: Verify bundled notices and prepare release inventory
         run: |
           set -euo pipefail
@@ -112,3 +148,140 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release create v4.3 RAK-HA-v4.3.apk RAK-HA-v4.3-licenses.md RAK-HA-v4.3-sbom.json --title 'RAK HA v4.3' --notes 'Design Update: единые размеры и отступы, обновлённые карточки автомобиля и датчиков, навигация с подписями, оформление SMS-команд, настроек и диалогов, AMOLED-тема, скругления виджетов. Входящие SMS группируются по датам; известные коды команд заменяются понятными названиями только при отображении, оригинал доступен. Логика отправки команд и защита сохранены.' --target "$GITHUB_SHA" --latest
+  safety-and-lint:
+    needs: release-needed
+    if: needs.release-needed.outputs.publish != 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+        with:
+          gradle-version: '8.9'
+          cache-disabled: true
+      - name: Offline safety checks
+        run: |
+          set -euo pipefail
+          python3 tests/check_repository.py
+          mkdir -p "$RUNNER_TEMP/rak-tests"
+          javac -d "$RUNNER_TEMP/rak-tests" app/src/main/java/ru/rak/ha/{VehicleSafety,SmsAddress,SmsDisplay}.java tests/SafetyChecks.java
+          java -cp "$RUNNER_TEMP/rak-tests" ru.rak.ha.SafetyChecks
+      - name: Android static analysis and unsigned release build
+        run: |
+          if [ ! -d "$ANDROID_HOME/platforms/android-35" ]; then
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-35' 'build-tools;35.0.0'
+          fi
+          gradle --no-daemon :app:lintRelease :app:assembleRelease
+      - name: Summarize all Android Lint findings
+        if: always()
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+          report = Path("app/build/reports/lint-results-release.xml")
+          if not report.is_file():
+              print("Lint XML report not generated")
+          else:
+              issues = ET.parse(report).getroot().findall("issue")
+              for issue in issues:
+                  loc = issue.find("location")
+                  f = loc.get("file","") if loc is not None else ""
+                  f = f.split("/RAK-HA/RAK-HA/")[-1]
+                  line = loc.get("line","") if loc is not None else ""
+                  print(f'{issue.get("severity")} [{issue.get("id")}] {f}:{line}: {issue.get("message")}')
+              from collections import Counter
+              print("Totals:", dict(Counter(i.get("severity") for i in issues)))
+          PY
+  history-secrets:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Scan accessible Git history without publishing secret values
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          curl --fail --location --silent --show-error --output gitleaks.tar.gz 'https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz'
+          echo '551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb  gitleaks.tar.gz' | sha256sum --check
+          tar -xzf gitleaks.tar.gz gitleaks
+          cd "$GITHUB_WORKSPACE"
+          umask 077
+          scan() {
+            local label="$1"; shift
+            local report="$RUNNER_TEMP/rak-${label}.json"
+            local rc=0
+            "$RUNNER_TEMP/gitleaks" "$@" --redact=100 --no-banner --exit-code=23 --report-format=json --report-path="$report" >/dev/null 2>&1 || rc=$?
+            if [ "$rc" -eq 0 ]; then
+              echo "$label: no findings."
+            elif [ "$rc" -eq 23 ] && [ -f "$report" ]; then
+              python3 -c 'import json,sys; print(sys.argv[1]+": "+str(len(json.load(open(sys.argv[2]))))+" potential findings; review privately.")' "$label" "$report"
+            else
+              echo "::error::$label: scanner execution error (exit $rc)."
+            fi
+            rm -f "$report"
+            return "$rc"
+          }
+          mkdir -p "$RUNNER_TEMP/rak-snapshot"
+          git archive HEAD | tar -xf - -C "$RUNNER_TEMP/rak-snapshot"
+          snapshot_status=0
+          history_status=0
+          scan current dir "$RUNNER_TEMP/rak-snapshot" || snapshot_status=$?
+          scan history git --log-opts='--all' . || history_status=$?
+          rm -rf "$RUNNER_TEMP/rak-snapshot"
+          # Run the unfiltered scan first. Only the exact reviewed historical alias may be excluded.
+          if [ "$snapshot_status" -eq 0 ] && [ "$history_status" -eq 23 ]; then
+            reviewed_status=0
+            scan reviewed-history git --log-opts='--all' --config "$GITHUB_WORKSPACE/tests/gitleaks.toml" . || reviewed_status=$?
+            if [ "$reviewed_status" -eq 0 ]; then
+              echo 'All history findings match the narrowly scoped, reviewed non-secret Android Keystore alias.'
+              history_status=0
+            fi
+          fi
+          if [ "$snapshot_status" -ne 0 ] || [ "$history_status" -ne 0 ]; then
+            echo '::error::Potential secrets or scan failure; review locally in a trusted environment. No secret values, paths or commit IDs are published.'
+            exit 1
+          fi
+  dependency-review:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
+        with:
+          fail-on-severity: high
+  dependency-graph:
+    if: github.repository == 'kirik2606/RAK-HA' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Check Android SDK
+        run: |
+          if [ ! -d "$ANDROID_HOME/platforms/android-35" ]; then
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-35' 'build-tools;35.0.0'
+          fi
+      - uses: gradle/actions/dependency-submission@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+        with:
+          gradle-version: '8.9'
+          cache-disabled: true
+          dependency-graph: generate-and-submit
+          dependency-graph-include-configurations: 'releaseRuntimeClasspath'
