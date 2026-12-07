@@ -4,12 +4,19 @@ import android.annotation.SuppressLint;
 import android.app.Dialog;
 import android.content.Intent;
 import android.graphics.Color;
+import android.graphics.Canvas;
+import android.graphics.Path;
+import android.graphics.RectF;
 import android.graphics.drawable.ColorDrawable;
+import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.view.View;
+import android.view.Gravity;
+import android.view.WindowManager;
 import android.view.Window;
 import android.webkit.*;
 import android.widget.Button;
+import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
@@ -41,26 +48,58 @@ final class VehicleMap {
   if(!a.resumed||a.gate==null||a.gate.locked)return;
   try{a.startActivity(new Intent(Intent.ACTION_VIEW,uri));}catch(RuntimeException e){a.notice("Не удалось открыть Яндекс Карты во внешнем приложении");}
  }
+ /** Match the actual navigation island in screen coordinates; system insets are handled by the window. */
+ private static void position(MainActivity a,FrameLayout overlay,LinearLayout card){
+  int[] origin=new int[2];overlay.getLocationOnScreen(origin);
+  int width=overlay.getWidth(),height=overlay.getHeight();
+  if(width<=0||height<=0)return;
+  int left=a.dp(16),right=width-a.dp(16),top=a.dp(8),bottom=height-a.dp(8);
+  View host=a.bannerHost;
+  if(host!=null&&host.getWidth()>0&&host.getHeight()>0){int[] p=new int[2];host.getLocationOnScreen(p);top=p[1]-origin[1]+a.dp(8);bottom=p[1]-origin[1]+host.getHeight()-a.dp(8);}
+  NavIsland nav=a.navigation;
+  if(nav!=null&&!nav.rail&&nav.getWidth()>0&&nav.getHeight()>0){int[] p=new int[2];nav.getLocationOnScreen(p);left=p[0]-origin[0];right=left+nav.getWidth();bottom=p[1]-origin[1]+nav.getHeight();}
+  else if(a.wide()&&a.contentHost!=null&&a.contentHost.getWidth()>0){int[] p=new int[2];a.contentHost.getLocationOnScreen(p);left=p[0]-origin[0];right=left+a.contentHost.getWidth();}
+  left=Math.max(0,Math.min(width-1,left));right=Math.max(left+1,Math.min(width,right));top=Math.max(0,Math.min(height-1,top));bottom=Math.max(top+1,Math.min(height,bottom));
+  FrameLayout.LayoutParams lp=(FrameLayout.LayoutParams)card.getLayoutParams();
+  if(lp.width!=right-left||lp.height!=bottom-top||lp.leftMargin!=left||lp.topMargin!=top){lp.width=right-left;lp.height=bottom-top;lp.gravity=Gravity.TOP|Gravity.LEFT;lp.leftMargin=left;lp.topMargin=top;card.setLayoutParams(lp);}
+  if(card.getVisibility()!=View.VISIBLE)card.setVisibility(View.VISIBLE);
+ }
  @SuppressLint("SetJavaScriptEnabled")
  private static void show(MainActivity a,Uri uri){
   if(!a.resumed||a.isFinishing()||a.gate==null||a.gate.locked||a.vehicleMapDialog!=null)return;
   Dialog dialog=new Dialog(a);
   dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
-  LinearLayout root=a.vertical();
-  root.setBackgroundColor(MainActivity.PANEL);
-  root.setPadding(a.dp(8),a.dp(8),a.dp(8),a.dp(8));
+  FrameLayout overlay=new FrameLayout(a);
+  overlay.setOnClickListener(v->dialog.dismiss());
+  final float top=a.dp(20),bottom=a.dp(26);
+  final float[] radii={top,top,top,top,bottom,bottom,bottom,bottom};
+  LinearLayout root=new LinearLayout(a){
+   final Path clip=new Path();
+   @Override protected void dispatchDraw(Canvas canvas){
+    clip.reset();clip.addRoundRect(new RectF(0,0,getWidth(),getHeight()),radii,Path.Direction.CW);
+    int save=canvas.save();canvas.clipPath(clip);super.dispatchDraw(canvas);canvas.restoreToCount(save);
+   }
+  };
+  root.setOrientation(LinearLayout.VERTICAL);root.setClickable(true);
+  GradientDrawable shape=new GradientDrawable();shape.setColor(MainActivity.PANEL);shape.setCornerRadii(radii);shape.setStroke(a.dp(1),MainActivity.BORDER);root.setBackground(shape);
+  root.setPadding(a.dp(10),a.dp(10),a.dp(10),a.dp(12));
+  root.setVisibility(View.INVISIBLE);
+  overlay.addView(root,new FrameLayout.LayoutParams(-1,-1));
+  overlay.addOnLayoutChangeListener((view,ll,tt,rr,bb,ol,ot,orr,obb)->{
+   if(overlay.getWidth()>0&&overlay.getHeight()>0)position(a,overlay,root);
+  });
   TextView title=a.text("Последние координаты автомобиля",18,MainActivity.TEXT);
-  title.setPadding(a.dp(4),0,a.dp(4),a.dp(8));root.addView(title);
+  title.setPadding(a.dp(6),0,a.dp(6),a.dp(8));root.addView(title);
   TextView status=a.text("Загрузка карты…",13,MainActivity.MUTED);
   root.addView(status);
-  LinearLayout area=a.vertical();root.addView(area,new LinearLayout.LayoutParams(-1,0,1));
+  LinearLayout area=a.vertical();area.setBackground(a.panel(MainActivity.BG,12));area.setClipToOutline(true);root.addView(area,new LinearLayout.LayoutParams(-1,0,1));
   LinearLayout footer=new LinearLayout(a);footer.setOrientation(LinearLayout.HORIZONTAL);footer.setPadding(0,a.dp(10),0,0);root.addView(footer,new LinearLayout.LayoutParams(-1,-2));
   Button external=a.button("Открыть в браузере",false);footer.addView(external,new LinearLayout.LayoutParams(0,-2,2f));
   external.setOnClickListener(v->browser(a,uri));
   Button close=a.button("Закрыть",false);LinearLayout.LayoutParams closeParams=new LinearLayout.LayoutParams(0,-2,1f);closeParams.leftMargin=a.dp(10);footer.addView(close,closeParams);close.setOnClickListener(v->dialog.dismiss());
   WebView web;
   try{web=new WebView(a);}catch(RuntimeException|LinkageError e){a.notice("WebView недоступен. Откройте карту в браузере.");browser(a,uri);return;}
-  area.addView(web,new LinearLayout.LayoutParams(-1,-1));
+  web.setBackgroundColor(MainActivity.BG);area.addView(web,new LinearLayout.LayoutParams(-1,-1));
   WebSettings settings=web.getSettings();
   settings.setJavaScriptEnabled(true);
   settings.setDomStorageEnabled(true);
@@ -90,9 +129,9 @@ final class VehicleMap {
    @Override public void onReceivedHttpError(WebView view,WebResourceRequest request,WebResourceResponse error){if(request.isForMainFrame())failure();}
    @Override public boolean onRenderProcessGone(WebView view,RenderProcessGoneDetail detail){dialog.dismiss();a.notice("Не удалось отобразить карту. Откройте её повторно или в браузере.");return true;}
   });
-  dialog.setContentView(root);
+  dialog.setContentView(overlay);
   Window window=dialog.getWindow();
-  if(window!=null){window.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));window.setWindowAnimations(0);}
+  if(window!=null){window.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));window.setWindowAnimations(0);window.setGravity(Gravity.TOP|Gravity.LEFT);window.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);window.setDimAmount(.55f);window.setStatusBarColor(MainActivity.BG);window.setNavigationBarColor(MainActivity.BG);window.getDecorView().setSystemUiVisibility(a.getWindow().getDecorView().getSystemUiVisibility());if((a.getWindow().getAttributes().flags&WindowManager.LayoutParams.FLAG_SECURE)!=0)window.addFlags(WindowManager.LayoutParams.FLAG_SECURE);}
   a.dialogs.add(dialog);a.vehicleMapDialog=dialog;
   dialog.setOnDismissListener(x->{
    closed[0]=true;a.dialogs.remove(dialog);if(a.vehicleMapDialog==dialog)a.vehicleMapDialog=null;
@@ -100,13 +139,8 @@ final class VehicleMap {
   });
   try{
    dialog.show();
-   if(window!=null){
-    // Use the available activity bounds, not a fixed phone-size height cap.
-    int width=a.getWindow().getDecorView().getWidth(),height=a.getWindow().getDecorView().getHeight();
-    android.util.DisplayMetrics metrics=a.getResources().getDisplayMetrics();
-    if(width<=0)width=metrics.widthPixels;if(height<=0)height=metrics.heightPixels;
-    window.setLayout(Math.max(a.dp(160),width-a.dp(12)),Math.max(a.dp(160),height-a.dp(24)));
-   }
+   if(window!=null)window.setLayout(-1,-1);
+   overlay.post(()->{if(!closed[0]&&overlay.getWidth()>0&&overlay.getHeight()>0)position(a,overlay,root);});
    status.postDelayed(timeout,15000);
    web.loadUrl(uri.toString());
   }catch(RuntimeException e){if(dialog.isShowing())dialog.dismiss();else{a.dialogs.remove(dialog);a.vehicleMapDialog=null;area.removeView(web);web.destroy();}a.notice("Не удалось открыть карту");}
