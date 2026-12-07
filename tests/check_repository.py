@@ -29,4 +29,18 @@ assert 'SmsAddress.selection(aliases.length),aliases,"date DESC"' in (java / "Ma
 assert "VehicleSafety.observe" in (java / "CloudScreen.java").read_text()
 assert "VehicleSafety.observe" in (java / "WidgetTecel.java").read_text()
 assert "VehicleSafety.guard(value)" in (java / "TecelModel.java").read_text()
+# Normal status labels and command tiles follow the user accent; warnings remain semantic.
+palette = (java / "AppPalette.java").read_text()
+main = (java / "MainActivity.java").read_text()
+cloud = (java / "CloudScreen.java").read_text()
+widgets = (java / "VehicleWidgets.java").read_text()
+assert "good=accent;" in palette and "good=l?" not in palette
+assert "good=MainActivity.ACCENT" in cloud
+assert "status.setTextColor(statusTone)" in cloud and "AppPalette.statusSurface(MainActivity.BG,statusTone)" in cloud
+assert "int statusTone=ready&&" in cloud and "MainActivity.GOOD" not in cloud
+assert "int tone=j<=3?ACCENT:TEXT;" in main and "(j==10||j==12)?WARN" not in main
+assert "int tone=MainActivity.ACCENT;" in cloud and "k==3||k==0?MainActivity.WARN" not in cloud
+assert "smsPermissionStatus.setTextColor(ok?ACCENT:WARN)" in main
+assert "success?MainActivity.ACCENT:MainActivity.WARN" in (java / "ActionBanner.java").read_text()
+assert "int success=normal;" in widgets and "colors.good" not in widgets
 print("RAK repository consistency checks passed")

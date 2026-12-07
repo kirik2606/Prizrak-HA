@@ -12,8 +12,8 @@ final class AppPalette {
  final int bg,panel,text,muted,border,good,warn,accent;
  private AppPalette(boolean l,boolean a,int raw){
   light=l;amoled=a;bg=l?0xfff1f4f7:a?0xff000000:0xff101923;panel=l?0xffffffff:a?0xff141719:0xff1d2b38;
-  text=l?0xff172732:0xffedf4f9;muted=l?0xff546471:0xffa8bac9;border=l?0xffd5dfe6:a?0xff353b3e:0xff304453;good=l?0xff08785f:0xff67d9b6;warn=l?0xffa64d10:0xffffc477;
-  accent=accessibleAccent(raw,l,bg,panel);
+  text=l?0xff172732:0xffedf4f9;muted=l?0xff546471:0xffa8bac9;border=l?0xffd5dfe6:a?0xff353b3e:0xff304453;warn=l?0xffa64d10:0xffffc477;
+  accent=accessibleAccent(raw,l,bg,panel);good=accent;
  }
  static AppPalette read(Context c){
   SharedPreferences p=c.getSharedPreferences("settings",0);String mode=p.getString("theme_mode","system");
@@ -27,6 +27,11 @@ final class AppPalette {
   for(int n=0;n<40&&(MainActivity.contrast(result,bg)<4.5||MainActivity.contrast(result,panel)<4.5);n++){
    if(light)hsv[2]=Math.max(0,hsv[2]-.035f);else{hsv[2]=Math.min(1,hsv[2]+.035f);hsv[1]=Math.max(0,hsv[1]-.025f);}result=Color.HSVToColor(hsv);
   }return result;
+ }
+ /** Decorative text on a tinted surface must still meet the text contrast target. */
+ static int statusSurface(int base,int foreground){
+  for(int n=10;n>=0;n--){int surface=DesignTokens.tint(base,foreground,n);if(MainActivity.contrast(surface,foreground)>=4.5)return surface;}
+  return base;
  }
  static void tintInput(EditText e,int accent){
   e.setHighlightColor((accent&0xffffff)|0x44000000);e.setLinkTextColor(accent);

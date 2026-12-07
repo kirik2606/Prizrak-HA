@@ -65,14 +65,14 @@ public abstract class VehicleWidgets extends AppWidgetProvider {
   int panel=colors.light?R.drawable.widget_panel_light:colors.amoled?R.drawable.widget_panel_amoled:R.drawable.widget_panel;
   int normal=colors.light?R.drawable.widget_button_light:colors.amoled?R.drawable.widget_button_amoled:R.drawable.widget_button_bg;
   int waiting=colors.light?R.drawable.widget_pending_light:R.drawable.widget_command_pending;
-  int success=colors.light?R.drawable.widget_success_light:R.drawable.widget_command_success;
+  int success=normal;
   if(kind<2)v.setInt(R.id.widget_panel_root,"setBackgroundResource",panel);
   if(hasTime){v.setTextColor(R.id.widget_time,colors.muted);v.setTextColor(R.id.widget_exchange,colors.muted);v.setInt(R.id.widget_refresh,"setColorFilter",colors.accent);}
   if(hasCar){v.setImageViewBitmap(R.id.widget_car,image(c,doors,stale,lock,guard,engine,telemetry(p,valid),width<215||height<150||resource==R.layout.widget_adaptive_wide));v.setOnClickPendingIntent(R.id.widget_car,read(c,id,kind));}
   float shortSide=Math.min(width,height),headerSize=Math.max(10,Math.min(19,shortSide*.048f));
   if(Build.VERSION.SDK_INT>=31&&hasTime){int unit=android.util.TypedValue.COMPLEX_UNIT_DIP;float refresh=Math.max(28,Math.min(48,shortSide*.14f));v.setViewLayoutWidth(R.id.widget_refresh_area,refresh,unit);v.setViewLayoutHeight(R.id.widget_refresh_area,refresh,unit);float glyph=refresh*.65f;for(int glyphId:new int[]{R.id.widget_refresh,R.id.widget_loading}){v.setViewLayoutWidth(glyphId,glyph,unit);v.setViewLayoutHeight(glyphId,glyph,unit);}v.setTextViewTextSize(R.id.widget_status,android.util.TypedValue.COMPLEX_UNIT_SP,headerSize);v.setTextViewTextSize(R.id.widget_time,android.util.TypedValue.COMPLEX_UNIT_SP,headerSize);v.setTextViewTextSize(R.id.widget_exchange,android.util.TypedValue.COMPLEX_UNIT_SP,Math.max(10,headerSize-1));}
   if(hasTime){String status=!LegalScreen.accepted(c)?"Примите условия":!valid?"Нет данных":failed?"Нет связи":!connectionFresh?"Старые данные":!"on".equals(p.getString("connection",""))?"Авто офлайн":stale?"Старые данные":"На связи";String timestamp=valid?new SimpleDateFormat("HH:mm:ss",Locale.getDefault()).format(new Date(time)):"—";
-   v.setTextViewText(R.id.widget_status,commandBusy?"Команда…":!commandResult.isEmpty()?commandResult:busy?"Обновление…":status);v.setTextColor(R.id.widget_status,busy?colors.accent:!commandResult.isEmpty()&&!resultSuccess?colors.warn:stale?colors.muted:colors.good);
+   v.setTextViewText(R.id.widget_status,commandBusy?"Команда…":!commandResult.isEmpty()?commandResult:busy?"Обновление…":status);v.setTextColor(R.id.widget_status,busy?colors.accent:!commandResult.isEmpty()&&!resultSuccess?colors.warn:stale?colors.muted:colors.accent);
    v.setTextViewText(R.id.widget_time,(direct?"Tecel ":"HA ")+timestamp);v.setContentDescription(R.id.widget_time,valid?"Последнее получение данных "+(direct?"Tecel":"HA")+": "+new SimpleDateFormat("dd.MM.yyyy HH:mm:ss",Locale.getDefault()).format(new Date(time)):"Нет данных");
    v.setViewVisibility(R.id.widget_refresh,busy?View.GONE:View.VISIBLE);v.setViewVisibility(R.id.widget_loading,busy?View.VISIBLE:View.GONE);v.setOnClickPendingIntent(R.id.widget_refresh_area,read(c,id,kind));v.setOnClickPendingIntent(R.id.widget_status,read(c,id,kind));v.setOnClickPendingIntent(R.id.widget_time,read(c,id,kind));
    boolean narrow=width<155;if(narrow){v.setViewVisibility(R.id.widget_time,View.GONE);v.setTextViewText(R.id.widget_status,commandBusy?"Команда…":!commandResult.isEmpty()?commandResult:busy?"Обновление…":valid&&!stale?(direct?"Tecel ":"HA ")+timestamp:status);v.setContentDescription(R.id.widget_status,status+" · "+(direct?"Tecel ":"HA ")+timestamp);}else v.setViewVisibility(R.id.widget_time,View.VISIBLE);
@@ -89,7 +89,7 @@ public abstract class VehicleWidgets extends AppWidgetProvider {
    for(int group=0;group<2;group++){int i=group==0?guardIndex:engineIndex;int resultIndex=WidgetCommand.index(resultAction),pendingIndex=WidgetCommand.index(commandAction);boolean pending=commandBusy&&pendingIndex>=0&&(group==0?pendingIndex<2:pendingIndex>=2);boolean result=!commandResult.isEmpty()&&resultIndex>=0&&(group==0?resultIndex<2:resultIndex>=2);
     String label=i<0?(group==0?"Открыть / закрыть":"Двигатель"):LABELS[i];
     int icon=i<0?(group==0?R.drawable.ic_lock:R.drawable.ic_engine):ICONS[i];if(pending)icon=ICONS[pendingIndex];
-    v.setImageViewResource(BUTTON_ICONS[group],icon);v.setInt(BUTTON_ICONS[group],"setColorFilter",pending?colors.warn:result?(resultSuccess?colors.good:colors.warn):i<0?colors.muted:colors.accent);
+    v.setImageViewResource(BUTTON_ICONS[group],icon);v.setInt(BUTTON_ICONS[group],"setColorFilter",pending?colors.warn:result?(resultSuccess?colors.accent:colors.warn):i<0?colors.muted:colors.accent);
     v.setTextColor(BUTTON_LABELS[group],colors.text);v.setTextViewText(BUTTON_LABELS[group],pending?"Ожидание…":label);
     v.setViewVisibility(BUTTON_LABELS[group],height<62||bh<42?View.GONE:View.VISIBLE);
     v.setContentDescription(BUTTONS[group],pending?"Ожидание выполнения":i<0?label+" · обновить состояние":label);
@@ -101,10 +101,10 @@ public abstract class VehicleWidgets extends AppWidgetProvider {
    String label=i<0?(WidgetRead.running.get()?"Обновление…":"Обновить"):LABELS[i];
    int icon=i<0?R.drawable.ic_widget_refresh:ICONS[i];if(pending){label="Ожидание…";icon=ICONS[pendingIndex];}
    if(Build.VERSION.SDK_INT>=31){float glyph=Math.max(24,Math.min(76,shortSide*(resource==R.layout.widget_button_icon?.58f:.40f)));v.setViewLayoutWidth(R.id.widget_button_icon,glyph,android.util.TypedValue.COMPLEX_UNIT_DIP);v.setViewLayoutHeight(R.id.widget_button_icon,glyph,android.util.TypedValue.COMPLEX_UNIT_DIP);}
-   v.setImageViewResource(R.id.widget_button_icon,icon);v.setInt(R.id.widget_button_icon,"setColorFilter",pending?colors.warn:result?(resultSuccess?colors.good:colors.warn):i<0?colors.muted:colors.accent);
+   v.setImageViewResource(R.id.widget_button_icon,icon);v.setInt(R.id.widget_button_icon,"setColorFilter",pending?colors.warn:result?(resultSuccess?colors.accent:colors.warn):i<0?colors.muted:colors.accent);
    v.setContentDescription(R.id.widget_button_root,(group==0?"Замок · ":"Двигатель · ")+label+(result?" · "+commandResult:""));
    if(resource!=R.layout.widget_button_icon){v.setTextColor(R.id.widget_button,colors.text);v.setTextViewText(R.id.widget_button,label);v.setTextViewTextSize(R.id.widget_button,android.util.TypedValue.COMPLEX_UNIT_SP,Math.max(11,Math.min(24,shortSide*.16f)));}
-   v.setInt(R.id.widget_button_root,"setBackgroundResource",pending?waiting:result?(resultSuccess?success:waiting):panel);
+   v.setInt(R.id.widget_button_root,"setBackgroundResource",pending?waiting:result?(resultSuccess?panel:waiting):panel);
    // A pending intent freezes the displayed action; the authorized transport rechecks its state before sending.
    v.setOnClickPendingIntent(R.id.widget_button_root,i<0||commandBusy?read(c,id,kind):launch(c,id,ACTIONS[i],selected));
   }
