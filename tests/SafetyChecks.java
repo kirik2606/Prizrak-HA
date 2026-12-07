@@ -43,6 +43,13 @@ public final class SafetyChecks {
   expect(where.startsWith("address IN (")&&where.endsWith(")"),"parameterized selection");
   expect(where.chars().filter(c->c=='?').count()==aliases.length,"bind count");
   expect(!where.contains("7999"),"never interpolate address");
+  expect(SmsDisplay.format("<!> Успешно выполнена команда 835").equals("<!> Успешно выполнена команда \"Автозапуск\""),"translate command 835");
+  expect(SmsDisplay.format("Команда 825").equals("Команда \"Управление блокировкой\""),"ambiguous command is neutral");
+  expect(SmsDisplay.format("Команда 829#Off").equals("Команда \"Выключение сервисного режима\""),"explicit off");
+  expect(SmsDisplay.format("Команда 899; пробег 835").equals("Команда 899; пробег 835"),"unknown codes and telemetry unchanged");
+  expect(SmsDisplay.format("Команда 8350").equals("Команда 8350"),"no partial match");
+  expect(SmsDisplay.format("Команда 829#Unexpected").equals("Команда 829#Unexpected"),"unknown suffix unchanged");
+  expect(SmsDisplay.format("Ошибка выполнения команды 835").equals("Ошибка выполнения команды \"Автозапуск\""),"preserve outcome");
   System.out.println("RAK safety checks passed: "+checked);
  }
 }

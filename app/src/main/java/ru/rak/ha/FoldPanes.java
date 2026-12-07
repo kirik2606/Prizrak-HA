@@ -12,7 +12,7 @@ final class FoldPanes extends FrameLayout {
  static void detach(View v){if(v.getParent() instanceof ViewGroup)((ViewGroup)v.getParent()).removeView(v);}
  @Override protected void onSizeChanged(int w,int h,int oldW,int oldH){super.onSizeChanged(w,h,oldW,oldH);post(()->arrange());}
  void arrange(){
-  if(!isAttachedToWindow()||getWidth()==0||getHeight()==0)return;int w=getWidth(),h=getHeight(),gap=a.dp(12),min=a.dp(180);
+  if(!isAttachedToWindow()||getWidth()==0||getHeight()==0)return;int w=getWidth(),h=getHeight(),gap=a.dp(DesignTokens.GAP),min=a.dp(180);
   int[] origin=new int[2];getLocationInWindow(origin);Rect hinge=a.hinge;
   Rect left=new Rect(0,0,w,h),right=null;boolean horizontal=false;
   if(hinge!=null){int start=a.hingeHorizontal?hinge.top-origin[1]:hinge.left-origin[0],end=a.hingeHorizontal?hinge.bottom-origin[1]:hinge.right-origin[0],total=a.hingeHorizontal?h:w;

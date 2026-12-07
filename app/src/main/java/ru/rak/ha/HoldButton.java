@@ -54,7 +54,7 @@ final class HoldButton extends Button {
  @Override protected void onDetachedFromWindow(){removeCallbacks(deadline);cancelHold();super.onDetachedFromWindow();}
  @Override public void onWindowFocusChanged(boolean focused){super.onWindowFocusChanged(focused);if(!focused){removeCallbacks(deadline);cancelHold();}}
  @Override protected void onDraw(Canvas c){
-  if(progress>0){int save=c.save();float inset=getResources().getDisplayMetrics().density;float radius=16*inset;Path shape=new Path();shape.addRoundRect(new RectF(inset,inset,getWidth()-inset,getHeight()-inset),radius,radius,Path.Direction.CW);c.clipPath(shape);
+  if(progress>0){int save=c.save();float inset=getResources().getDisplayMetrics().density;float radius=DesignTokens.BUTTON*inset;Path shape=new Path();shape.addRoundRect(new RectF(inset,inset,getWidth()-inset,getHeight()-inset),radius,radius,Path.Direction.CW);c.clipPath(shape);
    paint.setColor((MainActivity.ACCENT&0xffffff)|0x44000000);c.drawRect(0,0,getWidth()*progress,getHeight(),paint);
    paint.setColor(MainActivity.ACCENT);c.drawRect(0,getHeight()-4*inset,getWidth()*progress,getHeight(),paint);c.restoreToCount(save);}
   super.onDraw(c);

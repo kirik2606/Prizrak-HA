@@ -27,7 +27,7 @@ jobs:
           set -euo pipefail
           python3 tests/check_repository.py
           mkdir -p "$RUNNER_TEMP/rak-tests"
-          javac -d "$RUNNER_TEMP/rak-tests" app/src/main/java/ru/rak/ha/{VehicleSafety,SmsAddress}.java tests/SafetyChecks.java
+          javac -d "$RUNNER_TEMP/rak-tests" app/src/main/java/ru/rak/ha/{VehicleSafety,SmsAddress,SmsDisplay}.java tests/SafetyChecks.java
           java -cp "$RUNNER_TEMP/rak-tests" ru.rak.ha.SafetyChecks
       - name: Android static analysis and unsigned release build
         run: |

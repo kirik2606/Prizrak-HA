@@ -53,7 +53,7 @@ final class VehicleMap {
   int[] origin=new int[2];overlay.getLocationOnScreen(origin);
   int width=overlay.getWidth(),height=overlay.getHeight();
   if(width<=0||height<=0)return;
-  int left=a.dp(16),right=width-a.dp(16),top=a.dp(8),bottom=height-a.dp(8);
+  int left=a.dp(DesignTokens.SCREEN),right=width-a.dp(DesignTokens.SCREEN),top=a.dp(DesignTokens.GAP),bottom=height-a.dp(DesignTokens.GAP);
   View host=a.bannerHost;
   if(host!=null&&host.getWidth()>0&&host.getHeight()>0){int[] p=new int[2];host.getLocationOnScreen(p);top=p[1]-origin[1]+a.dp(8);bottom=p[1]-origin[1]+host.getHeight()-a.dp(8);}
   NavIsland nav=a.navigation;
@@ -71,7 +71,7 @@ final class VehicleMap {
   dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
   FrameLayout overlay=new FrameLayout(a);
   overlay.setOnClickListener(v->dialog.dismiss());
-  final float top=a.dp(20),bottom=a.dp(26);
+  final float top=a.dp(DesignTokens.HERO),bottom=a.dp(DesignTokens.NAV);
   final float[] radii={top,top,top,top,bottom,bottom,bottom,bottom};
   LinearLayout root=new LinearLayout(a){
    final Path clip=new Path();
@@ -92,7 +92,7 @@ final class VehicleMap {
   title.setPadding(a.dp(6),0,a.dp(6),a.dp(8));root.addView(title);
   TextView status=a.text("Загрузка карты…",13,MainActivity.MUTED);
   root.addView(status);
-  LinearLayout area=a.vertical();area.setBackground(a.panel(MainActivity.BG,12));area.setClipToOutline(true);root.addView(area,new LinearLayout.LayoutParams(-1,0,1));
+  LinearLayout area=a.vertical();area.setBackground(a.panel(MainActivity.BG,DesignTokens.CARD));area.setClipToOutline(true);root.addView(area,new LinearLayout.LayoutParams(-1,0,1));
   LinearLayout footer=new LinearLayout(a);footer.setOrientation(LinearLayout.HORIZONTAL);footer.setPadding(0,a.dp(10),0,0);root.addView(footer,new LinearLayout.LayoutParams(-1,-2));
   Button external=a.button("Открыть в браузере",false);footer.addView(external,new LinearLayout.LayoutParams(0,-2,2f));
   external.setOnClickListener(v->browser(a,uri));

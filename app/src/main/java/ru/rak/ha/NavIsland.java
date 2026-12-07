@@ -17,19 +17,19 @@ final class NavIsland extends FrameLayout {
   Snapshot(String s,float p){signature=s;position=p;}
  }
  final MainActivity a;final boolean rail;final LinearLayout row;final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG);
- final ArrayList<Integer> tabs=new ArrayList<>();final ArrayList<ImageButton> items=new ArrayList<>();
+ final ArrayList<Integer> tabs=new ArrayList<>();final ArrayList<Button> items=new ArrayList<>();
  final String signature;final int target;float position,stretch;ValueAnimator animator;boolean firstLayout=true;
  NavIsland(MainActivity owner,boolean vertical,int selected,int previous,Snapshot old,Select select){
   super(owner);a=owner;rail=vertical;setWillNotDraw(false);setClipChildren(true);setClipToOutline(true);
-  GradientDrawable panel=a.panel(MainActivity.PANEL,26);panel.setStroke(a.dp(1),MainActivity.BORDER);setBackground(panel);setElevation(a.dp(MainActivity.LIGHT?3:5));
+  GradientDrawable panel=a.panel(MainActivity.PANEL,DesignTokens.NAV);panel.setStroke(a.dp(1),MainActivity.BORDER);setBackground(panel);setElevation(a.dp(MainActivity.LIGHT?3:5));
   setPadding(a.dp(5),a.dp(5),a.dp(5),a.dp(5));
   row=new LinearLayout(a);row.setOrientation(rail?LinearLayout.VERTICAL:LinearLayout.HORIZONTAL);row.setGravity(Gravity.CENTER);addView(row,new FrameLayout.LayoutParams(-1,rail?-2:-1));
-  String[] names={"Автомобиль","SMS-команды","Входящие SMS","Настройки"};int[] icons={R.drawable.ic_nav_car,R.drawable.ic_nav_sms,R.drawable.ic_nav_inbox,R.drawable.ic_nav_settings};
+  String[] names={"Автомобиль","SMS-команды","Входящие SMS","Настройки"};String[] shortNames={"Авто","SMS","Входящие","Настройки"};int[] icons={R.drawable.ic_nav_car,R.drawable.ic_nav_sms,R.drawable.ic_nav_inbox,R.drawable.ic_nav_settings};
   for(int i=0;i<4;i++){if(i==0&&!a.haConfigured()||(i==1||i==2)&&!a.smsConfigured())continue;tabs.add(i);final int index=i;
-   ImageButton button=new ImageButton(a);button.setImageResource(icons[i]);button.setScaleType(ImageView.ScaleType.CENTER_INSIDE);button.setPadding(a.dp(12),a.dp(12),a.dp(12),a.dp(12));button.setColorFilter(i==selected?MainActivity.ACCENT:MainActivity.MUTED);
+   Button button=new Button(a);button.setAllCaps(false);button.setText(shortNames[i]);button.setTextSize(10);button.setGravity(Gravity.CENTER);button.setIncludeFontPadding(false);button.setPadding(0,a.dp(4),0,a.dp(4));button.setMinWidth(0);button.setMinimumWidth(0);button.setMinHeight(0);button.setMinimumHeight(0);button.setTextColor(i==selected?MainActivity.ACCENT:MainActivity.MUTED);Drawable glyph=a.getDrawable(icons[i]).mutate();int iconSize=a.dp(i==selected?24:22);glyph.setBounds(0,0,iconSize,iconSize);glyph.setTint(i==selected?MainActivity.ACCENT:MainActivity.MUTED);button.setCompoundDrawables(null,glyph,null,null);button.setCompoundDrawablePadding(a.dp(3));
    button.setContentDescription(names[i]);button.setSelected(i==selected);button.setFocusable(true);if(Build.VERSION.SDK_INT>=26)button.setTooltipText(names[i]);
    GradientDrawable mask=a.panel(0xffffffff,20);button.setBackground(new RippleDrawable(ColorStateList.valueOf(a.ripple()),null,mask));button.setStateListAnimator(null);
-   LinearLayout.LayoutParams lp=rail?new LinearLayout.LayoutParams(-1,a.dp(56)):new LinearLayout.LayoutParams(0,-1,1);row.addView(button,lp);items.add(button);
+   LinearLayout.LayoutParams lp=rail?new LinearLayout.LayoutParams(-1,a.dp(62)):new LinearLayout.LayoutParams(0,-1,1);row.addView(button,lp);items.add(button);
    button.setOnClickListener(v->{if(index!=selected||index==3&&!a.page.equals("settings"))select.open(index);else MotionUi.state(button);});
   }
   signature=tabs.toString()+":"+rail;target=Math.max(0,tabs.indexOf(selected));int from=tabs.indexOf(previous);
@@ -46,9 +46,9 @@ final class NavIsland extends FrameLayout {
   ValueAnimator run=ValueAnimator.ofFloat(0f,1f);animator=run;run.setDuration(410);run.setInterpolator(new OvershootInterpolator(1.55f));
   run.addUpdateListener(v->{float f=(Float)v.getAnimatedValue();position=from+distance*f;stretch=(float)Math.sin(Math.PI*Math.min(1f,Math.max(0f,f)))*Math.min(1f,Math.abs(distance));invalidate();});
   run.addListener(new android.animation.AnimatorListenerAdapter(){@Override public void onAnimationEnd(android.animation.Animator animation){if(animator==run){animator=null;position=target;stretch=0;invalidate();}}});
-  run.start();ImageButton item=items.get(target);item.setScaleX(.88f);item.setScaleY(.88f);item.animate().scaleX(1).scaleY(1).setDuration(320).setInterpolator(new OvershootInterpolator(2f)).start();
+  run.start();Button item=items.get(target);item.setScaleX(.88f);item.setScaleY(.88f);item.animate().scaleX(1).scaleY(1).setDuration(320).setInterpolator(new OvershootInterpolator(2f)).start();
  }
- void settle(){ValueAnimator old=animator;animator=null;if(old!=null)old.cancel();position=target;stretch=0;for(ImageButton item:items)MotionUi.reset(item);invalidate();}
+ void settle(){ValueAnimator old=animator;animator=null;if(old!=null)old.cancel();position=target;stretch=0;for(Button item:items)MotionUi.reset(item);invalidate();}
  @Override protected void onDetachedFromWindow(){settle();super.onDetachedFromWindow();}
  @Override protected void onDraw(Canvas canvas){super.onDraw(canvas);if(items.isEmpty()||items.get(0).getWidth()==0)return;
   View item=items.get(target);float c=centerAt(position),inset=a.dp(2),half=(rail?item.getHeight():item.getWidth())/2f-inset;
