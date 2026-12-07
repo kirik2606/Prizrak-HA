@@ -10,7 +10,7 @@ RAK — Remote Access Key (ключ удалённого доступа). HA —
 
 [**Скачать актуальный подписанный APK**](https://github.com/kirik2606/RAK-HA/releases/latest) · [История версий](CHANGELOG.md) · [Сообщить об ошибке](https://github.com/kirik2606/RAK-HA/issues)
 
-Android 6.0+ (API 23).
+Android 10+ (API 29). Для Android 6–9 последняя совместимая версия — [4.0.14](https://github.com/kirik2606/RAK-HA/releases/tag/v4.0.14); она больше не получает обновления.
 
 ## Зачем этот проект?
 

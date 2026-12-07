@@ -49,8 +49,7 @@ final class VehicleDiagram extends View {
   wheel(c,144,96);
   shape(c,0xff142530,132,162,188,162,196,178,124,178);shape(c,0xff344b5c,136,165,184,165,190,174,130,174);
   shape(c,color(5),126,183,194,183,188,198,132,198);
-  for(int i=0;i<4;i++){boolean left=i==0||i==2;float top=i<2?85:125,bot=top+35;float l=left?116:195,r=left?125:204;rect(c,l,top,r,bot,3,color(i));line(c,left?119:201,top+9,left?122:198,top+9,0xff14232e,1.4f);
-   if("on".equals(states[i])&&!stale){float hinge=left?120:200;float end=left?89:231;shape(c,color(i),hinge,top,end,top+15,end,top+21,hinge,top+30);}}
+  for(int i=0;i<4;i++){boolean left=i==0||i==2;float top=i<2?85:125,bot=top+35;float l=left?116:195,r=left?125:204;if("on".equals(states[i])&&!stale){float hinge=left?120:200;rect(c,l,top,r,bot,3,0xff192935);c.save();c.rotate(left?38:-38,hinge,top);rect(c,hinge-3.5f,top,hinge+3.5f,bot,2.5f,color(i));line(c,hinge-1.6f,top+4,hinge-1.6f,bot-5,0xff9f6b3b,1.2f);line(c,hinge-1.5f,bot-8,hinge+1.5f,bot-8,0xff14232e,1.4f);c.restore();}else{rect(c,l,top,r,bot,3,color(i));line(c,left?119:201,top+9,left?122:198,top+9,0xff14232e,1.4f);}}
   rect(c,101,70,116,79,4,0xff455e70);rect(c,204,70,219,79,4,0xff455e70);
   boolean running=engine==1&&!stale;
   if(running){for(float x:new float[]{133,187}){p.setShader(new RadialGradient(x,20,19,new int[]{0x99fff0b0,0x33ffe9a0,0x00ffe9a0},new float[]{0f,.45f,1f},Shader.TileMode.CLAMP));c.drawCircle(x,20,19,p);p.setShader(null);}}
