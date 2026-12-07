@@ -115,4 +115,13 @@ assert "HERO_ALTERNATES" in cloud and "for(int i=0;i<HERO_COUNT;i++)" in cloud
 assert "new CenteredGlyph(icon,a.dp(8))" in buttons
 assert "setIncludeFontPadding(false)" in buttons and "Gravity.CENTER" in buttons
 assert "fm.ascent=Math.min(original.ascent,t)" in buttons and "fm.descent=Math.max(original.descent,b)" in buttons
+# Full read-only inventory without changing the quick-slot selection or command paths.
+assert 'HERO_DEFAULTS={"battery_voltage","fuel_level","odometer","temperature","gsm_level","engine_temperature"}' in cloud
+assert 'HERO_ALTERNATES={"outside_temperature","speed"}' in cloud
+assert 'belongs(e)&&(id.startsWith("sensor.")||id.startsWith("binary_sensor.")||id.startsWith("device_tracker."))' in cloud
+assert 'if(dashboardSensor(e))ss.add(e)' in cloud and 'if(m==null)return 8' in cloud
+assert 'for(int group=0;group<DASHBOARD_GROUPS.length;group++)' in cloud
+assert 'if(s==null||!valid(s.optString("state","")))return "—"' in cloud
+assert 'if(group==0&&n>0)' in cloud and 'animateMetric(val,"all:"+id,muted)' in cloud
+assert '"Дополнительные данные GPS","Служебные данные","Другие датчики"' in cloud
 print("RAK repository consistency checks passed")

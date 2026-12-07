@@ -15,8 +15,8 @@ final class DemoSession {
  static boolean on(String key){return values.containsKey(key)&&"on".equals(values.get(key)[1]);}
  static void reset(){values.clear();inbox.clear();
   for(String k:new String[]{"driver_door","front_pass_door","rear_left_door","rear_right_door","hood","trunk","central_lock","alarm","ignition","parking_brake"})binary(k,false);
-  binary("guard",true);binary("connection",true);binary("gps",true);
-  put("sensor","battery_voltage","12.5","В");put("sensor","rpm","0","об/мин");put("sensor","speed","0","км/ч");put("sensor","temperature","18","°C");put("sensor","outside_temperature","8","°C");put("sensor","engine_temperature","25","°C");put("sensor","fuel_level","63","%");put("sensor","odometer","48520","км");put("sensor","gsm_level","4","");put("sensor","satellites","14","");put("sensor","latitude","55.7522","");put("sensor","longitude","37.6156","");put("sensor","driver_seat_heating","0","");
+  binary("guard",true);binary("connection",true);binary("gps",true);binary("engine_block",false);binary("service_mode",false);binary("search",false);
+  put("sensor","battery_voltage","12.5","В");put("sensor","rpm","0","об/мин");put("sensor","speed","0","км/ч");put("sensor","temperature","18","°C");put("sensor","outside_temperature","8","°C");put("sensor","engine_temperature","25","°C");put("sensor","fuel_level","63","%");put("sensor","odometer","48520","км");put("sensor","gsm_level","4","");put("sensor","satellites","14","");put("sensor","latitude","55.7522","");put("sensor","longitude","37.6156","");put("sensor","driver_seat_heating","0","");put("sensor","gnss_speed","0","км/ч");put("sensor","altitude","150","м");put("sensor","azimuth","90","°");put("sensor","sim_vendor","Демо-оператор","");put("sensor","sim_balance","150","руб.");put("sensor","serial_no","DEMO","");
  }
  static void ensure(){if(values.isEmpty())reset();}
  static void engine(boolean on){binary("ignition",on);put("sensor","rpm",on?"850":"0","об/мин");put("sensor","engine_temperature",on?"64":"25","°C");put("sensor","battery_voltage",on?"14.2":"12.5","В");}

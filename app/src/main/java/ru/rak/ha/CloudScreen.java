@@ -258,14 +258,14 @@ final class CloudScreen {
  void widgetCommand(String action){int desired;switch(action){case "open":desired=1;break;case "close":desired=0;break;case "start":desired=2;break;case "stop":desired=3;break;default:return;}int group=desired>=2?0:1,current=dynamicCommand(group);if(current!=desired||!usableCommand(desired)){if(current>=0&&current!=desired)a.notice(group==0?"Двигатель уже в нужном состоянии":"Охрана уже в нужном состоянии");else a.notice("Команда виджета недоступна: проверьте состояние автомобиля");return;}invoke(KEYS[desired],LABELS[desired],false,group,desired);}
  void queue(){if(attached&&!queued){queued=true;ui.postDelayed(redraw,300);}}
  int rank(JSONObject e){String id=e.optString("unique_id").toLowerCase(Locale.ROOT);String[] keys={"guard","engine","battery","fuel","temperature","gsm","door","gps"};for(int i=0;i<keys.length;i++)if(id.contains(keys[i]))return i;return 99;}
- String label(JSONObject e,JSONObject s){JSONObject at=s.optJSONObject("attributes");String n=e.optString("name","");if(n.isEmpty()||"null".equals(n))n=e.optString("original_name","");if(n.isEmpty()||"null".equals(n))n=at==null?s.optString("entity_id"):at.optString("friendly_name",s.optString("entity_id"));return n;}
+ String label(JSONObject e,JSONObject s){JSONObject at=s==null?null:s.optJSONObject("attributes");String id=e.optString("entity_id"),n=e.optString("name","");if(!valid(n))n=e.optString("original_name","");if(!valid(n))n=at==null?id:at.optString("friendly_name",id);return valid(n)?n:id;}
  String exactSensor(String key){String found="";for(JSONObject e:entities.values()){if(!belongs(e))continue;String[] m=metric(e);if(m==null||!"sensor".equals(m[3])||!key.equals(m[0]))continue;if(!found.isEmpty())return "";found=e.optString("entity_id");}return found;}
  String sensorUnit(String key){JSONObject s=states.get(exactSensor(key));JSONObject at=s==null?null:s.optJSONObject("attributes");return at==null?"":at.optString("unit_of_measurement","");}
  // User-chosen read-only metric slots; separate layout per source/vehicle and demo.
  static final String[] CAR_DEFAULTS={"battery_voltage","rpm","speed","temperature"};
- // Exactly six default slots. GSM and speed are alternatives, never extra cards.
- static final String[] HERO_DEFAULTS={"battery_voltage","fuel_level","odometer","temperature","engine_temperature","outside_temperature"};
- static final String[] HERO_ALTERNATES={"gsm_level","speed"};
+ // Exactly six default slots. Outside temperature and speed are alternatives, never extra cards.
+ static final String[] HERO_DEFAULTS={"battery_voltage","fuel_level","odometer","temperature","gsm_level","engine_temperature"};
+ static final String[] HERO_ALTERNATES={"outside_temperature","speed"};
  static final int HERO_COUNT=6;
  MetricHold carMetricHold,heroMetricHold;String heroLayoutKey="";
  final ArrayList<LinearLayout> heroCards=new ArrayList<>();final ArrayList<ImageView> heroIcons=new ArrayList<>();final ArrayList<TextView> heroValues=new ArrayList<>(),heroLabels=new ArrayList<>();
@@ -332,11 +332,11 @@ final class CloudScreen {
  static final String[][] METRICS={
  {"battery_voltage","Аккумулятор","0","sensor"},{"fuel_level","Топливо","0","sensor"},{"odometer","Пробег","0","sensor"},{"speed","Скорость","0","sensor"},{"rpm","Обороты","0","sensor"},
  {"temperature","Температура салона","1","sensor"},{"outside_temperature","Температура снаружи","1","sensor"},{"engine_temperature","Температура двигателя","1","sensor"},
- {"gsm_level","Уровень сигнала GSM","2","sensor"},
+ {"gsm_level","Уровень сигнала GSM","2","sensor"},{"sim_vendor","Оператор SIM","2","sensor"},{"sim_balance","Баланс SIM","2","sensor"},{"sim_1_vendor","Оператор SIM 1","2","sensor"},{"sim_2_vendor","Оператор SIM 2","2","sensor"},{"sim_1_balance","Баланс SIM 1","2","sensor"},{"sim_2_balance","Баланс SIM 2","2","sensor"},
  {"gps","Координаты GPS","3","binary_sensor"},{"satellites","Спутники","3","sensor"},{"gnss_speed","Скорость GPS","3","sensor"},{"altitude","Высота","3","sensor"},{"azimuth","Азимут","3","sensor"},
- {"driver_door","Дверь водителя","4","binary_sensor"},{"front_pass_door","Передняя правая","4","binary_sensor"},{"rear_left_door","Задняя левая","4","binary_sensor"},{"rear_right_door","Задняя правая","4","binary_sensor"},{"hood","Капот","4","binary_sensor"},{"trunk","Багажник","4","binary_sensor"},{"central_lock","Центральный замок","4","binary_sensor"},{"guard","Охрана","4","binary_sensor"},{"alarm","Тревога","4","binary_sensor"},{"ignition","Зажигание","4","binary_sensor"},{"parking_brake","Стояночный тормоз","4","binary_sensor"},
+ {"driver_door","Дверь водителя","4","binary_sensor"},{"front_pass_door","Передняя правая","4","binary_sensor"},{"rear_left_door","Задняя левая","4","binary_sensor"},{"rear_right_door","Задняя правая","4","binary_sensor"},{"hood","Капот","4","binary_sensor"},{"trunk","Багажник","4","binary_sensor"},{"central_lock","Центральный замок","4","binary_sensor"},{"guard","Охрана","4","binary_sensor"},{"alarm","Тревога","4","binary_sensor"},{"ignition","Зажигание","4","binary_sensor"},{"parking_brake","Стояночный тормоз","4","binary_sensor"},{"engine_block","Блокировка двигателя","4","binary_sensor"},{"service_mode","Сервисный режим","4","binary_sensor"},{"search","Поиск автомобиля","4","binary_sensor"},
  {"driver_seat_heating","Подогрев водителя","5","sensor"},{"front_pass_seat_heating","Подогрев пассажира","5","sensor"},{"rear_left_seat_heating","Подогрев задний левый","5","sensor"},{"rear_right_seat_heating","Подогрев задний правый","5","sensor"},{"front_window_heating","Обогрев лобового стекла","5","sensor"},{"rear_window_heating","Обогрев заднего стекла","5","sensor"},{"mirror_heating","Обогрев зеркал","5","sensor"},{"wheel_heating","Обогрев руля","5","sensor"},
- {"last_device_exchange_time","Последний обмен с авто","6","sensor"},{"last_update","Обновление данных","6","sensor"},{"serial_no","Серийный номер","6","sensor"},{"latitude","Широта","3","sensor"},{"longitude","Долгота","3","sensor"}
+ {"connection","Связь с автомобилем","6","binary_sensor"},{"last_device_exchange_time","Последний обмен с авто","6","sensor"},{"last_update","Обновление данных","6","sensor"},{"serial_no","Серийный номер","6","sensor"},{"latitude","Широта","3","sensor"},{"longitude","Долгота","3","sensor"}
  };
  String[] metric(JSONObject e){String id=e.optString("entity_id"),uid=e.optString("unique_id");String[] found=null;for(String[] m:METRICS){if(id.startsWith(m[3]+".")&&(uid.endsWith("_"+m[0])||id.endsWith("_"+m[0]))&&(found==null||m[0].length()>found[0].length()))found=m;}return found;}
  boolean valid(String s){return s!=null&&!s.trim().isEmpty()&&!"unknown".equalsIgnoreCase(s)&&!"unavailable".equalsIgnoreCase(s)&&!"null".equalsIgnoreCase(s)&&!"none".equalsIgnoreCase(s);}
@@ -369,19 +369,30 @@ final class CloudScreen {
  boolean hiddenMetric(JSONObject e){String id=e.optString("entity_id"),uid=e.optString("unique_id");if(id.startsWith("sensor.")){for(String key:new String[]{"sim_vendor","sim_balance","sim_1_vendor","sim_2_vendor","sim_1_balance","sim_2_balance"})if(uid.endsWith("_"+key)||id.endsWith("_"+key))return true;}return id.startsWith("binary_sensor.")&&(uid.endsWith("_connection")||id.endsWith("_connection"));}
  int metricColumns(View panel){int width=panel.getWidth();if(width<=0&&panel.getParent() instanceof View)width=((View)panel.getParent()).getWidth();if(width<=0)return 2;return width<a.dp(250)?1:width>=a.dp(510)?3:2;}
  double[] mapCoordinates(){JSONObject lat=states.get(exactSensor("latitude")),lon=states.get(exactSensor("longitude"));return lat==null||lon==null?null:VehicleMap.coordinates(lat.optString("state",""),lon.optString("state",""));}
+ // Read-only inventory of every registered sensor for the selected vehicle.
+ // Preserve the familiar top sections and map; append the restored groups below.
+ boolean dashboardSensor(JSONObject e){String id=e.optString("entity_id");return belongs(e)&&(id.startsWith("sensor.")||id.startsWith("binary_sensor.")||id.startsWith("device_tracker."));}
+ static final String[] DASHBOARD_GROUPS={"Навигация","Безопасность и двери","Комфорт и обогрев","Показатели автомобиля","Температура","Мобильная связь","Дополнительные данные GPS","Служебные данные","Другие датчики"};
+ int dashboardGroup(String[] m){if(m==null)return 8;switch(Integer.parseInt(m[2])){case 0:return 3;case 1:return 4;case 2:return 5;case 3:return Arrays.asList("gps","satellites","latitude","longitude").contains(m[0])?0:6;case 4:return 1;case 5:return 2;case 6:return 7;default:return 8;}}
+ String dashboardValue(JSONObject e,JSONObject s,String[] m){if(s==null||!valid(s.optString("state","")))return "—";String raw=s.optString("state","");
+  if(m!=null)return metricValue(s,m);
+  String id=e.optString("entity_id");if(id.startsWith("binary_sensor.")){if("on".equals(raw))return "Вкл.";if("off".equals(raw))return "Выкл.";}
+  if(id.startsWith("device_tracker.")){if("home".equals(raw))return "Дома";if("not_home".equals(raw))return "Вне дома";}
+  return metricValue(s,null);
+ }
  void renderDashboard(){
-  ArrayList<JSONObject> ss=new ArrayList<>();for(JSONObject e:entities.values()){String id=e.optString("entity_id");JSONObject s=states.get(id);if(belongs(e)&&!hiddenMetric(e)&&!id.startsWith("button.")&&s!=null&&valid(s.optString("state","")))ss.add(e);}
-  String[] groups={"Показатели автомобиля","Температура","Мобильная связь","Навигация","Безопасность и двери","Комфорт и обогрев"};
-  Collections.sort(ss,(x,y)->{String[] mx=metric(x),my=metric(y);int ix=mx==null?999:Arrays.asList(METRICS).indexOf(mx),iy=my==null?999:Arrays.asList(METRICS).indexOf(my);return Integer.compare(ix,iy);});
-  boolean stale=!ready||!"on".equals(stateOf("binary_sensor","connection"))||(OnlineSettings.direct(p)&&!tecelFresh());if(stale&&!ss.isEmpty())data.addView(a.text("Последние показания · актуальность не подтверждена",13,MainActivity.MUTED));
-  int visible=0;int cardMargin=a.dp(DesignTokens.CARD_MARGIN),columns=metricColumns(data);for(int group=3;group<groups.length;group++){if(!all&&group>=5)break;int n=0;LinearLayout row=null;
-   for(JSONObject e:ss){String[] m=metric(e);if(m==null)continue;int category=Integer.parseInt(m[2]);if(category!=group)continue;if(group==3&&!Arrays.asList("gps","satellites","latitude","longitude").contains(m[0]))continue;
-    JSONObject s=states.get(e.optString("entity_id"));String value=metricValue(s,m);if(n==0){TextView heading=a.text(groups[group],17,MainActivity.ACCENT);heading.setPadding(a.dp(4),a.dp(6),0,a.dp(2));data.addView(heading);}
-    if(n%columns==0){row=new LinearLayout(a);data.addView(row);}LinearLayout card=a.vertical();GradientDrawable bg=new GradientDrawable();bg.setColor(MainActivity.PANEL);bg.setCornerRadius(a.dp(DesignTokens.CARD));card.setBackground(bg);card.setPadding(a.dp(9),a.dp(5),a.dp(9),a.dp(5));card.setMinimumHeight(a.dp(70));
-    ImageView im=new ImageView(a);im.setImageResource(metricIcon(m));im.setColorFilter(stale?MainActivity.MUTED:MainActivity.ACCENT);card.addView(im,new LinearLayout.LayoutParams(a.dp(18),a.dp(18)));TextView val=a.text(value,19,stale?MainActivity.MUTED:MainActivity.TEXT);val.setTypeface(null,Typeface.BOLD);card.addView(val);animateMetric(val,"all:"+m[0],stale);card.addView(a.text(m==null?label(e,s):m[1],12,MainActivity.MUTED));LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-2,1);lp.setMargins(cardMargin,cardMargin,cardMargin,cardMargin);row.addView(card,lp);n++;
+  ArrayList<JSONObject> ss=new ArrayList<>();for(JSONObject e:entities.values())if(dashboardSensor(e))ss.add(e);
+  Collections.sort(ss,(x,y)->{String[] mx=metric(x),my=metric(y);int ix=mx==null?999:Arrays.asList(METRICS).indexOf(mx),iy=my==null?999:Arrays.asList(METRICS).indexOf(my);int order=Integer.compare(ix,iy);return order!=0?order:x.optString("entity_id").compareTo(y.optString("entity_id"));});
+  boolean stale=metricStale();if(stale&&!ss.isEmpty())data.addView(a.text("Последние показания · актуальность не подтверждена",13,MainActivity.MUTED));
+  int visible=0;int cardMargin=a.dp(DesignTokens.CARD_MARGIN),columns=metricColumns(data);for(int group=0;group<DASHBOARD_GROUPS.length;group++){int n=0;LinearLayout row=null;
+   for(JSONObject e:ss){String[] m=metric(e);if(dashboardGroup(m)!=group)continue;
+    String id=e.optString("entity_id");JSONObject s=states.get(id);String value=dashboardValue(e,s,m);boolean muted=stale||"—".equals(value);
+    if(n==0){TextView heading=a.text(DASHBOARD_GROUPS[group],17,MainActivity.ACCENT);heading.setPadding(a.dp(4),a.dp(6),0,a.dp(2));data.addView(heading);}
+    if(n%columns==0){row=new LinearLayout(a);row.setBaselineAligned(false);data.addView(row);}LinearLayout card=a.vertical();GradientDrawable bg=new GradientDrawable();bg.setColor(MainActivity.PANEL);bg.setCornerRadius(a.dp(DesignTokens.CARD));card.setBackground(bg);card.setPadding(a.dp(9),a.dp(5),a.dp(9),a.dp(5));card.setMinimumHeight(a.dp(70));
+    ImageView im=new ImageView(a);im.setImageResource(metricIcon(m));im.setColorFilter(muted?MainActivity.MUTED:MainActivity.ACCENT);card.addView(im,new LinearLayout.LayoutParams(a.dp(18),a.dp(18)));TextView val=a.text(value,19,muted?MainActivity.MUTED:MainActivity.TEXT);val.setTypeface(null,Typeface.BOLD);card.addView(val);animateMetric(val,"all:"+id,muted);card.addView(a.text(m==null?label(e,s):m[1],12,MainActivity.MUTED));LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-2,1);lp.setMargins(cardMargin,cardMargin,cardMargin,cardMargin);row.addView(card,lp);n++;
    }if(n%columns!=0)for(int i=n%columns;i<columns;i++){LinearLayout.LayoutParams filler=new LinearLayout.LayoutParams(0,1,1);int margin=a.dp(DesignTokens.CARD_MARGIN);filler.setMargins(margin,0,margin,0);row.addView(new View(a),filler);}
-   visible+=n;if(group==3&&n>0){Button map=DashboardButtons.map(a,mapCoordinates()!=null);LinearLayout.LayoutParams mapParams=new LinearLayout.LayoutParams(-1,-2);mapParams.setMargins(cardMargin,cardMargin,cardMargin,cardMargin);data.addView(map,mapParams);map.setOnClickListener(v->{double[] coordinates=mapCoordinates();if(coordinates!=null){if(a.demo())DemoSession.map(a);else VehicleMap.open(a,coordinates);}});}
+   visible+=n;if(group==0&&n>0){Button map=DashboardButtons.map(a,mapCoordinates()!=null);LinearLayout.LayoutParams mapParams=new LinearLayout.LayoutParams(-1,-2);mapParams.setMargins(cardMargin,cardMargin,cardMargin,cardMargin);data.addView(map,mapParams);map.setOnClickListener(v->{double[] coordinates=mapCoordinates();if(coordinates!=null){if(a.demo())DemoSession.map(a);else VehicleMap.open(a,coordinates);}});}
   }
-  if(visible==0)data.addView(a.text(ready?"Нет доступных дополнительных параметров":"Ожидание параметров автомобиля…",14,MainActivity.MUTED));
+  if(visible==0)data.addView(a.text(ready?"Нет доступных параметров":"Ожидание параметров автомобиля…",14,MainActivity.MUTED));
  }
 }
