@@ -327,7 +327,7 @@ final class CloudScreen {
     if(n%columns==0){row=new LinearLayout(a);data.addView(row);}LinearLayout card=a.vertical();GradientDrawable bg=new GradientDrawable();bg.setColor(MainActivity.PANEL);bg.setCornerRadius(a.dp(14));card.setBackground(bg);card.setPadding(a.dp(9),a.dp(5),a.dp(9),a.dp(5));card.setMinimumHeight(a.dp(70));
     ImageView im=new ImageView(a);im.setImageResource(metricIcon(m));im.setColorFilter(stale?MainActivity.MUTED:MainActivity.ACCENT);card.addView(im,new LinearLayout.LayoutParams(a.dp(18),a.dp(18)));TextView val=a.text(value,17,stale?MainActivity.MUTED:MainActivity.TEXT);val.setTypeface(null,Typeface.BOLD);card.addView(val);card.addView(a.text(m==null?label(e,s):m[1],11,MainActivity.MUTED));LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-2,1);lp.setMargins(a.dp(4),a.dp(4),a.dp(4),a.dp(4));row.addView(card,lp);n++;
    }if(n%columns!=0)for(int i=n%columns;i<columns;i++)row.addView(new View(a),new LinearLayout.LayoutParams(0,1,1));
-   if(group==3&&n>0){Button map=a.button("Посмотреть на карте",false);data.addView(map);map.setEnabled(VehicleMap.configured()&&mapCoordinates()!=null);map.setOnClickListener(v->VehicleMap.open(a,mapCoordinates()));}
+   if(group==3&&n>0){Button map=a.button("Посмотреть на карте",false);data.addView(map);map.setEnabled(mapCoordinates()!=null);map.setOnClickListener(v->VehicleMap.open(a,mapCoordinates()));}
   }
  }
 }

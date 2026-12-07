@@ -13,7 +13,7 @@
 
 ## 2. Техническая структура
 
-Java, нативные Android Views, без Compose и WebView. Java 17 для сборки, совместимость исходников Java 8; Gradle 8.9, compileSdk 35, minSdk 29 (Android 10+), targetSdk 34 (проверяйте актуальные значения в app/build.gradle). OkHttp 4.12, AndroidX Window, WorkManager.
+Java, нативные Android Views, без Compose; WebView разрешён только для явного показа Яндекс Карт по координатам, без JS-моста, геолокации телефона, доступа к файлам и произвольной навигации. Java 17 для сборки, совместимость исходников Java 8; Gradle 8.9, compileSdk 35, minSdk 29 (Android 10+), targetSdk 34 (проверяйте актуальные значения в app/build.gradle). OkHttp 4.12, AndroidX Window, WorkManager. С 4.2.1 MapKit удалён, ключ для сборки не нужен.
 
 Основной пакет: `app/src/main/java/ru/rak/ha/`.
 
