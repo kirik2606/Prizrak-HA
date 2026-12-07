@@ -80,7 +80,7 @@ public class MainActivity extends Activity {
  static final String SENT="ru.rak.ha.SENT",KEY="rak_gsm_v1";
  SharedPreferences prefs; LinearLayout root,inbox; TextView status; String page="",lastMainPage="",pendingCode,pendingLabel; NavIsland navigation; boolean observing;
  BroadcastReceiver receiver;
- CloudScreen cloud; AppGate gate;String restorePage="cloud",widgetAction="",widgetDevice="";boolean resumed=false;final Set<Dialog> dialogs=new HashSet<>();final Handler widgetTimer=new Handler(Looper.getMainLooper());final Runnable widgetTimeout=()->{if(!widgetAction.isEmpty()){widgetAction="";notice("Нет свежего состояния автомобиля. Повторите вручную.");}};
+ CloudScreen cloud; AppGate gate;String restorePage="cloud",widgetAction="",widgetDevice="";boolean resumed=false;Dialog vehicleMapDialog;final Set<Dialog> dialogs=new HashSet<>();final Handler widgetTimer=new Handler(Looper.getMainLooper());final Runnable widgetTimeout=()->{if(!widgetAction.isEmpty()){widgetAction="";notice("Нет свежего состояния автомобиля. Повторите вручную.");}};
  final ContentObserver observer=new ContentObserver(new Handler(Looper.getMainLooper())) {
   @Override public void onChange(boolean self){if("inbox".equals(page))loadInbox();}
  };
@@ -135,7 +135,7 @@ public class MainActivity extends Activity {
  void clearSystemBack(){if(Build.VERSION.SDK_INT>=33&&systemBackCallback!=null){getOnBackInvokedDispatcher().unregisterOnBackInvokedCallback((android.window.OnBackInvokedCallback)systemBackCallback);systemBackCallback=null;}}
  @Override public void onBackPressed(){if(gate!=null&&gate.locked){widgetAction="";gate.cancelBiometric();finish();return;}if(!handleInternalBack())super.onBackPressed();}
  @Override protected void onResume(){super.onResume();resumed=true;syncSystemBack();if(gate!=null&&gate.locked){gate.show();gate.offerBiometric();return;}startUnlocked();updateSmsPermissionStatus();}
- @Override protected void onPause(){resumed=false;clearSystemBack();if(navigation!=null)navigation.settle();MotionUi.reset(contentHost);widgetTimer.removeCallbacks(widgetTimeout);dismissBanner();cancelHolds(getWindow().getDecorView());super.onPause();if(cloud!=null)cloud.pause();if(observing){getContentResolver().unregisterContentObserver(observer);observing=false;}}
+ @Override protected void onPause(){resumed=false;if(vehicleMapDialog!=null)vehicleMapDialog.dismiss();clearSystemBack();if(navigation!=null)navigation.settle();MotionUi.reset(contentHost);widgetTimer.removeCallbacks(widgetTimeout);dismissBanner();cancelHolds(getWindow().getDecorView());super.onPause();if(cloud!=null)cloud.pause();if(observing){getContentResolver().unregisterContentObserver(observer);observing=false;}}
  @Override protected void onDestroy(){clearSystemBack();if(gate!=null)gate.cancelBiometric();widgetTimer.removeCallbacks(widgetTimeout);super.onDestroy();if(cloud!=null)cloud.close();if(receiver!=null)unregisterReceiver(receiver);}
  void cancelHolds(View v){if(v instanceof HoldButton)((HoldButton)v).cancelHold();if(v instanceof android.view.ViewGroup){android.view.ViewGroup group=(android.view.ViewGroup)v;for(int i=0;i<group.getChildCount();i++)cancelHolds(group.getChildAt(i));}}
  void observe(){if(!observing&&granted(Manifest.permission.READ_SMS))try{getContentResolver().registerContentObserver(Telephony.Sms.CONTENT_URI,true,observer);observing=true;}catch(SecurityException ignored){}}
