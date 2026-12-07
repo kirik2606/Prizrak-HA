@@ -1,4 +1,4 @@
-# Политика безопасности RAK HA
+# Политика безопасности RAK HA (Remote Access Key · High Availability)
 
 Редакция 1 · 6 декабря 2026 г.
 

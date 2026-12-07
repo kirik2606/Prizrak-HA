@@ -1,4 +1,8 @@
-# RAK High Availability (RAK HA)
+# RAK HA
+
+**Remote Access Key · High Availability**
+
+RAK — Remote Access Key (ключ удалённого доступа). HA — High Availability, часть названия проекта, а не гарантия бесперебойной доступности.
 
 **Бесплатное независимое Android-приложение, совместимое с автомобильными сигнализациями Призрак.**
 

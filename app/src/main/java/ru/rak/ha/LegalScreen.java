@@ -30,7 +30,7 @@ final class LegalScreen {
   if(!required)a.settingsBack(()->a.settings());
   int from=a.root.getChildCount();
   a.root.addView(a.text("Независимый проект",20,MainActivity.TEXT));
-  a.root.addView(a.text("RAK HA — независимое приложение. Прямой режим Tecel предназначен для личного некоммерческого использования. Используйте только разрешённый доступ к своему автомобилю. Не полагайтесь на приложение как на единственное средство безопасности.",15,MainActivity.TEXT));
+  a.root.addView(a.text("RAK HA — Remote Access Key · High Availability. Независимое приложение. Прямой режим Tecel предназначен для личного некоммерческого использования. Используйте только разрешённый доступ к своему автомобилю. Не полагайтесь на приложение как на единственное средство безопасности.",15,MainActivity.TEXT));
   a.root.addView(a.text("Не запускайте двигатель в закрытых помещениях. Проверяйте фактическое состояние автомобиля после команд. Прямой режим Tecel использует неофициальный протокол.",14,MainActivity.WARN));
   a.wrapCard(from,"Важно",R.drawable.ic_guard_status);
   a.settingsEntry("Политика конфиденциальности","Данные, разрешения и сторонние сервисы",R.drawable.ic_lock,()->document(a,"Политика конфиденциальности","PRIVACY.md"));

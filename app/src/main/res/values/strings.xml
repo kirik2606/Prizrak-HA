@@ -1,1 +1,1 @@
-<resources><string name="app_name">RAK HA</string><color name="icon_background">#101923</color></resources>
+<resources><string name="app_name">RAK HA</string><string name="brand_expansion">Remote Access Key</string><string name="brand_ha">High Availability</string><color name="icon_background">#101923</color></resources>
