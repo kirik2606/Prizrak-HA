@@ -107,4 +107,12 @@ assert "BIOMETRIC_WEAK" not in gate+auth and "BIOMETRIC_STRONG" in gate and "BIO
 assert "new InputFilter.LengthFilter(4)" in (java / "SecretField.java").read_text()
 assert "tire(c,112,34,126,65)" in diagram and "rect(c,l,t,r,b,5,0xff000000)" in diagram
 assert "tests/audit_dependencies.py" in workflow
+# Exactly six default slots; alternatives cannot increase the number of views.
+hero_defaults = re.search(r'HERO_DEFAULTS=\{([^}]+)\}', cloud).group(1)
+assert len(re.findall(r'"[^"]+"', hero_defaults)) == 6
+assert "if(a.demo())return HERO_DEFAULTS.clone()" in cloud
+assert "HERO_ALTERNATES" in cloud and "for(int i=0;i<HERO_COUNT;i++)" in cloud
+assert "new CenteredGlyph(icon,a.dp(8))" in buttons
+assert "setIncludeFontPadding(false)" in buttons and "Gravity.CENTER" in buttons
+assert "fm.ascent=Math.min(original.ascent,t)" in buttons and "fm.descent=Math.max(original.descent,b)" in buttons
 print("RAK repository consistency checks passed")

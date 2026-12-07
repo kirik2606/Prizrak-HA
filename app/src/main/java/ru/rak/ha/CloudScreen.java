@@ -263,7 +263,9 @@ final class CloudScreen {
  String sensorUnit(String key){JSONObject s=states.get(exactSensor(key));JSONObject at=s==null?null:s.optJSONObject("attributes");return at==null?"":at.optString("unit_of_measurement","");}
  // User-chosen read-only metric slots; separate layout per source/vehicle and demo.
  static final String[] CAR_DEFAULTS={"battery_voltage","rpm","speed","temperature"};
- static final String[] HERO_DEFAULTS={"battery_voltage","fuel_level","odometer","temperature","engine_temperature","outside_temperature","gsm_level","speed"};
+ // Exactly six default slots. GSM and speed are alternatives, never extra cards.
+ static final String[] HERO_DEFAULTS={"battery_voltage","fuel_level","odometer","temperature","engine_temperature","outside_temperature"};
+ static final String[] HERO_ALTERNATES={"gsm_level","speed"};
  static final int HERO_COUNT=6;
  MetricHold carMetricHold,heroMetricHold;String heroLayoutKey="";
  final ArrayList<LinearLayout> heroCards=new ArrayList<>();final ArrayList<ImageView> heroIcons=new ArrayList<>();final ArrayList<TextView> heroValues=new ArrayList<>(),heroLabels=new ArrayList<>();
@@ -274,7 +276,7 @@ final class CloudScreen {
  JSONObject slotEntity(String key){JSONObject found=null;for(JSONObject e:entities.values()){String[] m=metric(e);if(!belongs(e)||m==null||!key.equals(m[0])||hiddenMetric(e))continue;if(found!=null)return null;found=e;}return found;}
  boolean slotAllowed(String[] m){return m!=null&&Integer.parseInt(m[2])<=5&&(Integer.parseInt(m[2])!=3||Arrays.asList("gps","satellites","latitude","longitude").contains(m[0]));}
  ArrayList<String> slotOptions(){ArrayList<String> out=new ArrayList<>();for(String[] m:METRICS)if(slotAllowed(m)&&slotEntity(m[0])!=null)out.add(m[0]);return out;}
- String[] heroDefaults(){String[] keys=new String[HERO_COUNT];ArrayList<String> order=new ArrayList<>();for(String k:HERO_DEFAULTS)if(slotEntity(k)!=null)order.add(k);for(String k:HERO_DEFAULTS)if(!order.contains(k))order.add(k);for(int i=0;i<HERO_COUNT;i++)keys[i]=order.get(i);return keys;}
+ String[] heroDefaults(){if(a.demo())return HERO_DEFAULTS.clone();String[] keys=new String[HERO_COUNT];ArrayList<String> order=new ArrayList<>();for(String k:HERO_DEFAULTS)if(slotEntity(k)!=null)order.add(k);for(String k:HERO_ALTERNATES)if(slotEntity(k)!=null)order.add(k);for(String k:HERO_DEFAULTS)if(!order.contains(k))order.add(k);for(int i=0;i<HERO_COUNT;i++)keys[i]=order.get(i);return keys;}
  String slotKey(boolean car,int i){String key=p.getString(slotPref(car,i),(car?CAR_DEFAULTS:heroDefaults())[i]);return slotAllowed(metricSpec(key))?key:(car?CAR_DEFAULTS:heroDefaults())[i];}
  String slotLabel(String key,boolean compact){if(compact){switch(key){case "battery_voltage":return "АКБ";case "rpm":return "Обороты";case "temperature":return "Салон";case "engine_temperature":return "Двигатель";case "outside_temperature":return "Улица";case "gsm_level":return "GSM";case "fuel_level":return "Топливо";case "odometer":return "Пробег";case "gps":return "GPS";case "central_lock":return "Замок";}}String[] m=metricSpec(key);return m==null?"Датчик":m[1];}
  boolean metricStale(){return !ready||!"on".equals(stateOf("binary_sensor","connection"))||(OnlineSettings.direct(p)&&!tecelFresh());}
