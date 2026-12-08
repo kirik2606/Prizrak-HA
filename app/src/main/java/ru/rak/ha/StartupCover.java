@@ -5,34 +5,37 @@ import android.graphics.drawable.Drawable;
 import android.os.SystemClock;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.ViewTreeObserver;
 import android.view.animation.DecelerateInterpolator;
 
 /** Opaque, theme-aware launch cover. Only whole loading cycles can reveal the dashboard. */
 final class StartupCover extends View {
- static final long CYCLE_MS=1200,FADE_MS=280;
+ static final long CYCLE_MS=1200,FADE_MS=280,LAYOUT_STABLE_MS=120;
  static final int MAX_CYCLES=5;
  static final float COMPOSITION_SCALE=1.30f;
  final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG);
  final Drawable shield,glass,ink,accent;
- final View hiddenContent;final int previousAccessibility;
+ final View hiddenContent;final FoldPanes panes;final int previousAccessibility;
+ ViewTreeObserver observedTree;long layoutStamp,stableSince;
+ final ViewTreeObserver.OnPreDrawListener layoutObserver=()->{sampleLayout(SystemClock.uptimeMillis());return true;};
  long cycleStart;int cycles;boolean ready,closing,disposed;float progress;
  final Runnable tick=new Runnable(){@Override public void run(){
   if(disposed||closing||!isAttachedToWindow())return;
   long now=SystemClock.uptimeMillis(),elapsed=now-cycleStart;
   if(elapsed>=CYCLE_MS){
    cycles++;progress=1;invalidate();
-   if(ready||cycles>=MAX_CYCLES){finish();return;}
+   if(layoutReady(now)||cycles>=MAX_CYCLES){finish();return;}
    cycleStart=now;progress=0;
   }else progress=elapsed/(float)CYCLE_MS;
   invalidate();if(MotionUi.enabled())postOnAnimation(this);else postDelayed(this,Math.max(1,CYCLE_MS-(now-cycleStart)));
  }};
- StartupCover(MainActivity a,View content){
-  super(a);hiddenContent=content;previousAccessibility=content.getImportantForAccessibility();content.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+ StartupCover(MainActivity a,View content,FoldPanes dashboard){
+  super(a);hiddenContent=content;panes=dashboard;previousAccessibility=content.getImportantForAccessibility();content.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
   shield=layer(R.drawable.ic_brand_fill,DesignTokens.tint(MainActivity.PANEL,MainActivity.ACCENT,8));
   glass=layer(R.drawable.ic_brand_glass,DesignTokens.tint(MainActivity.BG,MainActivity.ACCENT,22));
   ink=layer(R.drawable.ic_brand_text,MainActivity.TEXT);accent=layer(R.drawable.ic_brand_accent,MainActivity.ACCENT);
   setBackgroundColor(MainActivity.BG);setClickable(true);setFocusable(true);setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);
-  setContentDescription(a.getString(R.string.app_name)+". Загрузка данных");
+  setContentDescription(a.getString(R.string.app_name)+". Загрузка главного экрана");
  }
  static Drawable layer(android.content.Context c,int id,int color){Drawable d=c.getDrawable(id).mutate();d.setTint(color);return d;}
  Drawable layer(int id,int color){return layer(getContext(),id,color);}
@@ -40,10 +43,31 @@ final class StartupCover extends View {
   AppPalette p=AppPalette.read(c);
   return new android.graphics.drawable.LayerDrawable(new Drawable[]{layer(c,R.drawable.ic_brand_fill,DesignTokens.tint(p.panel,p.accent,8)),layer(c,R.drawable.ic_brand_glass,DesignTokens.tint(p.bg,p.accent,22)),layer(c,R.drawable.ic_brand_text,p.text),layer(c,R.drawable.ic_brand_accent,p.accent)});
  }
- void rendered(boolean complete){ready=complete;}
- @Override protected void onAttachedToWindow(){super.onAttachedToWindow();cycleStart=SystemClock.uptimeMillis();progress=0;cycles=0;if(MotionUi.enabled())postOnAnimation(tick);else postDelayed(tick,CYCLE_MS);}
- @Override protected void onDetachedFromWindow(){disposed=true;removeCallbacks(tick);animate().cancel();hiddenContent.setImportantForAccessibility(previousAccessibility);super.onDetachedFromWindow();}
- void finish(){if(closing||disposed)return;closing=true;removeCallbacks(tick);if(!MotionUi.enabled()){stop();return;}animate().alpha(0f).setDuration(FADE_MS).setInterpolator(new DecelerateInterpolator()).withEndAction(this::stop).start();}
+ // Local rendering only: no server, sensor, connection or authentication state.
+ void rendered(){ready=true;}
+ boolean measured(){
+  return ready&&hiddenContent.isAttachedToWindow()&&hiddenContent.isLaidOut()&&!hiddenContent.isLayoutRequested()
+    &&panes.isAttachedToWindow()&&panes.isLaidOut()&&!panes.isLayoutRequested()&&!panes.layoutKey.isEmpty()
+    &&panes.getWidth()>0&&panes.getHeight()>0&&panes.controls.getWidth()>0&&panes.controls.getHeight()>0
+    &&panes.sensors.getWidth()>0&&panes.sensors.getHeight()>0;
+ }
+ static long geometry(View v,long hash){
+  hash=31*hash+v.getVisibility();if(v.getVisibility()!=View.VISIBLE)return hash;
+  hash=31*hash+v.getLeft();hash=31*hash+v.getTop();hash=31*hash+v.getRight();hash=31*hash+v.getBottom();
+  if(v instanceof ViewGroup){ViewGroup group=(ViewGroup)v;hash=31*hash+group.getChildCount();for(int i=0;i<group.getChildCount();i++)hash=geometry(group.getChildAt(i),hash);}
+  return hash;
+ }
+ void sampleLayout(long now){
+  if(closing||disposed||!measured()){stableSince=0;return;}
+  long next=geometry(hiddenContent,17);
+  if(stableSince==0||layoutStamp!=next){layoutStamp=next;stableSince=now;}
+ }
+ boolean layoutReady(long now){sampleLayout(now);return stableSince>0&&now-stableSince>=LAYOUT_STABLE_MS;}
+ void removeLayoutObserver(){if(observedTree!=null&&observedTree.isAlive())observedTree.removeOnPreDrawListener(layoutObserver);observedTree=null;}
+
+ @Override protected void onAttachedToWindow(){super.onAttachedToWindow();stableSince=0;observedTree=getViewTreeObserver();observedTree.addOnPreDrawListener(layoutObserver);cycleStart=SystemClock.uptimeMillis();progress=0;cycles=0;if(MotionUi.enabled())postOnAnimation(tick);else postDelayed(tick,CYCLE_MS);}
+ @Override protected void onDetachedFromWindow(){disposed=true;removeCallbacks(tick);removeLayoutObserver();animate().cancel();hiddenContent.setImportantForAccessibility(previousAccessibility);super.onDetachedFromWindow();}
+ void finish(){if(closing||disposed)return;closing=true;removeCallbacks(tick);removeLayoutObserver();if(!MotionUi.enabled()){stop();return;}animate().alpha(0f).setDuration(FADE_MS).setInterpolator(new DecelerateInterpolator()).withEndAction(this::stop).start();}
  void stop(){if(disposed)return;disposed=true;removeCallbacks(tick);animate().cancel();hiddenContent.setImportantForAccessibility(previousAccessibility);if(getParent() instanceof ViewGroup)((ViewGroup)getParent()).removeView(this);}
  void fill(int color){paint.setShader(null);paint.setStyle(Paint.Style.FILL);paint.setColor(color);}
  void label(Canvas c,String s,float size,float y,int color,boolean bold){
@@ -67,6 +91,6 @@ final class StartupCover extends View {
   c.save();Path clip=new Path();clip.addRoundRect(bar,2.5f,2.5f,Path.Direction.CW);c.clipPath(clip);
   paint.setShader(new LinearGradient(left,0,left+segment,0,new int[]{tone&0xffffff,tone,tone&0xffffff},new float[]{0,.58f,1},Shader.TileMode.CLAMP));
   c.drawRect(left,114,left+segment,119,paint);paint.setShader(null);c.restore();
-  label(c,"Загрузка данных",13,145,MainActivity.MUTED,false);c.restore();
+  label(c,"Загрузка экрана",13,145,MainActivity.MUTED,false);c.restore();
  }
 }

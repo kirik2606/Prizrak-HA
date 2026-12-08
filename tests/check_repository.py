@@ -186,4 +186,16 @@ assert 'progress("APK скачан и проверен",n,declared,rate)' in upd
 assert 'SystemClock.elapsedRealtime()-readyDisplayAt>=900' in updates
 assert 'SystemClock.elapsedRealtime()-dailyReadyAt<900' in updates
 assert "handler.postDelayed(this,100)" in updates
+# Startup readiness is local geometry, not network/telemetry availability.
+startup = (java / "StartupCover.java").read_text()
+assert "CYCLE_MS=1200,FADE_MS=280,LAYOUT_STABLE_MS=120" in startup and "MAX_CYCLES=5" in startup
+assert "if(layoutReady(now)||cycles>=MAX_CYCLES)" in startup
+assert "void rendered(){ready=true;}" in startup and "startup.rendered();" in cloud
+assert "startupSnapshotReady" not in cloud
+assert "panes.isLaidOut()" in startup and "!panes.layoutKey.isEmpty()" in startup
+assert "geometry(hiddenContent,17)" in startup and "now-stableSince>=LAYOUT_STABLE_MS" in startup
+assert "addOnPreDrawListener(layoutObserver)" in startup and "removeOnPreDrawListener(layoutObserver)" in startup
+assert "removeCallbacks(tick);removeLayoutObserver();" in startup
+assert "if(reload)showStartup();" in cloud
+assert 'if(a.demo()||startupSeen)return;' in cloud and "RESUME_COVER_IDLE_MS=30000" in cloud
 print("RAK repository consistency checks passed")
