@@ -288,3 +288,5 @@ jobs:
           cache-disabled: true
           dependency-graph: generate-and-submit
           dependency-graph-include-configurations: 'releaseRuntimeClasspath'
+
+# 4.6.1: retry after synchronizing bundled privacy document.
