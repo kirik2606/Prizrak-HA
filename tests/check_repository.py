@@ -198,4 +198,11 @@ assert "addOnPreDrawListener(layoutObserver)" in startup and "removeOnPreDrawLis
 assert "removeCallbacks(tick);removeLayoutObserver();" in startup
 assert "if(reload)showStartup();" in cloud
 assert 'if(a.demo()||startupSeen)return;' in cloud and "RESUME_COVER_IDLE_MS=30000" in cloud
+# Pure Java feature checks: no credentials, network or vehicle access.
+import subprocess
+import tempfile
+with tempfile.TemporaryDirectory() as output:
+    subprocess.run(["javac", "-d", output, str(java / "HistoryLogic.java"), str(java / "ServicePolicy.java"), str(root / "tests/HistoryChecks.java"), str(root / "tests/ServiceChecks.java")], check=True)
+    for check in ("HistoryChecks", "ServiceChecks"):
+        subprocess.run(["java", "-cp", output, "ru.rak.ha." + check], check=True)
 print("RAK repository consistency checks passed")

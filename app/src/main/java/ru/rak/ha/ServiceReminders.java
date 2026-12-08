@@ -1,0 +1,19 @@
+package ru.rak.ha;
+
+import android.content.*;
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.util.*;
+import org.json.*;
+
+/** Only reminder settings, never historical odometer values or server records. */
+final class ServiceReminders {
+ final SharedPreferences prefs;final String key;
+ static final class Item {
+  String id=UUID.randomUUID().toString(),name="";BigDecimal target;LocalDate date;boolean completed;long snooze;
+  int reason(BigDecimal odo){return ServicePolicy.reason(target,date,odo,LocalDate.now(),completed,snooze,System.currentTimeMillis());}
+ }
+ ServiceReminders(Context c,String scope){prefs=c.getSharedPreferences("service_reminders",0);key=scope;}
+ List<Item> read(){ArrayList<Item> result=new ArrayList<>();try{JSONArray a=new JSONArray(prefs.getString(key,"[]"));for(int i=0;i<a.length()&&result.size()<ServicePolicy.LIMIT;i++){try{JSONObject o=a.getJSONObject(i);Item v=new Item();v.id=o.getString("id");v.name=o.getString("name");String target=o.optString("target",""),date=o.optString("date","");if(!target.isEmpty())v.target=ServicePolicy.kilometers(target,"km");if(!date.isEmpty())v.date=LocalDate.parse(date);v.completed=o.optBoolean("completed");v.snooze=o.optLong("snooze",0);if(!v.name.trim().isEmpty()&&(v.target!=null||v.date!=null))result.add(v);}catch(Exception ignored){}}}catch(Exception ignored){}return result;}
+ boolean save(List<Item> list){if(list.size()>ServicePolicy.LIMIT)return false;try{JSONArray a=new JSONArray();for(Item v:list)a.put(new JSONObject().put("id",v.id).put("name",v.name).put("target",v.target==null?"":v.target.toPlainString()).put("date",v.date==null?"":v.date.toString()).put("completed",v.completed).put("snooze",v.snooze));return prefs.edit().putString(key,a.toString()).commit();}catch(Exception e){return false;}}
+}
