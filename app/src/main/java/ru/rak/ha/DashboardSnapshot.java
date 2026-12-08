@@ -1,0 +1,41 @@
+package ru.rak.ha;
+
+import android.content.SharedPreferences;
+import org.json.*;
+import java.util.*;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+
+/** Display-only last known snapshot. Never copied into the live command model. */
+final class DashboardSnapshot {
+ final LinkedHashMap<String,JSONObject> entities=new LinkedHashMap<>(),values=new LinkedHashMap<>();
+ String scope="",name="";long time;String serialized="";
+ String key(CloudScreen c){
+  if(c.a.demo()||c.selected.isEmpty())return "";
+  boolean direct=OnlineSettings.direct(c.p);String identity=c.metricScope()+":"+c.p.getString(direct?"tecel_cipher":"cloud_cipher","")+":"+(direct?"":c.p.getString("cloud_url",""));
+  try{byte[] hash=MessageDigest.getInstance("SHA-256").digest(identity.getBytes(StandardCharsets.UTF_8));StringBuilder k=new StringBuilder();for(byte b:hash)k.append(String.format(Locale.ROOT,"%02x",b&255));return k.toString();}catch(Exception e){return "";}
+ }
+ SharedPreferences prefs(CloudScreen c){return c.a.getSharedPreferences("dashboard_snapshot",0);}
+ void load(CloudScreen c){
+  String next=key(c);if(next.equals(scope))return;scope=next;entities.clear();values.clear();name="";time=0;serialized="";
+  if(scope.isEmpty())return;
+  try{serialized=prefs(c).getString(scope,"");JSONObject root=new JSONObject(serialized);name=root.optString("name","");time=root.optLong("time",0);JSONArray rows=root.getJSONArray("rows");
+   for(int i=0;i<rows.length();i++){JSONObject row=rows.getJSONObject(i),e=row.getJSONObject("entity"),s=row.optJSONObject("state");String id=e.optString("entity_id");if(!id.isEmpty()&&c.dashboardSensor(e)){entities.put(id,e);if(s!=null&&c.valid(s.optString("state","")))values.put(id,s);}}
+  }catch(Exception ignored){entities.clear();values.clear();name="";time=0;serialized="";}
+ }
+ void sync(CloudScreen c){
+  load(c);if(scope.isEmpty()||!c.ready)return;
+  // A ready registry is complete; only its user-visible members can survive.
+  LinkedHashMap<String,JSONObject> next=new LinkedHashMap<>();
+  try{for(JSONObject e:c.entities.values())if(c.dashboardSensor(e)){
+   String id=e.optString("entity_id");JSONObject clean=c.obj("entity_id",id,"device_id",e.optString("device_id"),"unique_id",e.optString("unique_id"),"platform",e.optString("platform"),"name",e.optString("name",""),"original_name",e.optString("original_name",""));next.put(id,clean);
+   JSONObject s=c.states.get(id);if(s==null||!c.valid(s.optString("state","")))continue;
+   JSONObject at=s.optJSONObject("attributes");JSONObject attr=c.obj("unit_of_measurement",at==null?"":at.optString("unit_of_measurement",""),"friendly_name",at==null?"":at.optString("friendly_name",""));
+   values.put(id,c.obj("entity_id",id,"state",s.optString("state"),"last_updated",s.optString("last_updated",""),"attributes",attr));
+  }
+  entities.clear();entities.putAll(next);values.keySet().retainAll(next.keySet());name=c.display(c.selected);if(c.last>0&&!values.isEmpty())time=c.last;
+  JSONArray rows=new JSONArray();for(Map.Entry<String,JSONObject> entry:entities.entrySet()){JSONObject row=c.obj("entity",entry.getValue());JSONObject state=values.get(entry.getKey());if(state!=null)row.put("state",state);rows.put(row);}
+  String json=c.obj("name",name,"time",time,"rows",rows).toString();if(!json.equals(serialized)){serialized=json;prefs(c).edit().putString(scope,json).apply();}
+  }catch(Exception ignored){}
+ }
+}

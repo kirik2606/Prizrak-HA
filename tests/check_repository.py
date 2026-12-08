@@ -124,6 +124,7 @@ assert 'Integer.parseInt(m[2])<=5' in cloud
 assert 'c.dashboardSensor(e)' in (java / "HistoryScreen.java").read_text()
 assert 'c.dashboardSensor(entity)' in (java / "HistoryClient.java").read_text()
 assert 'if(dashboardSensor(e))ss.add(e)' in cloud and 'if(m==null)return 7' in cloud
+assert 'for(JSONObject e:displayEntities())if(dashboardSensor(e))ss.add(e)' in cloud
 assert 'for(int group=0;group<DASHBOARD_GROUPS.length;group++)' in cloud
 assert 'if(s==null||!valid(s.optString("state","")))return "—"' in cloud
 assert 'if(group==0&&n>0)' in cloud and 'animateMetric(val,"all:"+id,muted)' in cloud
@@ -200,8 +201,17 @@ assert "panes.isLaidOut()" in startup and "!panes.layoutKey.isEmpty()" in startu
 assert "geometry(hiddenContent,17)" in startup and "now-stableSince>=LAYOUT_STABLE_MS" in startup
 assert "addOnPreDrawListener(layoutObserver)" in startup and "removeOnPreDrawListener(layoutObserver)" in startup
 assert "removeCallbacks(tick);removeLayoutObserver();" in startup
-assert "if(reload)showStartup();" in cloud
+assert "if(reload&&!hasDisplayCache())showStartup();" in cloud
 assert 'if(a.demo()||startupSeen)return;' in cloud and "RESUME_COVER_IDLE_MS=30000" in cloud
+# Last-known snapshots are display-only and do not enter command state.
+snapshot = (java / "DashboardSnapshot.java").read_text()
+assert "c.dashboardSensor(e)" in snapshot and "values.keySet().retainAll(next.keySet())" in snapshot
+assert "c.states.put" not in snapshot and "c.entities.put" not in snapshot
+assert 'if(!ready||!"on".equals(stateOf("binary_sensor","connection")))' in cloud
+assert 'setFixedView(content)' in (java / "HistoryScreen.java").read_text()
+assert 'new ListView(a)' in (java / "HistoryScreen.java").read_text()
+assert '"Показать ещё' not in (java / "HistoryScreen.java").read_text()
+assert '"vehicle:local:"' in (java / "ServiceReminders.java").read_text()
 # Pure Java feature checks: no credentials, network or vehicle access.
 import subprocess
 import tempfile
