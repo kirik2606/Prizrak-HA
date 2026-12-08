@@ -15,7 +15,7 @@ final class ServicePolicy {
    if("m".equals(u)||"м".equals(u))return n.movePointLeft(3);
   }catch(RuntimeException ignored){}return null;
  }
- static BigDecimal odometer(String state,String unit,boolean verifiedPrizrak){return kilometers(state,verifiedPrizrak&&(unit==null||unit.trim().isEmpty()||"null".equalsIgnoreCase(unit))?"km":unit);}
+ static BigDecimal odometer(String state,String unit,boolean verifiedPrizrak){return kilometers(state,verifiedPrizrak&&(unit==null||unit.trim().isEmpty()||"null".equalsIgnoreCase(unit)||"none".equalsIgnoreCase(unit))?"km":unit);}
  static boolean validTarget(BigDecimal target,BigDecimal known){return target==null||known==null||target.compareTo(known)>=0;}
  static boolean validDate(LocalDate date,LocalDate today){return date==null||!date.isBefore(today);}
  static int reason(BigDecimal target,LocalDate date,BigDecimal odometer,LocalDate today,boolean completed,long snooze,long now){

@@ -5,6 +5,7 @@ import java.util.*;
 
 /** Display-only transforms of recorded HA samples. No interpolation or persistence. */
 final class HistoryLogic {
+ static String nativeUnit(String key){switch(key){case "odometer":return "km";case "battery_voltage":return "V";case "fuel_level":return "L";case "rpm":return "RPM";case "temperature":case "outside_temperature":case "engine_temperature":return "°C";case "speed":case "gnss_speed":return "km/h";case "gsm_level":return "%";case "altitude":return "m";case "latitude":case "longitude":case "azimuth":return "°";default:return "";}}
  static final class Point {
   final long time; final String state,unit;
   Point(long t,String s,String u){time=t;state=s==null?"":s;unit=u==null?"":u;}

@@ -6,7 +6,7 @@ import java.time.LocalDate;
 import java.util.*;
 import org.json.*;
 
-/** Local reminder settings and one last known odometer per vehicle/source. */
+/** One local vehicle service list shared by HA/Tecel; demo remains isolated. */
 final class ServiceReminders {
  final SharedPreferences prefs;final String key;
  static final class Item {
@@ -14,7 +14,7 @@ final class ServiceReminders {
   int reason(BigDecimal odo){return ServicePolicy.reason(target,date,odo,LocalDate.now(),completed,snooze,System.currentTimeMillis(),triggered);}
  }
  ServiceReminders(Context c,String scope){prefs=c.getSharedPreferences("service_reminders",0);key=scope;}
- static String sharedScope(CloudScreen c){if(c.a.demo())return c.metricScope();String scope="vehicle:local:";ServiceReminders shared=new ServiceReminders(c.a,scope);shared.migrate(c.metricScope());for(String entry:new ArrayList<>(shared.prefs.getAll().keySet())){String legacy=entry.endsWith(":last_odometer")?entry.substring(0,entry.length()-"last_odometer".length()):entry;if((legacy.startsWith("ha:")||legacy.startsWith("tecel:"))&&legacy.endsWith(":"))shared.migrate(legacy);}return scope;}
+ static String sharedScope(CloudScreen c){if(c.a.demo())return c.metricScope();String scope="vehicle:local:";ServiceReminders shared=new ServiceReminders(c.a,scope);if(shared.prefs.getBoolean("local_migration_done",false))return scope;shared.migrate(c.metricScope());for(String entry:new ArrayList<>(shared.prefs.getAll().keySet())){String legacy=entry.endsWith(":last_odometer")?entry.substring(0,entry.length()-"last_odometer".length()):entry;if((legacy.startsWith("ha:")||legacy.startsWith("tecel:"))&&legacy.endsWith(":"))shared.migrate(legacy);}shared.prefs.edit().putBoolean("local_migration_done",true).apply();return scope;}
  void migrate(String legacy){if(key.equals(legacy)||prefs.getBoolean(key+"migrated:"+legacy,false))return;ServiceReminders old=new ServiceReminders(prefs,legacy);List<Item> all=read();for(Item item:old.read()){Item same=null;for(Item current:all)if(current.id.equals(item.id)||current.name.equals(item.name)&&Objects.equals(current.target,item.target)&&Objects.equals(current.date,item.date)){same=current;break;}if(same==null)all.add(item);else{same.completed|=item.completed;same.snooze=Math.max(same.snooze,item.snooze);same.triggered|=item.triggered;}}if(!save(all))return;long at=old.prefs.getLong(legacy+"odometer_time",0);if(at>prefs.getLong(key+"odometer_time",0))rememberOdometer(old.lastOdometer(),at);prefs.edit().putBoolean(key+"migrated:"+legacy,true).apply();}
  private ServiceReminders(SharedPreferences prefs,String scope){this.prefs=prefs;key=scope;}
  BigDecimal lastOdometer(){return ServicePolicy.kilometers(prefs.getString(key+"last_odometer",""),"km");}
