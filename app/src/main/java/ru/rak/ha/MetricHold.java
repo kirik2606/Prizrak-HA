@@ -17,7 +17,7 @@ final class MetricHold implements View.OnTouchListener {
   switch(e.getActionMasked()){
    case MotionEvent.ACTION_DOWN:cancel();int i=hit.slot(v,e.getX(),e.getY());if(i<0)return true;target=v;slot=i;pointer=e.getPointerId(0);x=e.getX();y=e.getY();began=SystemClock.uptimeMillis();v.postDelayed(deadline,HOLD_MS);return true;
    case MotionEvent.ACTION_MOVE:if(target==v&&!fired){int j=e.findPointerIndex(pointer);float slop=ViewConfiguration.get(v.getContext()).getScaledTouchSlop();if(j<0||Math.abs(e.getX(j)-x)>slop||Math.abs(e.getY(j)-y)>slop||hit.slot(v,e.getX(j),e.getY(j))!=slot)cancel();}return true;
-   case MotionEvent.ACTION_UP:if(target==v&&!fired&&tap!=null&&SystemClock.uptimeMillis()-began<HOLD_MS&&hit.slot(v,e.getX(),e.getY())==slot&&v.hasWindowFocus()){int chosen=slot;cancel();tap.open(chosen);return true;}cancel();return true;
+   case MotionEvent.ACTION_UP:if(target==v&&!fired&&tap!=null&&SystemClock.uptimeMillis()-began<HOLD_MS&&hit.slot(v,e.getX(),e.getY())==slot&&Math.abs(e.getX()-x)<=ViewConfiguration.get(v.getContext()).getScaledTouchSlop()&&Math.abs(e.getY()-y)<=ViewConfiguration.get(v.getContext()).getScaledTouchSlop()&&v.hasWindowFocus()){int chosen=slot;cancel();tap.open(chosen);return true;}cancel();return true;
     case MotionEvent.ACTION_CANCEL:case MotionEvent.ACTION_POINTER_DOWN:case MotionEvent.ACTION_POINTER_UP:cancel();return true;
   }return target==v;
  }

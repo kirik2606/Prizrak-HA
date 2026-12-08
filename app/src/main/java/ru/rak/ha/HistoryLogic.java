@@ -25,13 +25,13 @@ final class HistoryLogic {
   Event(long t,boolean e,boolean v){time=t;engine=e;on=v;}
  }
  static List<Event> transitions(List<Point> input,boolean engine){
-  ArrayList<Event> out=new ArrayList<>();int before=-1;
+  ArrayList<Event> out=new ArrayList<>();int before=-1;long previous=Long.MIN_VALUE;String previousUnit=null;
   for(Point p:input){
    int next=-1;
    if(engine){BigDecimal n=p.number();if(n!=null&&n.signum()>=0)next=n.signum()>0?1:0;}
    else if("on".equals(p.state))next=1;else if("off".equals(p.state))next=0;
-   if(before>=0&&next>=0&&before!=next)out.add(new Event(p.time,engine,next==1));
-   before=next;
+   if(before>=0&&next>=0&&before!=next&&p.time>previous&&(!engine||p.unit.equals(previousUnit)))out.add(new Event(p.time,engine,next==1));
+   before=next;previous=p.time;previousUnit=p.unit;
   }return out;
  }
 }
