@@ -20,6 +20,7 @@ public final class HistoryChecks {
   long first=b.next();check(first==21600000L&&b.percent()==0);Map<String,List<HistoryLogic.Point>> part=new HashMap<>();part.put("s",Arrays.asList(p(0,"12","V"),p(first,"13","V")));check(b.accept(part,0,first)&&b.percent()==25);
   long second=b.next();part.put("s",Arrays.asList(p(first,"13","V"),p(first+1,"14","V")));check(b.accept(part,first,second)&&b.data.get("s").size()==3&&b.percent()==50);
   check(!b.accept(part,first,second));check(b.split()&&b.next()-b.cursor==10800000L);check(b.accept(Collections.emptyMap(),b.cursor,b.next()));check(b.data.get("s").get(3).synthetic&&!b.data.get("s").get(3).known());
+  List<HistoryLogic.Event> synthetic=HistoryLogic.transitions(Arrays.asList(p(0,"off",""),new HistoryLogic.Point(1,"on","",true),p(2,"off","")),false);check(synthetic.size()==1&&synthetic.get(0).time==2);
   System.out.println("History checks passed");
  }
 }

@@ -68,10 +68,11 @@ final class HistoryLogic {
    Map<String,List<Point>> pending=new LinkedHashMap<>();int added=0;
    for(Map.Entry<String,List<Point>> entry:data.entrySet()){
     List<Point> current=entry.getValue(),incoming=part.getOrDefault(entry.getKey(),Collections.emptyList());ArrayList<Point> extra=new ArrayList<>();Point prev=current.isEmpty()?null:current.get(current.size()-1);
+    if(from!=start&&!incoming.isEmpty()&&incoming.get(0).time>from&&prev!=null&&prev.known()){prev=new Point(from,"unknown",prev.unit,true);extra.add(prev);}
     // Initial state supplied by Recorder establishes continuity, but is not a new event.
     for(Point point:incoming){
      if(point.time>to)continue;
-     if(point.time<from&&from!=start){if(prev!=null&&sameState(prev,point))continue;point=new Point(from,point.state,point.unit);}
+     if(point.time<from&&from!=start){if(prev!=null&&sameState(prev,point))continue;point=new Point(from,point.state,point.unit,true);}
      if(prev!=null&&(point.time<prev.time||sameState(prev,point)&&(point.time==prev.time||point.time==from&&from!=start)))continue;
      extra.add(point);prev=point;
     }
@@ -94,7 +95,7 @@ final class HistoryLogic {
    int next=-1;
    if(engine){BigDecimal n=p.number();if(n!=null&&n.signum()>=0)next=n.signum()>0?1:0;}
    else if("on".equals(p.state))next=1;else if("off".equals(p.state))next=0;
-   if(before>=0&&next>=0&&before!=next&&p.time>previous&&(!engine||p.unit.equals(previousUnit)))out.add(new Event(p.time,engine,next==1));
+   if(!p.synthetic&&before>=0&&next>=0&&before!=next&&p.time>previous&&(!engine||p.unit.equals(previousUnit)))out.add(new Event(p.time,engine,next==1));
    before=next;previous=p.time;previousUnit=p.unit;
   }return out;
  }

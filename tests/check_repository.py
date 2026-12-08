@@ -212,6 +212,15 @@ assert 'setFixedView(content)' in (java / "HistoryScreen.java").read_text()
 assert 'new ListView(a)' in (java / "HistoryScreen.java").read_text()
 assert '"Показать ещё' not in (java / "HistoryScreen.java").read_text()
 assert '"vehicle:local:"' in (java / "ServiceReminders.java").read_text()
+# Incremental read-only history and shared dialog spacing.
+history = (java / "HistoryScreen.java").read_text()
+history_client = (java / "HistoryClient.java").read_text()
+history_chart = (java / "HistoryChart.java").read_text()
+assert "HistoryLogic.Batch" in history and "cache.clear()" in history and "attempt<2" in history and "batch.split()" in history
+assert "batch.cursor" in history and "retryable(Exception e)" in history_client and "TooLarge" in history_client
+assert "coveredEnd" in history_chart and "DashPathEffect" in history_chart and "ACTION_MOVE" in history_chart
+assert '"min: "' in history_chart and '"avg: "' in history_chart and '"    max: "' in history_chart
+assert "spaceButtons(a,card)" in dialog and "narrowActions" in dialog and "DesignTokens.GAP" in dialog
 # Pure Java feature checks: no credentials, network or vehicle access.
 import subprocess
 import tempfile

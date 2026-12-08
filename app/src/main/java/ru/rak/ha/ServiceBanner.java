@@ -21,7 +21,7 @@ final class ServiceBanner {
   for(ServiceReminders.Item v:items){int due=v.reason(odo);if(due==0)continue;
    LinearLayout box=a.vertical();ImageView icon=new ImageView(a);icon.setImageResource(R.drawable.ic_service);icon.setColorFilter(MainActivity.WARN);LinearLayout.LayoutParams ip=new LinearLayout.LayoutParams(a.dp(32),a.dp(32));ip.gravity=Gravity.CENTER_HORIZONTAL;box.addView(icon,ip);TextView title=a.text(v.name,19,MainActivity.TEXT);title.setTypeface(null,android.graphics.Typeface.BOLD);box.addView(title);
    String detail=ServiceScreen.reason(due)+(v.target!=null&&(due&1)!=0?" · "+ServiceScreen.km(v.target)+" км":"")+(v.date!=null&&(due&2)!=0?" · "+ServiceScreen.date(v.date):"");box.addView(a.text(detail,14,MainActivity.MUTED));
-   Button done=a.button("Выполнено",true),later=a.button("Отложить на 24 часа",false);box.addView(done);box.addView(later);
+   Button done=a.button("Выполнено",true),later=a.button("Отложить на 24 часа",false);box.addView(done,new LinearLayout.LayoutParams(-1,-2));LinearLayout.LayoutParams laterParams=new LinearLayout.LayoutParams(-1,-2);laterParams.topMargin=a.dp(DesignTokens.GAP);box.addView(later,laterParams);
    shownScope=scope;Dialog active=new UiDialog(a).setTitle("Сервисное напоминание").setView(box).show();dialog=active;active.setCancelable(false);active.setCanceledOnTouchOutside(false);active.setOnDismissListener(d->{a.dialogs.remove(active);if(dialog==active)dialog=null;c.queue();});
    done.setOnClickListener(w->act(scope,v.id,true));later.setOnClickListener(w->act(scope,v.id,false));return;
   }

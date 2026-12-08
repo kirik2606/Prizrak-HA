@@ -45,7 +45,7 @@ final class HistoryScreen {
   if(HistoryClient.splittable(error)&&batch.split()){showProgress("Уменьшаем интервал · "+batch.percent()+"%",true);fetchNext(seq,0);return;}
   stopLoading(seq,HistoryClient.errorText(error));
  }
- void stopLoading(int seq,String text){if(seq!=request||!valid())return;showProgress(text+(batch!=null&&batch.cursor>batch.start?" · загружено "+batch.percent()+"%":""),false);retry.setVisibility(View.VISIBLE);retry.setOnClickListener(v->{if(!valid()||seq!=request||batch==null)return;showProgress("Загрузка истории · "+batch.percent()+"%",true);fetchNext(seq,0);});}
+ void stopLoading(int seq,String text){if(seq!=request||!valid())return;showProgress(text+(batch!=null&&batch.cursor>batch.start?" · загружено "+batch.percent()+"%":""),false);retry.setVisibility(View.VISIBLE);retry.setOnClickListener(v->{if(!valid()||seq!=request||batch==null||call!=null)return;showProgress("Загрузка истории · "+batch.percent()+"%",true);fetchNext(seq,0);});}
  String date(long time,String pattern){return new SimpleDateFormat(pattern,Locale.getDefault()).format(new Date(time));}
  static final class Row {final String label,when;final int icon,tint;Row(String label,String when,int icon,int tint){this.label=label;this.when=when;this.icon=icon;this.tint=tint;}}
  void entry(String label,long time,String[] day,int icon,int tint){if(time<start||time>end)return;String key=date(time,"dd.MM.yyyy");if(!key.equals(day[0])){day[0]=key;rows.add(new Row(key,"",0,MainActivity.ACCENT));}rows.add(new Row(label,date(time,journal?"HH:mm":"HH:mm:ss"),icon,tint));}
