@@ -16,8 +16,11 @@ final class ServicePolicy {
   }catch(RuntimeException ignored){}return null;
  }
  static int reason(BigDecimal target,LocalDate date,BigDecimal odometer,LocalDate today,boolean completed,long snooze,long now){
+  return reason(target,date,odometer,today,completed,snooze,now,0);
+ }
+ static int reason(BigDecimal target,LocalDate date,BigDecimal odometer,LocalDate today,boolean completed,long snooze,long now,int latched){
   if(completed||snooze>now)return 0;
-  int result=0;if(target!=null&&odometer!=null&&odometer.compareTo(target)>=0)result|=1;
+  int result=latched&3;if(target!=null&&odometer!=null&&odometer.compareTo(target)>=0)result|=1;
   if(date!=null&&!today.isBefore(date))result|=2;return result;
  }
 }

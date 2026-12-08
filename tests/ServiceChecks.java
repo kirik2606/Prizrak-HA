@@ -15,6 +15,10 @@ public final class ServiceChecks {
   check(ServicePolicy.kilometers("1","mi").compareTo(new BigDecimal("1.609344"))==0);
   check(ServicePolicy.kilometers("1000","m").compareTo(BigDecimal.ONE)==0);
   check(ServicePolicy.kilometers("unknown","km")==null&&ServicePolicy.kilometers("42","")==null&&ServicePolicy.kilometers("-1","km")==null);
+  check(ServicePolicy.reason(target,future,null,today,false,0,1,1)==1);
+  check(ServicePolicy.reason(target,future,null,today,false,ServicePolicy.SNOOZE_MS,1,1)==0);
+  check(ServicePolicy.reason(target,future,null,today,false,ServicePolicy.SNOOZE_MS,ServicePolicy.SNOOZE_MS,1)==1);
+  check(ServicePolicy.reason(target,past,null,today,true,0,1,3)==0);
   System.out.println("Service checks passed");
  }
 }
