@@ -24,7 +24,7 @@ final class HistoryLogic {
   * HA state is held until the next sample, bounded by the bucket. No extrapolation before first sample. */
  static final class Bucket {
   final long from,to; double min=Double.POSITIVE_INFINITY,max=Double.NEGATIVE_INFINITY,weighted=0,weight=0,last;
-  int count;
+  int count;boolean gap;
   Bucket(long from,long to){this.from=from;this.to=to;}
   void add(double n,long duration){min=Math.min(min,n);max=Math.max(max,n);last=n;count++;if(duration>0){weighted+=n*duration;weight+=duration;}}
   double mean(){return weight>0?weighted/weight:last;}
@@ -36,12 +36,18 @@ final class HistoryLogic {
    long to=Math.min(end,next);if(to<=from)break;out.add(new Bucket(from,to));from=to;
   }
   int j=0;for(int i=0;i<input.size()&&j<out.size();i++){
-   Point point=input.get(i);if(point.time<start||point.time>end)continue;
-   while(j+1<out.size()&&point.time>=out.get(j).to)j++;
-   Bucket b=out.get(j);if(point.time<b.from||point.time>b.to)continue;
-   BigDecimal n=point.number();if(n==null)continue;
-   long until=i+1<input.size()?Math.min(b.to,input.get(i+1).time):point.time;
-   b.add(n.doubleValue(),Math.max(0,until-point.time));
+   Point point=input.get(i);if(point.time>end)break;
+   long until=i+1<input.size()?Math.min(end,input.get(i+1).time):end;
+   if(until<start)continue;
+   long cursor=Math.max(start,point.time);BigDecimal n=point.number();
+   while(j+1<out.size()&&cursor>=out.get(j).to)j++;
+   for(int k=j;k<out.size();k++){
+    Bucket b=out.get(k);long a=Math.max(cursor,b.from),z=Math.min(until,b.to);
+    if(z>a||point.time>=b.from&&point.time<b.to&&point.time==until||point.time==end&&b.to==end){
+     if(n==null)b.gap=true;else b.add(n.doubleValue(),Math.max(0,z-a));
+    }
+    if(until<=b.to)break;
+   }
   }
   return out;
  }
