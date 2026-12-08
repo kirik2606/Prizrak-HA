@@ -404,8 +404,8 @@ final class CloudScreen {
  // Read-only inventory of every registered sensor for the selected vehicle.
  // Preserve the familiar top sections and map; append the restored groups below.
  boolean dashboardSensor(JSONObject e){String id=e.optString("entity_id");String[] m=metric(e);return belongs(e)&&(m==null||!"6".equals(m[2]))&&(id.startsWith("sensor.")||id.startsWith("binary_sensor.")||id.startsWith("device_tracker."));}
- static final String[] DASHBOARD_GROUPS={"Навигация","Безопасность и двери","Комфорт и обогрев","Показатели автомобиля","Температура","Мобильная связь","Дополнительные данные GPS","Служебные данные","Другие датчики"};
- int dashboardGroup(String[] m){if(m==null)return 8;switch(Integer.parseInt(m[2])){case 0:return 3;case 1:return 4;case 2:return 5;case 3:return Arrays.asList("gps","satellites","latitude","longitude").contains(m[0])?0:6;case 4:return 1;case 5:return 2;case 6:return 7;default:return 8;}}
+ static final String[] DASHBOARD_GROUPS={"Навигация","Безопасность и двери","Комфорт и обогрев","Показатели автомобиля","Температура","Мобильная связь","Дополнительные данные GPS","Другие датчики"};
+ int dashboardGroup(String[] m){if(m==null)return 7;switch(Integer.parseInt(m[2])){case 0:return 3;case 1:return 4;case 2:return 5;case 3:return Arrays.asList("gps","satellites","latitude","longitude").contains(m[0])?0:6;case 4:return 1;case 5:return 2;case 6:return -1;default:return 7;}}
  String dashboardValue(JSONObject e,JSONObject s,String[] m){if(s==null||!valid(s.optString("state","")))return "—";String raw=s.optString("state","");
   if(m!=null)return metricValue(s,m);
   String id=e.optString("entity_id");if(id.startsWith("binary_sensor.")){if("on".equals(raw))return "Вкл.";if("off".equals(raw))return "Выкл.";}

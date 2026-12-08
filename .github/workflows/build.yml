@@ -290,3 +290,5 @@ jobs:
           dependency-graph-include-configurations: 'releaseRuntimeClasspath'
 
 # 4.6.1: retry after synchronizing bundled privacy document.
+
+# 4.6.1: verify updated internal sensor visibility contract.
