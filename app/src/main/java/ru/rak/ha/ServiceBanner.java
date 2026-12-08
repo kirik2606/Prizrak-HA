@@ -12,7 +12,7 @@ final class ServiceBanner {
  ServiceBanner(CloudScreen c){this.c=c;a=c.a;}
  void refresh(){
   if(!ServiceScreen.allowed(c)){hide();return;}
-  String scope=c.metricScope();ServiceReminders store=new ServiceReminders(a,scope);BigDecimal odo=c.serviceOdometer();
+  String scope=ServiceReminders.sharedScope(c);ServiceReminders store=new ServiceReminders(a,scope);BigDecimal odo=c.serviceOdometer();
   List<ServiceReminders.Item> items=store.read();boolean changed=false;
   for(ServiceReminders.Item v:items){if(v.completed)continue;int due=ServicePolicy.reason(v.target,v.date,odo,java.time.LocalDate.now(),false,0,System.currentTimeMillis(),v.triggered);if(due!=v.triggered){v.triggered=due;changed=true;}}
   if(changed&&!store.save(items)){hide();return;}
@@ -27,5 +27,5 @@ final class ServiceBanner {
   }
  }
  void hide(){if(dialog!=null){Dialog old=dialog;dialog=null;old.dismiss();}shownScope="";}
- void act(String scope,String id,boolean done){if(!ServiceScreen.allowed(c)||!scope.equals(c.metricScope())||a.actionBanner!=null||!c.waitingKey().isEmpty())return;ServiceReminders store=new ServiceReminders(a,scope);List<ServiceReminders.Item> items=store.read();for(ServiceReminders.Item v:items)if(v.id.equals(id)&&v.reason(c.serviceOdometer())>0){if(done){v.completed=true;v.snooze=0;v.triggered=0;}else v.snooze=System.currentTimeMillis()+ServicePolicy.SNOOZE_MS;if(!store.save(items)){a.notice("Не удалось сохранить напоминание");return;}break;}hide();c.queue();}
+ void act(String scope,String id,boolean done){if(!ServiceScreen.allowed(c)||!scope.equals(ServiceReminders.sharedScope(c))||a.actionBanner!=null||!c.waitingKey().isEmpty())return;ServiceReminders store=new ServiceReminders(a,scope);List<ServiceReminders.Item> items=store.read();for(ServiceReminders.Item v:items)if(v.id.equals(id)&&v.reason(c.serviceOdometer())>0){if(done){v.completed=true;v.snooze=0;v.triggered=0;}else v.snooze=System.currentTimeMillis()+ServicePolicy.SNOOZE_MS;if(!store.save(items)){a.notice("Не удалось сохранить напоминание");return;}break;}hide();c.queue();}
 }
