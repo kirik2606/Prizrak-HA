@@ -1,0 +1,16 @@
+package ru.rak.ha;
+import java.util.*;
+public final class HistoryChecks {
+ static HistoryLogic.Point p(long t,String s,String u){return new HistoryLogic.Point(t,s,u);}
+ static void check(boolean b){if(!b)throw new AssertionError();}
+ public static void main(String[] args){
+  List<HistoryLogic.Point> raw=Arrays.asList(p(1,"12","V"),p(2,"12.1","V"),p(3,"12.10","V"),p(4,"12.1","V"),p(5,"12.2","V"));
+  List<HistoryLogic.Point> c=HistoryLogic.compress(raw);check(c.size()==4&&c.get(1).time==2&&c.get(2).time==4);
+  check(HistoryLogic.compress(Arrays.asList(p(1,"1","V"),p(2,"unknown","V"),p(3,"1","V"))).size()==3);
+  check(HistoryLogic.compress(Arrays.asList(p(1,"1","V"),p(2,"1","mV"),p(3,"1","V"))).size()==3);
+  check(HistoryLogic.compress(Arrays.asList(p(1,"1.00001","V"),p(2,"1.00002","V"),p(3,"1.00001","V"))).size()==3);
+  List<HistoryLogic.Event> e=HistoryLogic.transitions(Arrays.asList(p(1,"0","rpm"),p(2,"800","rpm"),p(3,"900","rpm"),p(4,"unknown","rpm"),p(5,"0","rpm"),p(6,"800","rpm"),p(7,"0","rpm")),true);check(e.size()==3&&e.get(0).time==2&&e.get(1).time==6&&e.get(2).time==7);
+  check(HistoryLogic.transitions(Arrays.asList(p(1,"unknown",""),p(2,"on",""),p(3,"off","")),false).size()==1);
+  System.out.println("History checks passed");
+ }
+}
