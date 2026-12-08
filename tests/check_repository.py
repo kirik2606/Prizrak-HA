@@ -155,4 +155,9 @@ assert "applyPickedSmsContact();previewSmsSender()" in main and 'TextView sender
 assert 'remove("sms_contact_number").remove("sms_contact_name")' in main
 assert 'text("Демо · Призрак' not in main and 'sender=text("Призрак"' not in main
 assert "SmsSenderName.same(n,smsDraftNumber)" in main
+# Right-side wide navigation; compact bottom navigation unchanged.
+rail = main[main.index("if(rail){LinearLayout body="):main.index("bannerHost=new FrameLayout", main.index("if(rail){LinearLayout body="))]
+assert rail.index("body.addView(contentHost") < rail.index("body.addView(nav,np)")
+assert "np.leftMargin=dp(12)" in rail and "np.rightMargin" not in rail
+assert "dp(68),-2" in rail and "shell.addView(nav,np)" in rail and "np.topMargin=dp(8)" in rail
 print("RAK repository consistency checks passed")
