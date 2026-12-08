@@ -77,6 +77,13 @@ public final class SafetyChecks {
   expect(SmsSenderName.phone("+7 (999) 123-45-67").equals("+79991234567"),"format picked phone");
   expect(SmsSenderName.phone("+79991234567;123").isEmpty(),"reject extensions");
   expect(SmsSenderName.clean("Имя\nКонтакт").equals("Имя Контакт"),"single line display");
+  expect(LinkStatus.color(false,false,false,true,"on")==LinkStatus.OFFLINE,"disconnected cached state");
+  expect(LinkStatus.color(false,true,false,true,"on")==LinkStatus.CONNECTING,"connecting despite cached state");
+  expect(LinkStatus.color(true,true,true,false,"unknown")==LinkStatus.CONNECTING,"first Tecel data pending");
+  expect(LinkStatus.color(true,true,false,false,"on")==LinkStatus.OFFLINE,"stale Tecel");
+  expect(LinkStatus.color(true,true,false,true,"off")==LinkStatus.OFFLINE,"vehicle offline");
+  expect(LinkStatus.color(true,true,false,true,"unknown")==LinkStatus.OFFLINE,"unconfirmed link");
+  expect(LinkStatus.color(true,true,false,true,"on")==LinkStatus.ONLINE,"confirmed link");
   System.out.println("RAK safety checks passed: "+checked);
  }
 }

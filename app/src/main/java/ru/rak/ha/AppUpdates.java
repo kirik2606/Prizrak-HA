@@ -28,7 +28,7 @@ public final class AppUpdates extends Worker {
  // Only workers acquire this lock; UI never waits for downloads or APK parsing.
  static final java.util.concurrent.locks.ReentrantLock LOCK=new java.util.concurrent.locks.ReentrantLock();
  static volatile AppUpdates active;
- volatile Call call;volatile boolean aborted;volatile Data visibleProgress=Data.EMPTY;long deadline;
+ volatile Call call;volatile boolean aborted;volatile Data visibleProgress=Data.EMPTY;long lastProgressWrite;long deadline;
  public AppUpdates(@NonNull Context c,@NonNull WorkerParameters p){super(c,p);}
  static SharedPreferences prefs(Context c){return c.getSharedPreferences("app_updates",0);}
  static PackageInfo installed(Context c)throws Exception{return c.getPackageManager().getPackageInfo(c.getPackageName(),0);}
@@ -74,7 +74,9 @@ public final class AppUpdates extends Worker {
  static final class UpdateError extends IOException {UpdateError(String message){super(message);}}
  void progress(String phase,long bytes,long total,long rate){
   if(aborted||isStopped())return;
-  visibleProgress=new Data.Builder().putString("phase",phase).putLong("bytes",bytes).putLong("total",total).putLong("rate",rate).build();setProgressAsync(visibleProgress);
+  Data previous=visibleProgress;visibleProgress=new Data.Builder().putString("phase",phase).putLong("bytes",bytes).putLong("total",total).putLong("rate",rate).build();long now=SystemClock.elapsedRealtime();
+  // Live progress is immediately visible; database writes are throttled independently.
+  if(!phase.equals(previous.getString("phase"))||previous.getLong("total",0)!=total||bytes==total||now-lastProgressWrite>=300){lastProgressWrite=now;setProgressAsync(visibleProgress);}
  }
  void phase(SharedPreferences p,String message){if(owns(p)&&!aborted)p.edit().putString("status",message).apply();progress(message,0,0,0);}
  void fetchApk(Context c,String url,String v,String digest,long declared)throws Exception{
@@ -82,23 +84,24 @@ public final class AppUpdates extends Worker {
   if(declared<=0||declared>LIMIT)throw new UpdateError("Недопустимый размер APK.");
   if(dir.getUsableSpace()<declared+1024*1024)throw new UpdateError("Недостаточно свободного места для APK.");
   File temp=File.createTempFile("download-", ".part",dir);
+  progress("Скачивание "+v+"…",0,declared,0);
   HttpUrl next=HttpUrl.parse(url);try{for(int hops=0;hops<6;hops++){ensure();if(!allowed(next))throw new UpdateError("GitHub перенаправил загрузку на недоверенный адрес.");try(Response response=execute(new Request.Builder().url(next).header("User-Agent","RAK-HA").build())){
    if(response.isRedirect()){String location=response.header("Location");next=location==null?null:next.resolve(location);continue;}
    if(!response.isSuccessful()||response.body()==null)throw new UpdateError("Ошибка скачивания APK: HTTP "+response.code()+".");
    long expected=response.body().contentLength();if(expected>LIMIT||expected>=0&&expected!=declared)throw new UpdateError("Размер APK отличается от размера релиза.");
-   MessageDigest hash=MessageDigest.getInstance("SHA-256");long n=0,begin=SystemClock.elapsedRealtime(),last=begin;
+   MessageDigest hash=MessageDigest.getInstance("SHA-256");long n=0,begin=SystemClock.elapsedRealtime(),last=0;
    try(InputStream in=response.body().byteStream();FileOutputStream out=new FileOutputStream(temp)){byte[] buf=new byte[32768];int len;
-    while((len=in.read(buf))!=-1){ensure();n+=len;if(n>LIMIT||n>declared)throw new UpdateError("Превышен размер APK.");try{out.write(buf,0,len);}catch(IOException e){throw new UpdateError("Не удалось записать APK. Проверьте свободное место.");}hash.update(buf,0,len);long now=SystemClock.elapsedRealtime();if(now-last>=350){progress("Скачивание "+v+"…",n,declared,n*1000/Math.max(1,now-begin));last=now;}}
+    while((len=in.read(buf))!=-1){ensure();n+=len;if(n>LIMIT||n>declared)throw new UpdateError("Превышен размер APK.");try{out.write(buf,0,len);}catch(IOException e){throw new UpdateError("Не удалось записать APK. Проверьте свободное место.");}hash.update(buf,0,len);long now=SystemClock.elapsedRealtime();if(last==0||now-last>=80||n==declared){progress("Скачивание "+v+"…",n,declared,n*1000/Math.max(1,now-begin));last=now;}}
     out.getFD().sync();
    }
    if(n!=declared||expected>=0&&n!=expected)throw new UpdateError("APK скачан не полностью.");
-   phase(prefs(c),"Проверка цифровой подписи…");ensure();
+   long rate=n*1000/Math.max(1,SystemClock.elapsedRealtime()-begin);progress("Проверка цифровой подписи…",n,declared,rate);if(owns(prefs(c))&&!aborted)prefs(c).edit().putString("status","Проверка цифровой подписи…").apply();ensure();
    if(digest!=null&&!digest.isEmpty()&&!digest.equalsIgnoreCase("sha256:"+hex(hash.digest())))throw new SecurityException("digest");
    if(!verified(c,temp,v))throw new SecurityException("signature");ensure();
    // Atomic rename in the same private directory. Never delete an older verified APK before success.
    File dest=versionFile(c,v);
    try{android.system.Os.rename(temp.getAbsolutePath(),dest.getAbsolutePath());}catch(android.system.ErrnoException e){throw new UpdateError("Не удалось сохранить проверенный APK.");}
-   ensure();prefs(c).edit().putString("ready_version",v).apply();return;
+   ensure();prefs(c).edit().putString("ready_version",v).putString("downloaded_version",v).putLong("downloaded_bytes",n).putLong("downloaded_rate",rate).apply();progress("APK скачан и проверен",n,declared,rate);return;
   }}throw new UpdateError("Слишком много перенаправлений при скачивании.");}finally{temp.delete();}
  }
  static void notifyReady(Context c,String v){if(Build.VERSION.SDK_INT>=33&&c.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED)return;NotificationManager nm=(NotificationManager)c.getSystemService(Context.NOTIFICATION_SERVICE);if(nm==null)return;if(Build.VERSION.SDK_INT>=26)nm.createNotificationChannel(new NotificationChannel(CHANNEL,"Обновления RAK HA",NotificationManager.IMPORTANCE_DEFAULT));Intent open=new Intent(c,MainActivity.class).setAction("ru.rak.ha.OPEN_UPDATES").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_CLEAR_TOP);PendingIntent pi=PendingIntent.getActivity(c,NOTICE,open,PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);Notification.Builder b=Build.VERSION.SDK_INT>=26?new Notification.Builder(c,CHANNEL):new Notification.Builder(c);nm.notify(NOTICE,b.setSmallIcon(R.drawable.ic_nav_settings).setContentTitle("RAK HA "+v).setContentText("Обновление готово. Нажмите для установки.").setContentIntent(pi).setAutoCancel(true).build());}
@@ -125,7 +128,7 @@ public final class AppUpdates extends Worker {
   }catch(Exception e){a.notice("Не удалось открыть системный установщик. APK сохранён.");}
  }
  Result finish(SharedPreferences p,String outcome,String message,String version){
-  if(owns(p)&&!aborted&&!isStopped())p.edit().putString("status",message).apply();return Result.success(new Data.Builder().putString("outcome",outcome).putString("message",message).putString("version",version).build());
+  if(owns(p)&&!aborted&&!isStopped())p.edit().putString("status",message).apply();return Result.success(new Data.Builder().putString("outcome",outcome).putString("message",message).putString("version",version).putLong("bytes",visibleProgress.getLong("bytes",0)).putLong("total",visibleProgress.getLong("total",0)).putLong("rate",visibleProgress.getLong("rate",0)).build());
  }
  @NonNull @Override public Result doWork(){
   Context c=getApplicationContext();SharedPreferences p=prefs(c);if(!LegalScreen.accepted(c))return finish(p,"error","Не приняты условия использования.","");if(!manual()&&(!auto(c)||pending(p)))return Result.success();if(manual()&&UpdatePolicy.expired(p.getLong("manual_started",0),System.currentTimeMillis()))return finish(p,"error","Истекло время ожидания запуска обновления.","");
@@ -176,41 +179,49 @@ public final class AppUpdates extends Worker {
   if(Build.VERSION.SDK_INT>=33&&a.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED){Button permission=a.button("Разрешить уведомления об обновлениях",false);a.root.addView(permission);permission.setOnClickListener(v->a.requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS},91));}
   final Handler handler=new Handler(Looper.getMainLooper());
   class UpdateScreen implements Runnable {
-   String observed="";int missing=0;long queryAt;WorkInfo info;com.google.common.util.concurrent.ListenableFuture<WorkInfo> query;
-   void reset(){if(query!=null)query.cancel(false);query=null;info=null;missing=0;}
+   String observed="",dailyReadyVersion="";int missing=0;long queryAt,lastQueryAt,readyDisplayAt,dailyReadyAt;WorkInfo info;com.google.common.util.concurrent.ListenableFuture<WorkInfo> query;
+   void reset(){if(query!=null)query.cancel(false);query=null;info=null;missing=0;lastQueryAt=0;readyDisplayAt=0;}
    void result(String outcome,String message,String v){
     seen[0]=p.getString("ready_version","");if("ready".equals(outcome)||"install_ready".equals(outcome)){seen[0]=v;launchInstaller(a,v);}
     else if("current".equals(outcome)){new UiDialog(a).setTitle("Обновлений нет").setMessage("Установлена актуальная версия RAK HA "+current+".").setPositiveButton("OK",null).show();}
     else if("available".equals(outcome)){new UiDialog(a).setTitle("Доступно обновление "+v).setMessage("Автоматическое скачивание отключено. Скачать новую версию?").setNegativeButton("Позже",null).setPositiveButton("Скачать",(d,k)->check(a,true)).show();}
     else if(!"cancelled".equals(outcome))new UiDialog(a).setTitle("Не удалось обновить приложение").setMessage(message.isEmpty()?"Проверка прервана. Попробуйте ещё раз.":message).setPositiveButton("OK",null).show();
    }
+   void renderProgress(String message,long bytes,long total,long rate){stage.setText(message);int percent=UpdatePolicy.percent(bytes,total);progress.setIndeterminate(percent<0);if(percent>=0){progress.setProgress(percent);detail.setText(percent+"% · "+mb(bytes)+" из "+mb(total)+" · "+mb(rate)+"/с");}else detail.setText("");}
    public void run(){
     if(!status.isAttachedToWindow()||!"updates".equals(a.page)){reset();return;}
-    String id=p.getString("manual_work_id","");boolean show=canShow(a)&&a.dialogs.isEmpty();
+    String id=p.getString("manual_work_id","");boolean show=canShow(a)&&a.dialogs.isEmpty();if(!show){readyDisplayAt=0;dailyReadyVersion="";dailyReadyAt=0;}
     if(!id.equals(observed)){observed=id;reset();}
     if(!id.isEmpty()){
      try{
-      if(query==null&&(info==null||!info.getState().isFinished())){query=WorkManager.getInstance(a).getWorkInfoById(java.util.UUID.fromString(id));queryAt=SystemClock.elapsedRealtime();}
+      if(query==null&&(info==null||!info.getState().isFinished())&&SystemClock.elapsedRealtime()-lastQueryAt>=350){query=WorkManager.getInstance(a).getWorkInfoById(java.util.UUID.fromString(id));queryAt=lastQueryAt=SystemClock.elapsedRealtime();}
       if(query!=null&&query.isDone()){info=query.get();query=null;if(info==null)missing++;else missing=0;}
       else if(query!=null&&SystemClock.elapsedRealtime()-queryAt>5000){query.cancel(false);query=null;missing++;}
      }catch(Exception e){query=null;missing++;}
      if(info!=null&&info.getState().isFinished()){
       if(show){Data out=info.getOutputData();String outcome=out.getString("outcome"),message=out.getString("message"),target=out.getString("version");
-       p.edit().remove("manual_work_id").remove("manual_started").apply();id="";reset();result(outcome==null?"error":outcome,message==null?"":message,target==null?"":target);
+       boolean completedDownload="ready".equals(outcome)&&out.getLong("total",0)>0&&out.getLong("bytes",0)==out.getLong("total",0);
+       if(completedDownload&&readyDisplayAt==0)readyDisplayAt=SystemClock.elapsedRealtime();
+       if(!completedDownload||SystemClock.elapsedRealtime()-readyDisplayAt>=900){p.edit().remove("manual_work_id").remove("manual_started").apply();id="";reset();result(outcome==null?"error":outcome,message==null?"":message,target==null?"":target);}
       }
      }else if(missing>=12||UpdatePolicy.expired(p.getLong("manual_started",0),System.currentTimeMillis())){
       seen[0]=p.getString("ready_version","");cancel(a,id,"Проверка прервана или истекло время ожидания. Попробуйте ещё раз.");id="";reset();
      }
     }
     boolean manualBusy=!id.isEmpty();AppUpdates worker=active;boolean dailyBusy=!manualBusy&&worker!=null&&!worker.manual()&&!worker.aborted&&!worker.isStopped();boolean busy=manualBusy||dailyBusy;loading.setVisibility(busy?View.VISIBLE:View.GONE);check.setEnabled(!manualBusy);load.setEnabled(!manualBusy);install.setEnabled(!manualBusy);
-    if(busy){Data d=dailyBusy?worker.visibleProgress:info==null?Data.EMPTY:info.getProgress();String phase=d.getString("phase");stage.setText(phase==null?(info==null?"Подготовка…":"Ожидание запуска проверки…"):phase);long bytes=d.getLong("bytes",0),total=d.getLong("total",0),rate=d.getLong("rate",0);int percent=UpdatePolicy.percent(bytes,total);progress.setIndeterminate(percent<0);if(percent>=0){progress.setProgress(percent);detail.setText(percent+"% · "+mb(bytes)+" из "+mb(total)+" · "+mb(rate)+"/с");}else detail.setText("");}
+    if(busy){boolean finished=manualBusy&&info!=null&&info.getState().isFinished();boolean liveManual=manualBusy&&worker!=null&&worker.manual()&&!worker.aborted&&!worker.isStopped()&&worker.getId().toString().equals(id);Data d=finished?info.getOutputData():dailyBusy||liveManual?worker.visibleProgress:info==null?Data.EMPTY:info.getProgress();String phase=finished?"ready".equals(d.getString("outcome"))?"APK скачан и проверен":d.getString("message"):d.getString("phase");renderProgress(phase==null?"Подготовка…":phase,d.getLong("bytes",0),d.getLong("total",0),d.getLong("rate",0));}
     String v=p.getString("ready_version",""),available=p.getString("available_version",""),state=p.getString("status","Обновления ещё не проверялись");long last=p.getLong("last_check",0);
     boolean has=compare(v,current)>0&&UpdatePolicy.version(v)&&apk(a,v).isFile();boolean newer=compare(available,current)>0&&(!has||compare(available,v)>0);
     status.setText((busy?"":state)+(has?"\nГотово к установке: "+v:"")+(last>0?"\nПоследняя проверка: "+new java.text.SimpleDateFormat("dd.MM.yyyy HH:mm",java.util.Locale.getDefault()).format(new java.util.Date(last)):""));
     install.setVisibility(has?View.VISIBLE:View.GONE);load.setVisibility(newer?View.VISIBLE:View.GONE);
     // Auto-open only once per screen and only after background verification; persist prompt only after actual launch.
-    if(!busy&&has&&show&&!v.equals(seen[0])&&!p.getBoolean("install_prompted_"+v,false)&&!p.getBoolean("install_deferred_"+v,false)){seen[0]=v;install(a);}
-    handler.postDelayed(this,350);
+    if(!busy&&has&&show&&!v.equals(seen[0])&&!p.getBoolean("install_prompted_"+v,false)&&!p.getBoolean("install_deferred_"+v,false)){
+     long completedBytes=v.equals(p.getString("downloaded_version",""))?p.getLong("downloaded_bytes",0):0;
+     if(completedBytes>0&&!v.equals(dailyReadyVersion)){dailyReadyVersion=v;dailyReadyAt=SystemClock.elapsedRealtime();}
+     if(completedBytes>0&&SystemClock.elapsedRealtime()-dailyReadyAt<900){loading.setVisibility(View.VISIBLE);renderProgress("APK скачан и проверен",completedBytes,completedBytes,p.getLong("downloaded_rate",0));}
+     else{seen[0]=v;install(a);}
+    }
+    handler.postDelayed(this,100);
    }
   }
   UpdateScreen update=new UpdateScreen();

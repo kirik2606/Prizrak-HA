@@ -173,4 +173,17 @@ assert "final Runnable actionTimeout=()->clearAction();" in cloud
 assert "void endAction(boolean success,String title,String detail){if(pendingAction==null)return;clearAction();if(active)a.banner(title,detail,success);}" in cloud
 assert "ui.postDelayed(demoWaitEnd,1400)" in cloud and "void detach(){resetWaitingVisual();" in cloud
 assert "void pause(){resetWaitingVisual();" in cloud
+# Fixed semantic status colors and direct, factual progress.
+link_status = (java / "LinkStatus.java").read_text()
+assert "OFFLINE=0xffe34d4d, CONNECTING=0xffe5b728, ONLINE=0xff27b765" in link_status
+assert "LinkStatus.color(ready,connecting,initialData,!direct||tecelFresh(),connection)" in cloud
+assert "dot.setBounds(0,0,a.dp(8),a.dp(8))" in cloud and "status.setCompoundDrawables(dot,null,null,null)" in cloud
+assert 'worker.getId().toString().equals(id)' in updates and 'dailyBusy||liveManual?worker.visibleProgress' in updates
+assert 'progress("Скачивание "+v+"…",0,declared,0)' in updates
+assert 'last==0||now-last>=80||n==declared' in updates
+assert 'progress("Проверка цифровой подписи…",n,declared,rate)' in updates
+assert 'progress("APK скачан и проверен",n,declared,rate)' in updates
+assert 'SystemClock.elapsedRealtime()-readyDisplayAt>=900' in updates
+assert 'SystemClock.elapsedRealtime()-dailyReadyAt<900' in updates
+assert "handler.postDelayed(this,100)" in updates
 print("RAK repository consistency checks passed")
