@@ -16,6 +16,10 @@ public final class HistoryChecks {
   check(Math.abs(buckets.get(0).mean()-13)<0.001);
   List<HistoryLogic.Bucket> gaps=HistoryLogic.aggregate(Arrays.asList(p(-100,"12","V"),p(3600000,"unknown","V"),p(10800000,"13","V")),0,86400000,1,java.time.ZoneId.of("UTC"));
   check(gaps.get(0).mean()==12&&gaps.get(1).count==0&&gaps.get(2).count==0&&gaps.get(3).mean()==13);
+  HistoryLogic.Batch b=new HistoryLogic.Batch(0,86400000L,1,Collections.singletonList("s"));
+  long first=b.next();check(first==21600000L&&b.percent()==0);Map<String,List<HistoryLogic.Point>> part=new HashMap<>();part.put("s",Arrays.asList(p(0,"12","V"),p(first,"13","V")));check(b.accept(part,0,first)&&b.percent()==25);
+  long second=b.next();part.put("s",Arrays.asList(p(first,"13","V"),p(first+1,"14","V")));check(b.accept(part,first,second)&&b.data.get("s").size()==3&&b.percent()==50);
+  check(!b.accept(part,first,second));check(b.split()&&b.next()-b.cursor==10800000L);check(b.accept(Collections.emptyMap(),b.cursor,b.next()));check(b.data.get("s").get(3).synthetic&&!b.data.get("s").get(3).known());
   System.out.println("History checks passed");
  }
 }

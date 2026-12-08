@@ -7,8 +7,9 @@ import java.util.*;
 final class HistoryLogic {
  static String nativeUnit(String key){switch(key){case "odometer":return "km";case "battery_voltage":return "V";case "fuel_level":return "L";case "rpm":return "RPM";case "temperature":case "outside_temperature":case "engine_temperature":return "°C";case "speed":case "gnss_speed":return "km/h";case "gsm_level":return "%";case "altitude":return "m";case "latitude":case "longitude":case "azimuth":return "°";default:return "";}}
  static final class Point {
-  final long time; final String state,unit;
-  Point(long t,String s,String u){time=t;state=s==null?"":s;unit=u==null?"":u;}
+  final long time; final String state,unit;final boolean synthetic;
+  Point(long t,String s,String u){this(t,s,u,false);}
+  Point(long t,String s,String u,boolean synthetic){time=t;state=s==null?"":s;unit=u==null?"":u;this.synthetic=synthetic;}
   BigDecimal number(){try{BigDecimal n=new BigDecimal(state);return Double.isFinite(n.doubleValue())?n:null;}catch(RuntimeException e){return null;}}
   boolean known(){return !state.isEmpty()&&!Arrays.asList("unknown","unavailable","null").contains(state.toLowerCase(Locale.ROOT));}
  }
@@ -52,6 +53,37 @@ final class HistoryLogic {
   }
   return out;
  }
+ /** Sequential covered range, never extrapolate into an unrequested interval. */
+ static final class Batch {
+  static final long MIN_CHUNK=15*60*1000L;
+  static final int LIMIT=150000;
+  final long start,end;long cursor,chunk;int size;final Map<String,List<Point>> data=new LinkedHashMap<>();
+  Batch(long start,long end,int days,List<String> ids){this.start=start;this.end=end;cursor=start;chunk=(days==1?6:24)*3600000L;for(String id:ids)data.put(id,new ArrayList<>());}
+  long next(){return Math.min(end,cursor+chunk);}
+  boolean complete(){return cursor>=end;}
+  int percent(){return (int)Math.min(100,(cursor-start)*100/Math.max(1,end-start));}
+  boolean split(){if(next()-cursor<=MIN_CHUNK)return false;chunk=Math.max(MIN_CHUNK,(next()-cursor)/2);return true;}
+  boolean accept(Map<String,List<Point>> part,long from,long to){
+   if(from!=cursor||to<=from||to>end)return false;
+   Map<String,List<Point>> pending=new LinkedHashMap<>();int added=0;
+   for(Map.Entry<String,List<Point>> entry:data.entrySet()){
+    List<Point> current=entry.getValue(),incoming=part.getOrDefault(entry.getKey(),Collections.emptyList());ArrayList<Point> extra=new ArrayList<>();Point prev=current.isEmpty()?null:current.get(current.size()-1);
+    // Initial state supplied by Recorder establishes continuity, but is not a new event.
+    for(Point point:incoming){
+     if(point.time>to)continue;
+     if(point.time<from&&from!=start){if(prev!=null&&sameState(prev,point))continue;point=new Point(from,point.state,point.unit);}
+     if(prev!=null&&(point.time<prev.time||sameState(prev,point)&&(point.time==prev.time||point.time==from&&from!=start)))continue;
+     extra.add(point);prev=point;
+    }
+    // A successful empty range must not create an invented continuation from earlier data.
+    // Recorder normally supplies an initial state; when it does not, cut coverage here.
+    if(incoming.isEmpty()&&prev!=null&&prev.known())extra.add(new Point(from,"unknown",prev.unit,true));
+    added+=extra.size();if(size+added>LIMIT)return false;pending.put(entry.getKey(),extra);
+   }
+   for(Map.Entry<String,List<Point>> e:pending.entrySet())data.get(e.getKey()).addAll(e.getValue());size+=added;cursor=to;return true;
+  }
+ }
+ static boolean sameState(Point a,Point b){return a.unit.equals(b.unit)&&(a.state.equals(b.state)||equal(a,b));}
  static final class Event {
   final long time;final boolean engine,on;
   Event(long t,boolean e,boolean v){time=t;engine=e;on=v;}
