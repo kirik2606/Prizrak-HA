@@ -26,9 +26,15 @@ final class CloudScreen {
  final MainActivity a; final SharedPreferences p;
  HistoryScreen history;
  ServiceScreen serviceScreen;ServiceBanner serviceBanner;
- final Runnable serviceTick=new Runnable(){public void run(){if(!attached||!a.resumed)return;if(serviceBanner!=null)serviceBanner.refresh();ui.postDelayed(this,2000);}};
- void closeService(){ui.removeCallbacks(serviceTick);if(serviceScreen!=null){ServiceScreen old=serviceScreen;serviceScreen=null;old.close();}serviceBanner=null;}
- java.math.BigDecimal serviceOdometer(){if(metricStale())return null;if(!a.demo()&&OnlineSettings.direct(p)&&!fieldFresh("odometer"))return null;JSONObject s=states.get(exactSensor("odometer"));if(s==null)return null;return ServicePolicy.kilometers(s.optString("state",""),sensorUnit("odometer"));}
+ final Runnable serviceTick=new Runnable(){public void run(){if(!attached||!a.resumed)return;if(serviceBanner!=null)serviceBanner.refresh();if(serviceScreen!=null)serviceScreen.refreshOdometer();ui.postDelayed(this,2000);}};
+ void closeService(){ui.removeCallbacks(serviceTick);if(serviceScreen!=null){ServiceScreen old=serviceScreen;serviceScreen=null;old.close();}if(serviceBanner!=null)serviceBanner.hide();serviceBanner=null;}
+ java.math.BigDecimal serviceOdometer(){if(selected.isEmpty()||metricStale())return null;if(!a.demo()&&OnlineSettings.direct(p)&&!fieldFresh("odometer"))return null;JSONObject s=states.get(exactSensor("odometer"));if(s==null)return null;java.math.BigDecimal km=ServicePolicy.kilometers(s.optString("state",""),sensorUnit("odometer"));if(km!=null){
+  long at=0;try{at=java.time.Instant.parse(s.optString("last_updated",s.optString("last_changed"))).toEpochMilli();}catch(RuntimeException ignored){}
+  if(!a.demo()&&OnlineSettings.direct(p))at=VehicleSafety.wallTime(fieldAt(selected,"odometer"),SystemClock.elapsedRealtime(),System.currentTimeMillis());
+  if(at<=0)at=last;new ServiceReminders(a,metricScope()).rememberOdometer(km,at);
+ }return km;}
+ java.math.BigDecimal knownServiceOdometer(){java.math.BigDecimal current=serviceOdometer();return current!=null?current:new ServiceReminders(a,metricScope()).lastOdometer();}
+ String serviceOdometerText(){java.math.BigDecimal current=serviceOdometer();if(current!=null)return ServiceScreen.km(current)+" км";ServiceReminders store=new ServiceReminders(a,metricScope());java.math.BigDecimal old=store.lastOdometer();return old==null?"Пробег недоступен":ServiceScreen.km(old)+" км · последние данные";}
  void closeHistory(){if(history!=null){HistoryScreen old=history;history=null;old.close();}}
  String historyEntity(String domain,String key){String found="";for(JSONObject e:entities.values()){String[] m=metric(e);if(!belongs(e)||m==null||!domain.equals(m[3])||!key.equals(m[0]))continue;if(!found.isEmpty())return "";found=e.optString("entity_id");}return found;}
  void openSlotHistory(boolean car,int i){if(i==4){HistoryScreen.journal(this);return;}JSONObject e=slotEntity(slotKey(car,i));if(e!=null)HistoryScreen.sensor(this,e.optString("entity_id"));}
@@ -110,7 +116,7 @@ final class CloudScreen {
   heroDots=a.text("",12,MainActivity.ACCENT);heroDots.setGravity(Gravity.CENTER);heroDots.setPadding(0,a.dp(8),0,a.dp(8));heroDots.setMinHeight(a.dp(DesignTokens.TOUCH));left.addView(heroDots);heroDots.setOnClickListener(v->{if(hero!=null)hero.advance(1);});switchHero();
 
   actionSignature="";animatedEngine=-2;animatedGuard=-2;actions=a.vertical();left.addView(actions);
-  boolean expanded=p.getBoolean("parameters_expanded",wide);Button expand=DashboardButtons.disclosure(a,expanded);LinearLayout.LayoutParams expandParams=new LinearLayout.LayoutParams(-1,-2);expandParams.setMargins(a.dp(DesignTokens.CARD_MARGIN),a.dp(DesignTokens.GAP),a.dp(DesignTokens.CARD_MARGIN),a.dp(DesignTokens.CARD_MARGIN));right.addView(expand,expandParams);serviceBanner=new ServiceBanner(this);LinearLayout.LayoutParams serviceParams=new LinearLayout.LayoutParams(-1,-2);serviceParams.setMargins(a.dp(DesignTokens.CARD_MARGIN),a.dp(DesignTokens.CARD_MARGIN),a.dp(DesignTokens.CARD_MARGIN),a.dp(DesignTokens.CARD_MARGIN));right.addView(serviceBanner,serviceParams);ui.removeCallbacks(serviceTick);ui.post(serviceTick);data=a.vertical();right.addView(data);right.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->{if(attached&&v==panes.sensors&&r-l!=or-ol)queue();});
+  boolean expanded=p.getBoolean("parameters_expanded",wide);Button expand=DashboardButtons.disclosure(a,expanded);LinearLayout.LayoutParams expandParams=new LinearLayout.LayoutParams(-1,-2);expandParams.setMargins(a.dp(DesignTokens.CARD_MARGIN),a.dp(DesignTokens.GAP),a.dp(DesignTokens.CARD_MARGIN),a.dp(DesignTokens.CARD_MARGIN));right.addView(expand,expandParams);serviceBanner=new ServiceBanner(this);ui.removeCallbacks(serviceTick);ui.post(serviceTick);data=a.vertical();right.addView(data);right.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->{if(attached&&v==panes.sensors&&r-l!=or-ol)queue();});
   data.setVisibility(expanded?View.VISIBLE:View.GONE);expand.setOnClickListener(v->{boolean open=data.getVisibility()!=View.VISIBLE;data.setVisibility(open?View.VISIBLE:View.GONE);DashboardButtons.setExpanded(a,expand,open);p.edit().putBoolean("parameters_expanded",open).apply();render();if(open)MotionUi.reveal(data,a.dp(8));else MotionUi.reset(data);MotionUi.state(expand);});panes.post(()->panes.arrange());startStartup();render();if(active&&ws==null&&!blocked)connect();
  }
  void updateSensorTabs(){
@@ -397,7 +403,7 @@ final class CloudScreen {
  double[] mapCoordinates(){JSONObject lat=states.get(exactSensor("latitude")),lon=states.get(exactSensor("longitude"));return lat==null||lon==null?null:VehicleMap.coordinates(lat.optString("state",""),lon.optString("state",""));}
  // Read-only inventory of every registered sensor for the selected vehicle.
  // Preserve the familiar top sections and map; append the restored groups below.
- boolean dashboardSensor(JSONObject e){String id=e.optString("entity_id");return belongs(e)&&(id.startsWith("sensor.")||id.startsWith("binary_sensor.")||id.startsWith("device_tracker."));}
+ boolean dashboardSensor(JSONObject e){String id=e.optString("entity_id");String[] m=metric(e);return belongs(e)&&(m==null||!"6".equals(m[2]))&&(id.startsWith("sensor.")||id.startsWith("binary_sensor.")||id.startsWith("device_tracker."));}
  static final String[] DASHBOARD_GROUPS={"Навигация","Безопасность и двери","Комфорт и обогрев","Показатели автомобиля","Температура","Мобильная связь","Дополнительные данные GPS","Служебные данные","Другие датчики"};
  int dashboardGroup(String[] m){if(m==null)return 8;switch(Integer.parseInt(m[2])){case 0:return 3;case 1:return 4;case 2:return 5;case 3:return Arrays.asList("gps","satellites","latitude","longitude").contains(m[0])?0:6;case 4:return 1;case 5:return 2;case 6:return 7;default:return 8;}}
  String dashboardValue(JSONObject e,JSONObject s,String[] m){if(s==null||!valid(s.optString("state","")))return "—";String raw=s.optString("state","");

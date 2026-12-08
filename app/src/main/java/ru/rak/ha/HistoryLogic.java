@@ -20,6 +20,31 @@ final class HistoryLogic {
    out.add(first);if(j>i+1)out.add(input.get(j-1));i=j;
   }return out;
  }
+ /** One bucket per selected interval; empty/unknown buckets remain gaps.
+  * HA state is held until the next sample, bounded by the bucket. No extrapolation before first sample. */
+ static final class Bucket {
+  final long from,to; double min=Double.POSITIVE_INFINITY,max=Double.NEGATIVE_INFINITY,weighted=0,weight=0,last;
+  int count;
+  Bucket(long from,long to){this.from=from;this.to=to;}
+  void add(double n,long duration){min=Math.min(min,n);max=Math.max(max,n);last=n;count++;if(duration>0){weighted+=n*duration;weight+=duration;}}
+  double mean(){return weight>0?weighted/weight:last;}
+ }
+ static List<Bucket> aggregate(List<Point> input,long start,long end,int days,java.time.ZoneId zone){
+  ArrayList<Bucket> out=new ArrayList<>();long from=start;
+  while(from<end&&out.size()<(days==1?24:days)){
+   long next=days==1?from+3600000L:java.time.Instant.ofEpochMilli(from).atZone(zone).toLocalDate().plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli();
+   long to=Math.min(end,next);if(to<=from)break;out.add(new Bucket(from,to));from=to;
+  }
+  int j=0;for(int i=0;i<input.size()&&j<out.size();i++){
+   Point point=input.get(i);if(point.time<start||point.time>end)continue;
+   while(j+1<out.size()&&point.time>=out.get(j).to)j++;
+   Bucket b=out.get(j);if(point.time<b.from||point.time>b.to)continue;
+   BigDecimal n=point.number();if(n==null)continue;
+   long until=i+1<input.size()?Math.min(b.to,input.get(i+1).time):point.time;
+   b.add(n.doubleValue(),Math.max(0,until-point.time));
+  }
+  return out;
+ }
  static final class Event {
   final long time;final boolean engine,on;
   Event(long t,boolean e,boolean v){time=t;engine=e;on=v;}

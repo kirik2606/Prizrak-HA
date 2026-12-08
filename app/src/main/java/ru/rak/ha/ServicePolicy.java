@@ -9,12 +9,14 @@ final class ServicePolicy {
  static final int LIMIT=5;
  static final long SNOOZE_MS=24L*60*60*1000;
  static BigDecimal kilometers(String state,String unit){
-  try{BigDecimal n=new BigDecimal(state);if(n.signum()<0||!Double.isFinite(n.doubleValue()))return null;String u=unit.trim().toLowerCase(Locale.ROOT);
-   if("km".equals(u)||"км".equals(u))return n;
+  try{BigDecimal n=new BigDecimal(state.trim().replace(',','.'));if(n.signum()<0||!Double.isFinite(n.doubleValue()))return null;String u=unit.trim().toLowerCase(Locale.ROOT);
+   if("km".equals(u)||"км".equals(u)||"kilometer".equals(u)||"kilometers".equals(u)||"kilometre".equals(u)||"kilometres".equals(u))return n;
    if("mi".equals(u)||"mile".equals(u)||"miles".equals(u)||"миля".equals(u)||"мили".equals(u))return n.multiply(new BigDecimal("1.609344"));
    if("m".equals(u)||"м".equals(u))return n.movePointLeft(3);
   }catch(RuntimeException ignored){}return null;
  }
+ static boolean validTarget(BigDecimal target,BigDecimal known){return target==null||known==null||target.compareTo(known)>=0;}
+ static boolean validDate(LocalDate date,LocalDate today){return date==null||!date.isBefore(today);}
  static int reason(BigDecimal target,LocalDate date,BigDecimal odometer,LocalDate today,boolean completed,long snooze,long now){
   return reason(target,date,odometer,today,completed,snooze,now,0);
  }
