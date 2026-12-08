@@ -160,4 +160,17 @@ rail = main[main.index("if(rail){LinearLayout body="):main.index("bannerHost=new
 assert rail.index("body.addView(contentHost") < rail.index("body.addView(nav,np)")
 assert "np.leftMargin=dp(12)" in rail and "np.rightMargin" not in rail
 assert "dp(68),-2" in rail and "shell.addView(nav,np)" in rail and "np.topMargin=dp(8)" in rail
+# Visual-only command waiting and neutral completion.
+hold_button = (java / "HoldButton.java").read_text()
+assert "SPIN_MS=1000, STRIPE_MS=1500, COMPLETION_MS=1000" in hold_button
+assert "new WaitingGlyph()" in hold_button and "drawCommandVisual(c)" in hold_button
+assert "postInvalidateOnAnimation()" in hold_button and "MotionUi.enabled()" in hold_button
+assert 'if(!commandWaiting&&progress>0)' in hold_button
+assert "if(group==waitingGroup){tile.setEnabled(false);tile.setAlpha(1f)" in cloud
+assert "tile.showCommandWaiting(" in cloud and "tile.showCommandCompletion(completionAt)" in cloud
+assert "pendingAction=null;if(old!=null){finishWaitingVisual(old.key)" in cloud
+assert "final Runnable actionTimeout=()->clearAction();" in cloud
+assert "void endAction(boolean success,String title,String detail){if(pendingAction==null)return;clearAction();if(active)a.banner(title,detail,success);}" in cloud
+assert "ui.postDelayed(demoWaitEnd,1400)" in cloud and "void detach(){resetWaitingVisual();" in cloud
+assert "void pause(){resetWaitingVisual();" in cloud
 print("RAK repository consistency checks passed")
