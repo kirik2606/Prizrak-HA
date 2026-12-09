@@ -160,7 +160,7 @@ final class CloudScreen {
  }
  void rakFailure(String reason,boolean block,boolean revoked){
   blocked=block;
-  if(revoked){states.clear();entities.clear();devices.clear();last=0;snapshot.scope="";snapshot.values.clear();snapshot.entities.clear();DashboardSnapshot.clearSource(a,false);VehicleWidgets.clear(a);}
+  if(block||revoked){if(a.vehicleMapDialog!=null)a.vehicleMapDialog.dismiss();states.clear();entities.clear();devices.clear();last=0;snapshot.scope="";snapshot.values.clear();snapshot.entities.clear();DashboardSnapshot.clearSource(a,false);VehicleWidgets.clear(a);}
   failed(reason);finishManual(false,reason);
  }
  void rakCommandFinished(RakCommandJob job,String result){
@@ -357,7 +357,7 @@ final class CloudScreen {
  }
  boolean hiddenMetric(JSONObject e){String id=e.optString("entity_id"),uid=e.optString("unique_id");if(id.startsWith("sensor.")){for(String key:new String[]{"sim_vendor","sim_balance","sim_1_vendor","sim_2_vendor","sim_1_balance","sim_2_balance"})if(uid.endsWith("_"+key)||id.endsWith("_"+key))return true;}return id.startsWith("binary_sensor.")&&(uid.endsWith("_connection")||id.endsWith("_connection"));}
  int metricColumns(View panel){int width=panel.getWidth();if(width<=0&&panel.getParent() instanceof View)width=((View)panel.getParent()).getWidth();if(width<=0)return 2;return width<a.dp(250)?1:width>=a.dp(510)?3:2;}
- double[] mapCoordinates(){JSONObject lat=states.get(exactSensor("latitude")),lon=states.get(exactSensor("longitude"));return lat==null||lon==null?null:VehicleMap.coordinates(lat.optString("state",""),lon.optString("state",""));}
+ double[] mapCoordinates(){if(!a.demo()&&!OnlineSettings.direct(p)&&(!ready||!RakApiVehicle.available(rakCaps,"location_available")))return null;JSONObject lat=states.get(exactSensor("latitude")),lon=states.get(exactSensor("longitude"));return lat==null||lon==null?null:VehicleMap.coordinates(lat.optString("state",""),lon.optString("state",""));}
  // Read-only inventory of every registered sensor for the selected vehicle.
  // Preserve the familiar top sections and map; append the restored groups below.
  boolean dashboardSensor(JSONObject e){String id=e.optString("entity_id");String[] m=metric(e);return belongs(e)&&(m==null||!"6".equals(m[2]))&&(id.startsWith("sensor.")||id.startsWith("binary_sensor.")||id.startsWith("device_tracker."));}

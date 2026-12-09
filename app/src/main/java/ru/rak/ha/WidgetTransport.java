@@ -9,7 +9,9 @@ import java.util.Map;
 import org.json.JSONObject;
 
 /** Read-only widget projection from the paired v1 API. No direct HA API or token. */
-final class WidgetTransport {
+final class WidgetTransport implements AutoCloseable {
+    private volatile RakApiSession active;
+    private volatile boolean closed;
     final RakApiVehicle.Access access;
     final Context c;
     final String device;
@@ -27,13 +29,15 @@ final class WidgetTransport {
         Snapshot(JSONObject fields,JSONObject capabilities){this.fields=fields;this.capabilities=capabilities;}
     }
     Snapshot get(long timeout)throws Exception {
-        if(timeout<=0)throw new IllegalArgumentException();
+        if(timeout<=0||closed)throw new IllegalArgumentException();
         try(RakApiSession session=access.connect()){
+            active=session;if(closed)throw new java.io.IOException("Read cancelled");
             JSONObject capabilities=session.capabilities();
             if(!RakApiVehicle.available(capabilities,"vehicle_data_available"))throw new java.io.IOException("No read permission");
             return new Snapshot(RakApiVehicle.fields(session.state()),capabilities);
-        }
+        }finally{active=null;}
     }
+    @Override public void close(){closed=true;RakApiSession s=active;if(s!=null)s.close();}
     void publish(Snapshot s){
         String[] values=new String[VehicleWidgets.KEYS.length];
         for(int i=0;i<values.length;i++){String key=VehicleWidgets.KEYS[i];values[i]=ids.containsKey(key)?RakApiVehicle.value(key,s.fields.optJSONObject(key)):"";}

@@ -11,8 +11,8 @@ public final class WidgetCommand extends BroadcastReceiver {
  static final AtomicBoolean sending=new AtomicBoolean();static final AtomicBoolean appCommand=new AtomicBoolean();static final Object lock=new Object();static long generation;static Runnable onSettled;
  static final Handler ui=new Handler(Looper.getMainLooper());
  static final Map<String,Grant> grants=new HashMap<>();
- static final class Grant{final String action,device,verifier;final long expires;Grant(String a,String d,String v){action=a;device=d;verifier=v;expires=SystemClock.elapsedRealtime()+15000;}}
- static void dispatch(Context c,String action,String device,String verifier,Runnable done){execute(c.getApplicationContext(),new Grant(action,device,verifier),done);}
+ static final class Grant{final String action,device,verifier;final long expires;final java.util.function.BooleanSupplier foreground;Grant(String a,String d,String v,java.util.function.BooleanSupplier f){action=a;device=d;verifier=v;foreground=f;expires=SystemClock.elapsedRealtime()+15000;}}
+ static void dispatch(Context c,String action,String device,String verifier,java.util.function.BooleanSupplier foreground,Runnable done){execute(c.getApplicationContext(),new Grant(action,device,verifier,foreground),done);}
  static synchronized Grant consume(String nonce){return grants.remove(nonce);}
  static int index(String action){return Arrays.asList(VehicleWidgets.ACTIONS).indexOf(action);}
  static boolean target(int i,String v){if(i==0)return "off".equals(v);if(i==1)return "on".equals(v);try{double rpm=Double.parseDouble(v);return !Double.isNaN(rpm)&&!Double.isInfinite(rpm)&&rpm>=0&&(i==2?rpm>0:rpm==0);}catch(Exception e){return false;}}
@@ -30,7 +30,7 @@ public final class WidgetCommand extends BroadcastReceiver {
    boolean executing=false;String message="Команда отменена до отправки";
    try{
     WidgetTransport transport=new WidgetTransport(c,grant.device);
-    java.util.function.BooleanSupplier valid=()->transport.current()&&LegalScreen.accepted(settings)
+    java.util.function.BooleanSupplier valid=()->grant.foreground.getAsBoolean()&&transport.current()&&LegalScreen.accepted(settings)
       &&grant.verifier.equals(settings.getString("app_pin_mac",""))&&SystemClock.elapsedRealtime()<grant.expires
       &&!SecureStorage.deviceLocked(c);
     try(RakApiSession session=transport.access.connect()){

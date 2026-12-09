@@ -8,6 +8,17 @@ import java.util.concurrent.TimeUnit;
 /** Only read-only background tasks; Android may defer their execution. */
 public final class WidgetRefreshWork extends Worker {
  public WidgetRefreshWork(@NonNull Context c,@NonNull WorkerParameters p){super(c,p);}
+ static void enqueue(Context c){
+  if(DemoSession.enabled(c)||!LegalScreen.accepted(c)||OnlineSettings.direct(c))return;
+  try{
+   String device=SecureStorage.prefs(c).getString("cloud_device","");
+   if(!device.startsWith("rak-v1:"))return;
+   Data data=new Data.Builder().putString("device",device).putLong("end",System.currentTimeMillis()+90000).build();
+   WorkManager.getInstance(c).enqueueUniqueWork("rak-widget-read",ExistingWorkPolicy.KEEP,new OneTimeWorkRequest.Builder(WidgetRefreshWork.class).setInputData(data).build());
+  }catch(Exception ignored){}
+ }
+ volatile WidgetTransport active;
+ @Override public void onStopped(){WidgetTransport t=active;if(t!=null)t.close();super.onStopped();}
  static void burst(Context c){if(DemoSession.enabled(c)||!LegalScreen.accepted(c)||OnlineSettings.direct(c))return;try{long end=System.currentTimeMillis()+135000;String device=c.getSharedPreferences("settings",0).getString("cloud_device","");if(device.isEmpty())return;for(int i=1;i<=4;i++){Data data=new Data.Builder().putString("device",device).putLong("end",end).build();OneTimeWorkRequest request=new OneTimeWorkRequest.Builder(WidgetRefreshWork.class).setInputData(data).setInitialDelay(i*30,TimeUnit.SECONDS).build();WorkManager.getInstance(c).enqueueUniqueWork("widget-read-burst-"+i,ExistingWorkPolicy.REPLACE,request);}}catch(Exception ignored){}}
  void refresh(){new Handler(Looper.getMainLooper()).post(()->VehicleWidgets.refresh(getApplicationContext()));}
  @NonNull @Override public Result doWork(){Context c=getApplicationContext();if(DemoSession.enabled(c)||!LegalScreen.accepted(c)||OnlineSettings.direct(c))return Result.success();SharedPreferences cache=c.getSharedPreferences(VehicleWidgets.CACHE,0);Data data=getInputData();long cleanup=data.getLong("cleanup",0);if(cleanup>0){if(cache.getLong("command_until",0)==cleanup){WidgetCommand.clearPending(c,cleanup);refresh();}return Result.success();}
@@ -15,7 +26,12 @@ public final class WidgetRefreshWork extends Worker {
   // Old confirmation work may survive an APK update. It is never executed as a command.
   if(action!=null)return Result.success();
   if(!device.equals(SecureStorage.prefs(c).getString("cloud_device","")))return Result.success();
-  try{WidgetTransport t=new WidgetTransport(c,device);t.publish(t.get(5000));}catch(Exception ignored){}finally{refresh();}
+  if(!WidgetRead.running.compareAndSet(false,true))return Result.success();
+  try{
+   if(isStopped())return Result.success();
+   try(WidgetTransport t=new WidgetTransport(c,device)){active=t;if(isStopped())return Result.success();WidgetTransport.Snapshot snapshot=t.get(5000);if(!isStopped())t.publish(snapshot);}
+  }catch(Exception ignored){if(!isStopped()&&device.equals(SecureStorage.prefs(c).getString("cloud_device",""))&&!OnlineSettings.direct(c))cache.edit().putBoolean("read_failed",true).apply();}
+  finally{active=null;WidgetRead.running.set(false);refresh();}
   return Result.success();
  }
 }

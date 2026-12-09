@@ -40,6 +40,8 @@ final class RakPairingScreen {
         a.settingsBack(()->OnlineSettings.show(a));
         a.root.addView(a.text("Создайте приглашение QR в RAK HA Integration 1.0.0. Сопряжение требует подтверждения администратора HA. Приложение не использует долгосрочный токен.",14,MainActivity.MUTED));
         if(SecureStorage.present(c.p,SecureStorage.Kind.HA))a.root.addView(a.text("Старое подключение сохранено до успешного подтверждения нового. Оно не используется для запросов.",14,MainActivity.WARN));
+        EditText alias=c.field("Название автомобиля","Автомобиль",c.p.getString("cloud_name",""),InputType.TYPE_CLASS_TEXT);
+        button("Сохранить название",false,()->{c.p.edit().putString("cloud_name",alias.getText().toString().trim()).apply();a.notice("Название сохранено");});
         if(RakApiProfiles.configured(c.p)){
             int start=a.root.getChildCount();
             a.root.addView(a.text("Сопряжение сохранено",16,MainActivity.TEXT));

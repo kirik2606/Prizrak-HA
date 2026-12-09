@@ -28,8 +28,8 @@ public final class RakUpgradeProbe extends Instrumentation {
         for(SecureStorage.Kind k:new SecureStorage.Kind[]{SecureStorage.Kind.HA,SecureStorage.Kind.TECEL,SecureStorage.Kind.SMS})
             SecureStorage.write(c,ed,k,bytes(sample(k)));
         require(ed.putString("cloud_url","https://synthetic.invalid").putString("cloud_device","synthetic-old")
-            .putString("cloud_name","Synthetic vehicle").putString("theme","dark").putInt("accent_color",0xff123456)
-            .putBoolean("online_tecel",false).putInt("legal_revision",5).commit(),"seed preferences");
+            .putString("cloud_name","Synthetic vehicle").putString("theme_mode","dark").putInt("custom_color",0xff123456)
+            .putBoolean("custom_accent",true).putString("online_source","ha").putInt("legal_revision",5).commit(),"seed preferences");
         require(AppUpdates.prefs(c).edit().putBoolean("auto_check",false).putBoolean("auto_download",false).commit(),"disable updates");
         ServiceReminders.Item item=new ServiceReminders.Item();item.name="Synthetic service";item.date=LocalDate.of(2030,1,1);
         require(new ServiceReminders(c,"vehicle:local:").save(Collections.singletonList(item)),"seed service reminder");
@@ -52,7 +52,7 @@ public final class RakUpgradeProbe extends Instrumentation {
             require(sample(k).equals(SecureStorage.readText(c,k)),"preserved encrypted "+k.name());
         SharedPreferences p=SecureStorage.prefs(c);
         require("Synthetic vehicle".equals(p.getString("cloud_name","")),"vehicle alias");
-        require("dark".equals(p.getString("theme",""))&&p.getInt("accent_color",0)==0xff123456,"appearance");
+        require("dark".equals(p.getString("theme_mode",""))&&p.getBoolean("custom_accent",false)&&p.getInt("custom_color",0)==0xff123456,"appearance");
         require(!OnlineSettings.haSaved(p),"legacy token must not activate API v1");
         require(!AppUpdates.auto(c)&&!AppUpdates.download(c),"update settings");
         require(new ServiceReminders(c,"vehicle:local:").read().stream().anyMatch(i->"Synthetic service".equals(i.name)),"service reminder");
