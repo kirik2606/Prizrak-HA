@@ -16,6 +16,12 @@ class ScopeChecks(unittest.TestCase):
                      b"M\0SECURITY.md\0", b"M\0AGENTS.md\0", b"M\0\xff\0"):
             self.assertEqual(classify(diff), "full", repr(diff))
 
+    def test_exact_diff_scope(self):
+        with patch("ci_scope.subprocess.check_output", side_effect=["b"*40+"\n", b"M\0README.md\0"]), patch("ci_scope.subprocess.run"):
+            self.assertEqual(scope("push", {"before": "a"*40}, False, False, "b"*40), "docs")
+        with patch("ci_scope.subprocess.check_output", return_value="c"*40+"\n"):
+            self.assertEqual(scope("push", {"before": "a"*40}, False, False, "b"*40), "full")
+
     def test_release_and_manual_are_full(self):
         self.assertEqual(scope("push", {}, True, False, None), "full")
         self.assertEqual(scope("pull_request", {}, False, True, None), "full")

@@ -21,8 +21,11 @@ cleanup() {
   exit "$status"
 }
 trap cleanup EXIT
-adb install -r app/build/outputs/apk/debug/app-debug.apk
-adb install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+# Validate the actual offline smoke path on the same full-suite emulator first.
+# No HA profile, no adb reverse and no network commands during the demo.
+bash tests/test_visual_smoke.sh
+adb shell am force-stop ru.rak.ha
+adb shell pm clear ru.rak.ha | grep -Fxq Success
 adb reverse tcp:8123 tcp:8123
 adb reverse tcp:8443 tcp:8443
 adb reverse tcp:8444 tcp:8444
