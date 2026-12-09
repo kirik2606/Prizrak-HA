@@ -1,8 +1,10 @@
 plugins { id 'com.android.application' }
+def upgradeTest = project.hasProperty('rakUpgradeTest')
 android {
+ testBuildType upgradeTest ? 'release' : 'debug'
  namespace 'ru.rak.ha'
  compileSdk 35
- defaultConfig { applicationId 'ru.rak.ha'; minSdk 29; targetSdk 34; versionCode 90; versionName '4.6.5'; testInstrumentationRunner 'ru.rak.ha.RakApiProbe' }
+ defaultConfig { applicationId 'ru.rak.ha'; minSdk 29; targetSdk 34; versionCode 91; versionName '4.7.0'; testInstrumentationRunner (upgradeTest ? 'ru.rak.ha.RakUpgradeProbe' : 'ru.rak.ha.RakApiProbe') }
  compileOptions { sourceCompatibility JavaVersion.VERSION_1_8; targetCompatibility JavaVersion.VERSION_1_8 }
 }
 
