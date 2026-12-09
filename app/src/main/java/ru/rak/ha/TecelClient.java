@@ -17,7 +17,7 @@ final class TecelClient {
  static final MediaType JSON=MediaType.parse("application/json");
  static final OkHttpClient HTTP=new OkHttpClient.Builder().connectTimeout(10,TimeUnit.SECONDS).readTimeout(10,TimeUnit.SECONDS).callTimeout(15,TimeUnit.SECONDS).retryOnConnectionFailure(false).followRedirects(false).followSslRedirects(false).build();
  static final OkHttpClient SOCKET=HTTP.newBuilder().callTimeout(0,TimeUnit.SECONDS).readTimeout(0,TimeUnit.SECONDS).pingInterval(20,TimeUnit.SECONDS).build();
- static final class AuthCache{private String token="";private long at; synchronized String get(){return SystemClock.elapsedRealtime()-at<43200000L?token:"";}synchronized void set(String t){token=t;at=SystemClock.elapsedRealtime();}synchronized void clear(){token="";at=0;}}
+ static final class AuthCache{private String token="",identity="";private long at,generation;private final Handler timer=new Handler(Looper.getMainLooper());private final Runnable expire=this::clear; synchronized long generation(){return generation;}synchronized String get(String id){if(!identity.equals(id)||SystemClock.elapsedRealtime()-at>=43200000L){clear();return "";}return token;}synchronized void set(String t,String id,long expected){if(expected!=generation)return;timer.removeCallbacks(expire);token=t;identity=id;at=SystemClock.elapsedRealtime();timer.postDelayed(expire,43200000L);}synchronized void clear(){generation++;timer.removeCallbacks(expire);token="";identity="";at=0;}}
  static final AuthCache SHARED_AUTH=new AuthCache();
  interface Listener{void devices(JSONArray list);void event(String device,JSONObject state);void completion(int id,boolean ok);void failure(String reason,boolean credentials);}
  private static TecelClient owner;
@@ -82,8 +82,9 @@ final class TecelClient {
   Reply reply=request(rpc("Authorization",json("login",login,"password",password,"forever",true,"language_code","EN"),vtoken));if(!reply.body.isNull("error"))throw new Rejected();String token=reply.token;JSONObject result=reply.body.optJSONObject("result");
   if(token.isEmpty()&&result!=null){token=result.optString("atoken","");if(token.isEmpty())token=result.optString("session_id","");}if(token.isEmpty()||"null".equals(token))throw new Rejected();return token;
  }
- void start(String login,String password){String restriction=restriction(context);if(!restriction.isEmpty()){fail(restriction,true);return;}if(!acquire(this)){fail("Другая сессия Tecel активна",false);return;}started=lastMessage=lastEvent=SystemClock.elapsedRealtime();ui.postDelayed(watchdog,15000);new Thread(()->{try{
-  String token=auth.get();if(token.isEmpty()){token=login(login,password);if(closed)return;auth.set(token);}
+ void start(){String restriction=restriction(context);if(!restriction.isEmpty()){fail(restriction,true);return;}if(!acquire(this)){fail("Другая сессия Tecel активна",false);return;}started=lastMessage=lastEvent=SystemClock.elapsedRealtime();ui.postDelayed(watchdog,15000);new Thread(()->{try{
+  SharedPreferences settings=SecureStorage.prefs(context);String identity=settings.getString("tecel_cipher","")+":"+settings.getString("tecel_iv","");SecureStorage.checkAccess(context,SecureStorage.Kind.TECEL);
+  String token=auth.get(identity);long authGeneration=auth.generation();if(token.isEmpty()){JSONObject credentials=OnlineSettings.credentials(context);String user=credentials.optString("login",""),password=credentials.optString("password","");try{if(user.isEmpty()||password.isEmpty())throw new Rejected();token=login(user,password);}finally{credentials.remove("login");credentials.remove("password");user=null;password=null;}if(closed)return;if(!identity.equals(settings.getString("tecel_cipher","")+":"+settings.getString("tecel_iv",""))||authGeneration!=auth.generation())throw new java.io.IOException();auth.set(token,identity,authGeneration);}
   JSONObject payload=json("Type",2154785295L,"Atoken",token,"ClientData",json("AppHost","monitoring.tecel.ru","UniqueId",fingerprint(context)),"Lang","ru");
   String connection=request(new Request.Builder().url(BASE+"/api/Control/negotiate?negotiateVersion=1").header("Authorization","Bearer "+payload.toString()).header("User-Agent",userAgent).header("X-SignalR-User-Agent",signalRAgent).post(RequestBody.create(new byte[0],null)).build()).body.optString("connectionToken","");
   if(connection.isEmpty())throw new java.io.IOException();if(closed)return;
@@ -96,7 +97,7 @@ final class TecelClient {
    @Override public void onClosing(WebSocket socket,int code,String reason){ui.post(()->fail("Tecel завершил сессию",code==1008));}
    @Override public void onClosed(WebSocket socket,int code,String reason){ui.post(()->fail("Соединение Tecel закрыто",code==1008));}
   });synchronized(this){if(closed)socket.cancel();else ws=socket;}
- }catch(Rejected e){ui.post(()->fail("Tecel отклонил логин или пароль",true));}catch(HttpError e){ui.post(()->{if(!closed)httpFailure(e.code);});}catch(Exception e){ui.post(()->fail("Не удалось подключиться к Tecel",false));}},"tecel-login").start();}
+ }catch(Rejected e){ui.post(()->fail("Tecel отклонил логин или пароль",true));}catch(HttpError e){ui.post(()->{if(!closed)httpFailure(e.code);});}catch(Exception e){String reason=SecureStorage.needsAuth(e)||e instanceof SecureStorage.MigrationRequired?SecureStorage.error(e):"Не удалось подключиться к Tecel";ui.post(()->fail(reason,SecureStorage.needsAuth(e)||e instanceof SecureStorage.MigrationRequired));}},"tecel-login").start();}
  void send(JSONObject j){WebSocket socket=ws;if(closed||socket==null||!socket.send(j.toString()+SEP))throw new IllegalStateException();}
  int invoke(String target,JSONObject arg)throws Exception{int id=++seq;send(json("type",1,"invocationId",String.valueOf(id),"target",target,"arguments",new JSONArray().put(arg)));return id;}
  void refresh()throws Exception{if(!listed||watched.length()==0)throw new IllegalStateException();watchRequest=invoke("WatchDevice",json("device_ids",watched));}

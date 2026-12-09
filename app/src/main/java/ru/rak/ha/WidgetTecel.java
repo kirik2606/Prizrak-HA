@@ -56,14 +56,12 @@ final class WidgetTecel implements TecelClient.Listener {
   if(!current()||grant!=null&&!authorized()){finish("Подключение Tecel не настроено или команда отменена",false);return;}
   if(TecelClient.inUse()){finish("Tecel уже подключён · повторите позже",false);return;}
   try{
-   JSONObject credentials=OnlineSettings.credentials(c);
-   String login=credentials.optString("login",""),password=credentials.optString("password","");
-   if(login.isEmpty()||password.isEmpty()){finish("Настройте подключение Tecel",false);return;}
+   if(!OnlineSettings.saved(settings)){finish("Настройте подключение Tecel",false);return;}
    client=new TecelClient(c,TecelClient.SHARED_AUTH,this,device);
    long wait=grant==null?8000:Math.min(15000,grant.expires-SystemClock.elapsedRealtime());
    if(wait<=0){finish("Команда отменена до отправки",false);return;}
    ui.postDelayed(timeout,wait);
-   client.start(login,password);
+   client.start();
   }catch(Exception e){finish("Не удалось подключиться к Tecel",false);}
  }
  @Override public void devices(JSONArray list){
