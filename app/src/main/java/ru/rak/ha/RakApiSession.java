@@ -25,7 +25,7 @@ final class RakApiSession implements AutoCloseable {
     private final RakApiTransport transport;
     private final RakApiIdentity.Profile profile;
     private Offer currentOffer;
-    private boolean closed;
+    private volatile boolean closed;
 
     private RakApiSession(RakApiTransport transport, RakApiIdentity.Profile profile) {
         this.transport = transport;
