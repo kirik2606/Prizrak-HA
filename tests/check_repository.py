@@ -233,6 +233,10 @@ assert "StrongBoxUnavailableException" in storage and "getSecurityLevel()" in st
 assert "updateAAD" in storage and "MessageDigest.isEqual(bytes,check)" in storage and "if(!ed.commit())" in storage
 assert "SecureStorage.readText" in main+cloud and "SecureStorage.read" in online
 assert "RakDashboard" in cloud and "RakCommandJob" in cloud
+scenario_ui=(java / "RakScenarioScreen.java").read_text()
+assert "RakScenarioEditor" in scenario_ui and "Редактирование существующего сценария" in scenario_ui
+assert "createScenario(spec,true)" in scenario_ui and "copyScenario(id,n,true)" in scenario_ui
+assert "setScenarioEnabled" in scenario_ui and "deleteScenario" in scenario_ui and "scenarioResults" in scenario_ui
 assert "config/device_registry/list" not in cloud and "call_service" not in cloud
 assert "/api/websocket" not in cloud and "/api/history/period" not in history_client
 assert "RakApiVehicle.field(id)" in history_client and "range_limited_by_ownership" in history_client
