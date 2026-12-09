@@ -7,10 +7,11 @@ import java.util.*;
 final class HistoryLogic {
  static String nativeUnit(String key){switch(key){case "odometer":return "km";case "battery_voltage":return "V";case "fuel_level":return "L";case "rpm":return "RPM";case "temperature":case "outside_temperature":case "engine_temperature":return "°C";case "speed":case "gnss_speed":return "km/h";case "gsm_level":return "%";case "altitude":return "m";case "latitude":case "longitude":case "azimuth":return "°";default:return "";}}
  static final class Point {
-  final long time; final String state,unit;final boolean synthetic;
+  final long time; final String state,unit;final boolean synthetic,textual;
   Point(long t,String s,String u){this(t,s,u,false);}
-  Point(long t,String s,String u,boolean synthetic){time=t;state=s==null?"":s;unit=u==null?"":u;this.synthetic=synthetic;}
-  BigDecimal number(){try{BigDecimal n=new BigDecimal(state);return Double.isFinite(n.doubleValue())?n:null;}catch(RuntimeException e){return null;}}
+  Point(long t,String s,String u,boolean synthetic){this(t,s,u,synthetic,false);}
+  Point(long t,String s,String u,boolean synthetic,boolean textual){time=t;state=s==null?"":s;unit=u==null?"":u;this.synthetic=synthetic;this.textual=textual;}
+  BigDecimal number(){if(textual)return null;try{BigDecimal n=new BigDecimal(state);return Double.isFinite(n.doubleValue())?n:null;}catch(RuntimeException e){return null;}}
   boolean known(){return !state.isEmpty()&&!Arrays.asList("unknown","unavailable","null").contains(state.toLowerCase(Locale.ROOT));}
  }
  static boolean equal(Point a,Point b){BigDecimal x=a.number(),y=b.number();return x!=null&&y!=null&&a.unit.equals(b.unit)&&x.compareTo(y)==0;}
@@ -72,7 +73,7 @@ final class HistoryLogic {
     // Initial state supplied by Recorder establishes continuity, but is not a new event.
     for(Point point:incoming){
      if(point.time>to)continue;
-     if(point.time<from&&from!=start){if(prev!=null&&sameState(prev,point))continue;point=new Point(from,point.state,point.unit,true);}
+     if(point.time<from&&from!=start){if(prev!=null&&sameState(prev,point))continue;point=new Point(from,point.state,point.unit,true,point.textual);}
      if(prev!=null&&(point.time<prev.time||sameState(prev,point)&&(point.time==prev.time||point.time==from&&from!=start)))continue;
      extra.add(point);prev=point;
     }

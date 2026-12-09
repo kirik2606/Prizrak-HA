@@ -40,7 +40,9 @@ public final class RakApiProbe extends Instrumentation {
             Context context = getTargetContext();
             String mode = args.getString("mode");
             require("1".equals(args.getString("isolated")));
-            if ("wrong_pin".equals(mode) || "wrong_server".equals(mode)) {
+            if ("sensor_types".equals(mode)) {
+                RakSensorChecks.run();
+            } else if ("wrong_pin".equals(mode) || "wrong_server".equals(mode)) {
                 boolean rejected = false;
                 try { RakApiIdentity.pair(context, invitation()); }
                 catch (RakApiTransport.ConnectFailure failure) {

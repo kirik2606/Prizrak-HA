@@ -76,7 +76,7 @@ final class HistoryClient {
       if(!at.isAfter(cursor)||!at.isBefore(end)||last!=null&&at.isBefore(last))
        throw new java.security.GeneralSecurityException("Invalid history timestamps");
       last=at;
-      if(!at.isBefore(start))list.add(new HistoryLogic.Point(at.toEpochMilli(),RakApiVehicle.value(key,point),RakApiVehicle.unit(point)));
+      if(!at.isBefore(start))list.add(new HistoryLogic.Point(at.toEpochMilli(),RakApiVehicle.value(key,point),RakApiVehicle.unit(point),false,RakApiVehicle.textField(key)));
      }
      if(!reply.getBoolean("truncated")){complete=true;break;}
      Object next=reply.opt("next_start");
