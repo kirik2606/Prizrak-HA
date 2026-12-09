@@ -11,6 +11,33 @@ final class RakSensorChecks {
         return new JSONObject().put("value",value).put("quality",quality).put("unit",unit)
             .put("ha_observed_at","2026-01-01T10:00:00Z").put("vehicle_measured_at",JSONObject.NULL);
     }
+    static void server(android.content.Context c,String version)throws Exception{
+        boolean expanded="1.0.2".equals(version);
+        try(RakApiSession s=RakApiSession.connect(c,RakApiProfiles.active(c))){
+            JSONObject state=s.state().getJSONObject("fields"),location=s.location().getJSONObject("fields");
+            require(state.length()==(expanded?34:21)&&location.length()==7);
+            require("0.0".equals(RakApiVehicle.value("speed",state.getJSONObject("speed")))||Double.parseDouble(RakApiVehicle.value("speed",state.getJSONObject("speed")))==0);
+            if(expanded){
+                require("SYNTHETIC-synthetic-a".equals(RakApiVehicle.value("serial_no",state.getJSONObject("serial_no"))));
+                require("On".equals(RakApiVehicle.value("driver_seat_heating",state.getJSONObject("driver_seat_heating"))));
+                require("Off".equals(RakApiVehicle.value("mirror_heating",state.getJSONObject("mirror_heating"))));
+                require("2026-01-01T07:00:00Z".equals(RakApiVehicle.value("last_update",state.getJSONObject("last_update"))));
+                require(Double.parseDouble(RakApiVehicle.value("outside_temperature",state.getJSONObject("outside_temperature")))==-8);
+                require(Double.parseDouble(RakApiVehicle.value("sim_balance",state.getJSONObject("sim_balance")))==-12.5);
+                require(RakApiVehicle.unit(state.getJSONObject("sim_balance")).isEmpty());
+                require(Double.parseDouble(RakApiVehicle.value("latitude",location.getJSONObject("latitude")))==52);
+                require("unknown".equals(RakApiVehicle.value("fuel_level",state.getJSONObject("fuel_level"))));
+                require("unknown".equals(RakApiVehicle.value("hood",state.getJSONObject("hood"))));
+            }else require(!state.has("serial_no"));
+            JSONObject snapshot=s.subscribe("state");require(snapshot.getJSONObject("fields").length()==state.length());
+            s.events();s.unsubscribe();
+            java.time.Instant end=java.time.Instant.now();
+            if(expanded)for(String key:new String[]{"serial_no","sim_balance","driver_seat_heating","last_update"}){
+                JSONObject reply=s.history(key,end.minusSeconds(300),end);require(key.equals(reply.optString("field"))&&reply.has("points"));
+            }
+            s.finish();
+        }
+    }
     static void run()throws Exception{
         require(RakApiVehicle.STATE.length==34&&RakApiVehicle.LOCATION.length==7);
         HashSet<String> fields=new HashSet<>(Arrays.asList(RakApiVehicle.STATE));fields.addAll(Arrays.asList(RakApiVehicle.LOCATION));require(fields.size()==41);
