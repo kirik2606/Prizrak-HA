@@ -68,12 +68,20 @@ def main():
     run("before_approval")
     assert submit(admin, form, {"code": proof["code"]}, OPTIONS)["reason"] == "pairing_complete"
     run("read", speed=0)
+    run("presentation")
+    assert ws_call(admin, type="rak_ha_foundation_lab/press_counts")["result"] == {}
     run("command")
     counts = ws_call(admin, type="rak_ha_foundation_lab/press_counts")["result"]
     assert counts == {"synthetic-a:autolaunch_on": 1}
     grant = menu(admin, entry, "native_management")
     assert submit(admin, grant, {"allow": True, "confirm": True}, OPTIONS)["reason"] == "native_management_granted"
     run("scenarios")
+    assert ws_call(admin, type="rak_ha_foundation_lab/press_counts")["result"] == counts
+    phones = menu(admin, entry, "phones")
+    phone = submit(admin, phones, {"client": proof["client_id"]}, OPTIONS)
+    restricted = [p for p in permissions if p not in ("vehicle_location", "vehicle_events")]
+    assert submit(admin, phone, {"permissions": restricted, "revoke": False, "confirm": True}, OPTIONS)["reason"] == "phone_saved"
+    run("restricted_presentation")
     assert ws_call(admin, type="rak_ha_foundation_lab/press_counts")["result"] == counts
     phones = menu(admin, entry, "phones")
     phone = submit(admin, phones, {"client": proof["client_id"]}, OPTIONS)

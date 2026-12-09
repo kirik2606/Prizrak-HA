@@ -100,6 +100,8 @@ public final class RakApiProbe extends Instrumentation {
                 byte[] pixels=new byte[240*240];
                 for(int y=0;y<240;y++)for(int x=0;x<240;x++)pixels[y*240+x]=(byte)(matrix.get(x,y)?0:255);
                 require("synthetic-local-qr".equals(RakQrScanner.decode(pixels,240,240)));
+            } else if ("presentation".equals(mode) || "restricted_presentation".equals(mode)) {
+                new RakPresentationProbe(this,context).run("restricted_presentation".equals(mode));
             } else if ("command".equals(mode)) {
                 RakApiIdentity.Profile profile = RakApiProfiles.active(context);
                 local(profile);
