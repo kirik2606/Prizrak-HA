@@ -84,9 +84,6 @@ final class RakPairingScreen {
             pair.setOnClickListener(v->{if(!OnlineSettings.canSwitch(a))return;String raw=qr.getText().toString();qr.setText("");begin(pair,raw);});
             a.wrapCard(start,"Новое сопряжение",R.drawable.ic_lock);
         }
-        int navigation=a.root.getChildCount();
-        button("К автомобилю",false,()->{if(a.haConfigured()){if(a.resumed)c.resume();c.show();}else OnlineSettings.show(a);});
-        a.wrapCard(navigation,"Возврат",R.drawable.ic_nav_car);
     }
     void requestScan(){
         if(scanButton==null||busy.get()||!a().resumed||a().gate.locked)return;
