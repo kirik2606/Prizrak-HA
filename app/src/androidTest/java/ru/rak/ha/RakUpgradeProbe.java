@@ -23,14 +23,27 @@ public final class RakUpgradeProbe extends Instrumentation {
         require(VehicleWidgets.PROVIDERS.length==4,"widget count");
         for(Class<?> type:VehicleWidgets.PROVIDERS)c.getPackageManager().getReceiverInfo(new ComponentName(c,type),0);
     }
+    private static final String CLIENT="11111111-1111-4111-8111-111111111111";
+    private static final String SERVER="22222222-2222-4222-8222-222222222222";
+    private static final String ALIAS="rak_api_v1_sign_"+CLIENT;
+    private static RakApiIdentity.Profile profile(Context c)throws Exception{
+        byte[] der=SecureStorage.store().getCertificate(ALIAS).getPublicKey().getEncoded();
+        return new RakApiIdentity.Profile(SERVER,RakApiWire.b64(der),"http://127.0.0.1:8123","",CLIENT,ALIAS);
+    }
     private void seed(Context c)throws Exception{
-        require("4.6.5".equals(AppUpdates.version(c)),"old version");
+        require("4.7.0".equals(AppUpdates.version(c)),"old version");
         SharedPreferences.Editor ed=SecureStorage.prefs(c).edit();
         for(SecureStorage.Kind k:new SecureStorage.Kind[]{SecureStorage.Kind.HA,SecureStorage.Kind.TECEL,SecureStorage.Kind.SMS})
             SecureStorage.write(c,ed,k,bytes(sample(k)));
-        require(ed.putString("cloud_url","https://synthetic.invalid").putString("cloud_device","synthetic-old")
+        java.security.KeyPairGenerator keys=java.security.KeyPairGenerator.getInstance("EC","AndroidKeyStore");
+        keys.initialize(new android.security.keystore.KeyGenParameterSpec.Builder(ALIAS,android.security.keystore.KeyProperties.PURPOSE_SIGN)
+                .setAlgorithmParameterSpec(new java.security.spec.ECGenParameterSpec("secp256r1")).setDigests(android.security.keystore.KeyProperties.DIGEST_SHA256).build());
+        keys.generateKeyPair();
+        RakApiIdentity.Profile paired=profile(c);
+        SecureStorage.write(c,ed,SecureStorage.Kind.RAK_PAIR,bytes(paired.json().toString()));
+        require(ed.putString("ha_device",RakApiVehicle.device(paired)).putString("cloud_device",RakApiVehicle.device(paired))
             .putString("cloud_name","Synthetic vehicle").putString("theme_mode","dark").putInt("custom_color",0xff123456)
-            .putBoolean("custom_accent",true).putString("online_source","ha").putInt("legal_revision",5).commit(),"seed preferences");
+            .putBoolean("custom_accent",true).putString("online_source","ha").putInt("legal_revision",6).commit(),"seed preferences");
         require(AppUpdates.prefs(c).edit().putBoolean("auto_check",false).putBoolean("auto_download",false).commit(),"disable updates");
         ServiceReminders.Item item=new ServiceReminders.Item();item.name="Synthetic service";item.date=LocalDate.of(2030,1,1);
         require(new ServiceReminders(c,"vehicle:local:").save(Collections.singletonList(item)),"seed service reminder");
@@ -39,7 +52,7 @@ public final class RakUpgradeProbe extends Instrumentation {
     }
     @SuppressWarnings("deprecation")
     private void validateCandidate(Context c)throws Exception{
-        require("4.6.5".equals(AppUpdates.version(c)),"old verifier");
+        require("4.7.0".equals(AppUpdates.version(c)),"old verifier");
         File pushed=new File(c.getExternalFilesDir(null),"rak-candidate.apk");
         File folder=AppUpdates.folder(c);require(folder.isDirectory()||folder.mkdirs(),"private update directory");
         File apk=new File(folder,"upgrade-probe.apk");
@@ -52,37 +65,37 @@ public final class RakUpgradeProbe extends Instrumentation {
         int flags=android.content.pm.PackageManager.GET_SIGNING_CERTIFICATES;
         android.content.pm.PackageInfo own=pm.getPackageInfo(c.getPackageName(),flags);
         android.content.pm.PackageInfo candidate=pm.getPackageArchiveInfo(apk.getAbsolutePath(),flags|android.content.pm.PackageManager.GET_SIGNATURES);
-        require(candidate!=null&&c.getPackageName().equals(candidate.packageName)&&"4.7.0".equals(candidate.versionName)
-                &&AppUpdates.code(candidate)==91&&AppUpdates.code(own)==90,"candidate identity/version");
+        require(candidate!=null&&c.getPackageName().equals(candidate.packageName)&&"4.7.1".equals(candidate.versionName)
+                &&AppUpdates.code(candidate)==92&&AppUpdates.code(own)==91,"candidate identity/version");
         require(AppUpdates.signed(candidate)&&AppUpdates.signed(own),"both packages have the pinned current signer");
-        if(AppUpdates.verified(c,apk,"4.7.0"))legacyVerifier="PASS";
-        else{
-            // The installed old APK cannot be patched. Only accept this exact framework limitation on API 29.
-            android.content.pm.PackageInfo single=pm.getPackageArchiveInfo(apk.getAbsolutePath(),flags);
-            require(android.os.Build.VERSION.SDK_INT==29&&single!=null&&single.signingInfo==null,
-                    "legacy verifier failed for an unrecognized reason");
-            legacyVerifier="API29_ARCHIVE_FLAG_LIMITATION_MANUAL_INSTALL_REQUIRED";
-        }
-        require(!AppUpdates.verified(c,apk,"4.6.5"),"wrong version rejected");
+        if(AppUpdates.verified(c,apk,"4.7.1"))legacyVerifier="PASS";
+        else throw new AssertionError("4.7.0 updater rejected signed candidate");
+        require(!AppUpdates.verified(c,apk,"4.7.0"),"wrong version rejected");
         File bad=new File(c.getCacheDir(),"invalid.apk");
         try(FileOutputStream out=new FileOutputStream(bad)){out.write(bytes("not an APK"));}
-        require(!AppUpdates.verified(c,bad,"4.7.0"),"invalid APK rejected");
+        require(!AppUpdates.verified(c,bad,"4.7.1"),"invalid APK rejected");
         bad.delete();
     }
     private void after(Context c)throws Exception{
-        require("4.7.0".equals(AppUpdates.version(c)),"upgraded version");
+        require("4.7.1".equals(AppUpdates.version(c)),"upgraded version");
         for(SecureStorage.Kind k:new SecureStorage.Kind[]{SecureStorage.Kind.HA,SecureStorage.Kind.TECEL,SecureStorage.Kind.SMS})
             require(sample(k).equals(SecureStorage.readText(c,k)),"preserved encrypted "+k.name());
         SharedPreferences p=SecureStorage.prefs(c);
         require("Synthetic vehicle".equals(p.getString("cloud_name","")),"vehicle alias");
         require("dark".equals(p.getString("theme_mode",""))&&p.getBoolean("custom_accent",false)&&p.getInt("custom_color",0)==0xff123456,"appearance");
-        require(!OnlineSettings.haSaved(p),"legacy token must not activate API v1");
+        require(OnlineSettings.haSaved(p),"existing pairing survives");
+        RakApiIdentity.Profile paired=RakApiProfiles.active(c);
+        require(profile(c).same(paired)&&RakApiVehicle.device(paired).equals(p.getString("cloud_device","")),"identity and addresses preserved");
+        byte[] challenge=bytes("synthetic signed upgrade proof");
+        java.security.Signature verify=java.security.Signature.getInstance("SHA256withECDSA");
+        verify.initVerify(SecureStorage.store().getCertificate(ALIAS).getPublicKey());verify.update(challenge);
+        require(verify.verify(RakApiWire.decode(RakApiIdentity.sign(c,ALIAS,challenge),80)),"existing nonexportable key signs after upgrade");
         require(!AppUpdates.auto(c)&&!AppUpdates.download(c),"update settings");
         require(new ServiceReminders(c,"vehicle:local:").read().stream().anyMatch(i->"Synthetic service".equals(i.name)),"service reminder");
         providers(c);
         File apk=new File(AppUpdates.folder(c),"upgrade-probe.apk");
         require(apk.isFile()&&AppUpdates.signed(AppUpdates.archiveInfo(c,apk)),"new archive parser verifies pinned signer");
-        require(!AppUpdates.verified(c,apk,"4.7.0"),"same version rejected");
+        require(!AppUpdates.verified(c,apk,"4.7.1"),"same version rejected");
         apk.delete();new File(c.getExternalFilesDir(null),"rak-candidate.apk").delete();
     }
     @Override public void onStart(){
