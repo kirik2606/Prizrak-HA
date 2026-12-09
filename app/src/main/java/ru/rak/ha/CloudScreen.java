@@ -152,13 +152,8 @@ final class CloudScreen {
 
  void close(){pause();client.dispatcher().executorService().shutdown();client.connectionPool().evictAll();}
  void disconnect(String m){closeHistory();clearAction();gen++;refreshRequest=-1;if(ws!=null)ws.cancel();ws=null;if(tecel!=null){tecel.close();tecel=null;}ready=false;requests.clear();message=m;queue();}
- String token()throws Exception{
-  String iv=p.getString("cloud_iv",""),c=p.getString("cloud_cipher","");if(iv.isEmpty()||c.isEmpty())return "";
-  Cipher x=Cipher.getInstance("AES/GCM/NoPadding");x.init(Cipher.DECRYPT_MODE,a.key(),new GCMParameterSpec(128,Base64.decode(iv,Base64.NO_WRAP)));return new String(x.doFinal(Base64.decode(c,Base64.NO_WRAP)),"UTF-8");
- }
- void saveToken(SharedPreferences.Editor e,String t)throws Exception{
-  Cipher x=Cipher.getInstance("AES/GCM/NoPadding");x.init(Cipher.ENCRYPT_MODE,a.key());e.putString("cloud_iv",Base64.encodeToString(x.getIV(),Base64.NO_WRAP));e.putString("cloud_cipher",Base64.encodeToString(x.doFinal(t.getBytes("UTF-8")),Base64.NO_WRAP));
- }
+ String token()throws Exception{return SecureStorage.readText(a,SecureStorage.Kind.HA);}
+ void saveToken(SharedPreferences.Editor e,String t)throws Exception{SecureStorage.write(a,e,SecureStorage.Kind.HA,t.getBytes(java.nio.charset.StandardCharsets.UTF_8));}
  String endpoint(String raw,boolean http)throws Exception{
   Uri u=Uri.parse(raw.trim());String s=u.getScheme();if(u.getHost()==null||u.getUserInfo()!=null||u.getQuery()!=null||u.getFragment()!=null||(!"https".equals(s)&&!("http".equals(s)&&http)))throw new Exception();
   String path=u.getPath();if(path!=null&&!path.isEmpty()&&!"/".equals(path))throw new Exception();
@@ -173,7 +168,7 @@ final class CloudScreen {
   EditText backup=field("Резервный адрес (необязательно)","http://192.168.1.100:8123",p.getString("cloud_backup_url",""),InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_URI);
   EditText secret=field("Токен доступа",p.contains("cloud_cipher")?"Токен сохранён; пустое поле — не менять":"Долгосрочный токен HA","",InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD);
   Switch lan=new StyledToggle(a);lan.setText("Разрешить HTTP в доверенной сети / VPN");lan.setTextColor(MainActivity.TEXT);lan.setChecked(p.getBoolean("cloud_http",false));a.root.addView(lan);
-  a.root.addView(a.text("Оба адреса должны вести к одному Home Assistant. HTTPS рекомендуется. HTTP передаёт токен без TLS; имя Wi-Fi не подтверждает подлинность сети.",13,MainActivity.MUTED));
+  a.root.addView(a.text("Оба адреса должны вести к одному Home Assistant. Используйте HTTPS. ВНИМАНИЕ: HTTP передаёт токен без шифрования; его могут перехватить в сети. Имя Wi-Fi не подтверждает подлинность сети. Разрешайте HTTP только в доверенной сети или защищённом VPN.",13,MainActivity.WARN));
   a.wrapCard(from,"Адреса и авторизация",R.drawable.ic_signal);from=a.root.getChildCount();
   a.root.addView(a.text("Wi-Fi для резервного адреса",15,MainActivity.TEXT));wifiEditor=new EditText(a);wifiEditor.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_MULTI_LINE);wifiEditor.setMinLines(2);wifiEditor.setHint("Домашняя сеть\nЕщё одна сеть");wifiEditor.setText(p.getString("cloud_wifi_names",""));a.styleField(wifiEditor);a.root.addView(wifiEditor);
   a.root.addView(a.text("По одному имени SSID на строку. В этих сетях используется резервный адрес; если он недоступен, пробуем основной. В других сетях — только основной.",13,MainActivity.MUTED));
@@ -183,22 +178,22 @@ final class CloudScreen {
   a.wrapCard(from,"Автомобиль",R.drawable.ic_nav_car);
   Button save=a.button("Сохранить и подключиться",true);save.setOnClickListener(v->{if(!OnlineSettings.canSwitch(a))return;try{
    String raw=address.getText().toString().trim(),reserve=backup.getText().toString().trim(),t=secret.getText().toString().trim();endpoint(raw,lan.isChecked());if(!reserve.isEmpty())endpoint(reserve,lan.isChecked());String wifiList=android.text.TextUtils.join("\n",wifiNames(wifiEditor.getText().toString()));
-   if(t.isEmpty()&&token().isEmpty()){secret.setError("Введите токен");return;}
+   if(t.isEmpty()&&!p.contains("cloud_cipher")){secret.setError("Введите токен");return;}
    boolean changed=!raw.equals(p.getString("cloud_url",""))||!t.isEmpty();
    SharedPreferences.Editor e=p.edit().putString("cloud_url",raw).putString("cloud_backup_url",reserve).putString("cloud_wifi_names",wifiList).putBoolean("cloud_http",lan.isChecked()).putString("cloud_name",alias.getText().toString().trim());if(!t.isEmpty())saveToken(e,t);
    secret.setText("");OnlineSettings.select(a,e,false,changed);
-  }catch(Exception e){a.notice("Проверьте адрес, разрешение HTTP и токен");}});
-  from=a.root.getChildCount();Button forget=a.button("Удалить подключение",false);a.root.addView(forget);forget.setOnClickListener(v->new UiDialog(a).setTitle("Удалить адрес и токен?").setNegativeButton("Отмена",null).setPositiveButton("Удалить",(d,k)->{if(!OnlineSettings.canSwitch(a))return;boolean activeHa=!OnlineSettings.direct(p);SharedPreferences.Editor e=p.edit().remove("cloud_url").remove("cloud_backup_url").remove("cloud_wifi_names").remove("cloud_iv").remove("cloud_cipher").remove("ha_device");if(activeHa){pause();e.remove("cloud_device");}e.apply();DashboardSnapshot.clearSource(a,false);if(activeHa){resetSource();VehicleWidgets.clear(a);}settings();}).show());
+  }catch(Exception e){a.notice(SecureStorage.needsAuth(e)?SecureStorage.error(e):"Проверьте адрес, разрешение HTTP и токен");}});
+  from=a.root.getChildCount();Button forget=a.button("Удалить подключение",false);a.root.addView(forget);forget.setOnClickListener(v->new UiDialog(a).setTitle("Удалить адрес и токен?").setNegativeButton("Отмена",null).setPositiveButton("Удалить",(d,k)->{if(!OnlineSettings.canSwitch(a))return;boolean activeHa=!OnlineSettings.direct(p);SharedPreferences.Editor e=p.edit().remove("cloud_url").remove("cloud_backup_url").remove("cloud_wifi_names").remove("cloud_iv").remove("cloud_cipher").remove("ha_device");if(activeHa){pause();e.remove("cloud_device");}if(!e.commit()){a.notice("Не удалось удалить подключение");return;}SecureStorage.delete(a,SecureStorage.Kind.HA);DashboardSnapshot.clearSource(a,false);if(activeHa){resetSource();VehicleWidgets.clear(a);}settings();}).show());
   Button back=a.button(a.haConfigured()?"К автомобилю":"К настройкам",false);a.root.addView(back);back.setOnClickListener(v->{if(a.haConfigured())show();else a.settings();});a.wrapCard(from,"Управление подключением",R.drawable.ic_nav_settings);
   from=a.root.getChildCount();a.root.addView(save);a.wrapCard(from,"Сохранение",R.drawable.ic_guard_status);
  }
  void connect(){
   if(a.demo())return;
   if(!LegalScreen.accepted(p)||!active||ws!=null||tecel!=null||blocked)return;if(OnlineSettings.direct(p)){connectTecel();return;}backupRoute=prefersBackup()&&!fallbackMain;String raw=p.getString(backupRoute?"cloud_backup_url":"cloud_url","");if(raw.isEmpty()){message="Укажите адрес и токен Home Assistant";queue();return;}
-  final String t,url;try{t=token();url=endpoint(raw,p.getBoolean("cloud_http",false));if(t.isEmpty())throw new Exception();}catch(Exception e){message="Проверьте настройки подключения";queue();return;}
+  final String url;try{SecureStorage.checkAccess(a,SecureStorage.Kind.HA);url=endpoint(raw,p.getBoolean("cloud_http",false));}catch(Exception e){message=SecureStorage.needsAuth(e)||e instanceof SecureStorage.MigrationRequired?SecureStorage.error(e):"Проверьте настройки подключения";queue();return;}
   final int g=++gen;seq=0;requests.clear();ready=false;message="Подключение · "+(backupRoute?"резервный адрес":"основной адрес")+"…";queue();
   try{ws=client.newWebSocket(new Request.Builder().url(url).build(),new WebSocketListener(){
-   @Override public void onMessage(WebSocket w,String s){ui.post(()->{if(g==gen)receive(s,t);});}
+   @Override public void onMessage(WebSocket w,String s){ui.post(()->{if(g==gen)receive(s);});}
    @Override public void onFailure(WebSocket w,Throwable e,Response r){ui.post(()->{if(g==gen)failed("Нет связи с Home Assistant");});}
    @Override public void onClosed(WebSocket w,int c,String r){ui.post(()->{if(g==gen)failed("Соединение закрыто");});}
    @Override public void onClosing(WebSocket w,int c,String r){w.close(1000,null);}
@@ -213,7 +208,7 @@ final class CloudScreen {
  void connectTecel(){if(a.demo())return;
   String restriction=TecelClient.restriction(a);if(!restriction.isEmpty()){blocked=true;tecelRateLimited=TecelClient.rateLimited(a);message=restriction;ui.removeCallbacks(retry);finishManual(false,restriction);queue();return;}
   if(TecelClient.inUse()){ui.removeCallbacks(retry);ui.postDelayed(retry,1000);return;}
-  final String login,password;try{JSONObject credentials=OnlineSettings.credentials(a);login=credentials.optString("login","");password=credentials.optString("password","");if(login.isEmpty()||password.isEmpty())throw new Exception();}catch(Exception e){message="Настройте подключение Tecel";queue();return;}
+  if(!OnlineSettings.saved(p)){message="Настройте подключение Tecel";queue();return;}
   final int session=++gen;ready=false;backupRoute=false;requests.clear();states.clear();entities.clear();devices.clear();tecelRaw.clear();tecelSeen.clear();tecelFields.clear();freshnessSignature="";last=0;message="Подключение к Tecel…";queue();
   tecel=new TecelClient(a,tecelAuth,new TecelClient.Listener(){
    boolean current(){return session==gen&&active&&OnlineSettings.direct(p)&&tecel!=null;}
@@ -229,7 +224,7 @@ final class CloudScreen {
    }catch(Exception e){failed("Неподдерживаемые данные Tecel");}}
    public void completion(int request,boolean ok){if(!current()||pendingAction==null||pendingAction.session!=session||pendingAction.request!=request)return;if(SystemClock.elapsedRealtime()>=pendingAction.deadline){clearAction();return;}if(ok){pendingAction.accepted=true;checkAction();}else endAction(false,"Команда отклонена","Tecel вернул ошибку выполнения.");queue();}
    public void failure(String reason,boolean credentials){if(!current())return;if(credentials){blocked=true;tecelRateLimited=TecelClient.rateLimited(a);ui.removeCallbacks(retry);disconnect(reason);finishManual(false,reason);}else failed(reason);}
-  });tecel.start(login,password);
+  });tecel.start();
  }
  long fieldAt(String device,String key){HashMap<String,Long> fields=tecelFields.get(device);Long at=fields==null?null:fields.get(key);return at==null?0:at;}
  boolean fieldFresh(String key){return VehicleSafety.fresh(fieldAt(selected,key),SystemClock.elapsedRealtime());}
@@ -239,9 +234,9 @@ final class CloudScreen {
  JSONObject obj(Object... v)throws JSONException{JSONObject j=new JSONObject();for(int i=0;i<v.length;i+=2)j.put((String)v[i],v[i+1]);return j;}
  void send(JSONObject j){if(a.demo()||ws==null||!ws.send(j.toString()))throw new IllegalStateException();}
  void req(String type,String label,Object... args)throws JSONException{JSONObject j=obj("id",++seq,"type",type);for(int i=0;i<args.length;i+=2)j.put((String)args[i],args[i+1]);requests.put(seq,label);send(j);}
- void receive(String raw,String token){
+ void receive(String raw){
   try{JSONObject j=new JSONObject(raw);String type=j.optString("type");
-   if("auth_required".equals(type)){send(obj("type","auth","access_token",token));return;}
+   if("auth_required".equals(type)){String secret=token();if(secret.isEmpty())throw new IllegalStateException();send(obj("type","auth","access_token",secret));return;}
    if("auth_invalid".equals(type)){blocked=true;disconnect("Токен отклонён. Проверьте настройки");finishManual(false,"Токен Home Assistant отклонён");return;}
    if("auth_ok".equals(type)){req("config/device_registry/list","devices");req("config/entity_registry/list","entities");return;}
    if("result".equals(type)){
