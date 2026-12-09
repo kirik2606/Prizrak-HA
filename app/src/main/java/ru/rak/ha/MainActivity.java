@@ -290,7 +290,7 @@ public class MainActivity extends Activity {
  void send(String cmd,String label){if(!LegalScreen.accepted(prefs)||gate!=null&&gate.locked)return;if(demo()){String raw=DemoSession.sms(cmd);DemoSession.load(cloud);if("inbox".equals(page))loadInbox();smsNotice(raw);return;}try{String n=prefs.getString("number",""),p=pin();if(n.isEmpty()||!p.matches("[0-9]{4}"))throw new IllegalStateException();String body=p+(prefs.getBoolean("legacy",false)?"#":"*")+cmd;
  Intent i=new Intent(SENT).setPackage(getPackageName());PendingIntent pi=PendingIntent.getBroadcast(this,(int)(System.nanoTime()&0x7fffffff),i,PendingIntent.FLAG_ONE_SHOT|PendingIntent.FLAG_IMMUTABLE);
  SmsManager.getDefault().sendTextMessage(n,null,body,pi,null);
- }catch(Exception e){notice("Ошибка. Проверьте GSM-код, разрешение SMS и SIM.");}}
+ }catch(Exception e){notice(SecureStorage.needsAuth(e)||e instanceof SecureStorage.MigrationRequired?SecureStorage.error(e):"Ошибка. Проверьте GSM-код, разрешение SMS и SIM.");}}
  void showInbox(){
   if(!smsConfigured()){settings();return;}base("inbox","Входящие",demo()?"Деморежим · имитация SMS":"Только SMS от номера сигнализации");
   if(demo()){Button example=button("Имитировать входящее SMS",false);root.addView(example);example.setOnClickListener(v->{String raw="Команда 835 выполнена.";DemoSession.inbox.add(0,raw);if(DemoSession.inbox.size()>100)DemoSession.inbox.remove(100);loadInbox();smsNotice(raw);});inbox=vertical();root.addView(inbox);loadInbox();return;}

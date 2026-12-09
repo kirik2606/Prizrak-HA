@@ -18,8 +18,8 @@ final class SecureStorage {
   HA("cloud_","ha"),TECEL("tecel_","tecel"),SMS("","sms");
   final String cipher,iv,purpose;
   Kind(String prefix,String purpose){cipher=prefix+"cipher";iv=prefix+"iv";this.purpose=purpose;}
-  String alias(boolean bound){return "rak_secret_"+purpose+(bound?"_auth_v3":"_v2");}
-  byte[] aad(boolean bound){return ("ru.rak.ha/secret/"+purpose+"/"+(bound?"3":"2")).getBytes(StandardCharsets.UTF_8);}
+  String alias(boolean bound){return SecretEnvelope.alias(purpose,bound);}
+  byte[] aad(boolean bound){return SecretEnvelope.aad(purpose,bound);}
  }
  static final class MigrationRequired extends GeneralSecurityException {}
  private SecureStorage(){}
@@ -27,8 +27,8 @@ final class SecureStorage {
  static boolean deviceSecure(Context c){KeyguardManager k=c.getSystemService(KeyguardManager.class);return k!=null&&k.isDeviceSecure();}
  static boolean deviceLocked(Context c){KeyguardManager k=c.getSystemService(KeyguardManager.class);return k==null||k.isDeviceLocked();}
  static boolean protectedMode(Context c){return prefs(c).contains("app_pin_mac")&&deviceSecure(c);}
- static boolean bound(String value){return value.startsWith("v3:");}
- static boolean modern(String value){return bound(value)||value.startsWith("v2:");}
+ static boolean bound(String value){return SecretEnvelope.bound(value);}
+ static boolean modern(String value){return SecretEnvelope.modern(value);}
  static boolean present(SharedPreferences p,Kind k){return p.contains(k.cipher)||p.contains(k.iv);}
  static boolean needsAuth(Exception e){for(Throwable t=e;t!=null;t=t.getCause()){if(t instanceof UserNotAuthenticatedException)return true;if(t.getCause()==t)break;}return false;}
  static String error(Exception e){return needsAuth(e)?"Требуется системная авторизация Android. Заблокируйте и снова откройте RAK HA.":e instanceof MigrationRequired?"Откройте RAK HA для обновления защиты подключения.":"Не удалось открыть защищённые данные. Проверьте настройки подключения.";}
@@ -94,7 +94,7 @@ final class SecureStorage {
  static synchronized void migrate(Context c,boolean downgrade,SharedPreferences.Editor ed)throws Exception{
   SharedPreferences p=prefs(c);boolean desired=protectedMode(c);
   for(Kind k:Kind.values()){
-   if(!present(p,k))continue;String value=p.getString(k.cipher,""),iv=p.getString(k.iv,"");boolean target=!downgrade&&(desired||bound(value));
+   if(!present(p,k))continue;String value=p.getString(k.cipher,""),iv=p.getString(k.iv,"");boolean target=SecretEnvelope.target(desired,bound(value),downgrade);
    if((target||bound(value))&&deviceLocked(c))throw new UserNotAuthenticatedException();
    if(modern(value)&&bound(value)==target){if(bound(value))checkAccess(c,k);continue;}
    byte[] plain=decrypt(k,value,iv);try{encrypt(c,k,target,plain).write(ed,k);}finally{Arrays.fill(plain,(byte)0);}

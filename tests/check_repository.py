@@ -221,11 +221,29 @@ assert "batch.cursor" in history and "retryable(Exception e)" in history_client 
 assert "coveredEnd" in history_chart and "DashPathEffect" in history_chart and "ACTION_MOVE" in history_chart
 assert '"min: "' in history_chart and '"avg: "' in history_chart and '"    max: "' in history_chart
 assert "spaceButtons(a,card)" in dialog and "narrowActions" in dialog and "DesignTokens.GAP" in dialog
+# Secure storage: all credential consumers use one purpose-bound API; biometric proof is cryptographic.
+storage = (java / "SecureStorage.java").read_text()
+bio_key = (java / "BiometricKey.java").read_text()
+sms_transport = (java / "SmsWidgetTransport.java").read_text()
+widget_transport = (java / "WidgetTransport.java").read_text()
+tecel_client = (java / "TecelClient.java").read_text()
+assert "setKeySize(256)" in storage and "setRandomizedEncryptionRequired(true)" in storage
+assert "setUserAuthenticationRequired(true)" in storage and "AUTH_DEVICE_CREDENTIAL" in storage and "AUTH_BIOMETRIC_STRONG" in storage
+assert "StrongBoxUnavailableException" in storage and "getSecurityLevel()" in storage
+assert "updateAAD" in storage and "MessageDigest.isEqual(bytes,check)" in storage and "if(!ed.commit())" in storage
+assert "SecureStorage.readText" in main+cloud and "SecureStorage.read" in online
+assert "SecureStorage.readText" in sms_transport and "SecureStorage.readText" in widget_transport
+assert "MainActivity.KEY" not in sms_transport+widget_transport+online and "AES/GCM/NoPadding" not in main+cloud+online+sms_transport+widget_transport
+assert "BiometricKey.operation()" in gate and "BiometricKey.operation()" in auth and "BiometricKey.verify(result)" in gate and "BiometricKey.verify(result)" in auth
+assert "setInvalidatedByBiometricEnrollment(true)" in bio_key and "setUserAuthenticationParameters(0,KeyProperties.AUTH_BIOMETRIC_STRONG)" in bio_key
+assert "PBKDF2WithHmacSHA256" in gate and "app_pin_version" in gate
+assert "SecureStorage.checkAccess(context,SecureStorage.Kind.TECEL)" in tecel_client and "void start()" in tecel_client
+assert "SecureStorage.checkAccess(this,k)" in auth and "systemPending" in auth and "systemPending" in gate
 # Pure Java feature checks: no credentials, network or vehicle access.
 import subprocess
 import tempfile
 with tempfile.TemporaryDirectory() as output:
-    subprocess.run(["javac", "-d", output, str(java / "HistoryLogic.java"), str(java / "ServicePolicy.java"), str(root / "tests/HistoryChecks.java"), str(root / "tests/ServiceChecks.java")], check=True)
-    for check in ("HistoryChecks", "ServiceChecks"):
+    subprocess.run(["javac", "-d", output, str(java / "HistoryLogic.java"), str(java / "ServicePolicy.java"), str(java / "SecretEnvelope.java"), str(root / "tests/HistoryChecks.java"), str(root / "tests/ServiceChecks.java"), str(root / "tests/SecureStorageChecks.java")], check=True)
+    for check in ("HistoryChecks", "ServiceChecks", "SecureStorageChecks"):
         subprocess.run(["java", "-cp", output, "ru.rak.ha." + check], check=True)
 print("RAK repository consistency checks passed")
