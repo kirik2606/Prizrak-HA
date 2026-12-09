@@ -325,6 +325,8 @@ jobs:
         with:
           gradle-version: '8.9'
           cache-disabled: true
+      - name: Generate disposable WSS trust anchor for debug APK only
+        run: bash tests/prepare_android_route_fixture.sh
       - name: Build actual Android application and isolated instrumentation
         run: |
           set -eu
@@ -360,6 +362,11 @@ jobs:
             adb install -r app/build/outputs/apk/debug/app-debug.apk
             adb install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
             adb reverse tcp:8123 tcp:8123
+            adb reverse tcp:8443 tcp:8443
+            adb reverse tcp:8444 tcp:8444
+            python tests/android_route_fixture.py "$RUNNER_TEMP/rak-route" &
+            route_pid=$!
+            trap 'kill "$route_pid" 2>/dev/null || true' EXIT
             RAK_ISOLATED_ANDROID=1 python tests/test_rak_api_android.py isolated-integration
       - name: Remove isolated container
         if: always()

@@ -68,6 +68,14 @@ def main():
     run("before_approval")
     assert submit(admin, form, {"code": proof["code"]}, OPTIONS)["reason"] == "pairing_complete"
     run("read", speed=0)
+    run("routes_prepare")
+    # Simulate the local route disappearing while the WSS origin remains reachable.
+    subprocess.run(["adb", "reverse", "--remove", "tcp:8123"], check=True)
+    try:
+        run("routes_external")
+    finally:
+        subprocess.run(["adb", "reverse", "tcp:8123", "tcp:8123"], check=True)
+    run("routes_restore")
     run("presentation")
     assert ws_call(admin, type="rak_ha_foundation_lab/press_counts")["result"] == {}
     run("command")

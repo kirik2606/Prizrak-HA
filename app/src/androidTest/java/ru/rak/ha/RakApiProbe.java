@@ -100,6 +100,50 @@ public final class RakApiProbe extends Instrumentation {
                 byte[] pixels=new byte[240*240];
                 for(int y=0;y<240;y++)for(int x=0;x<240;x++)pixels[y*240+x]=(byte)(matrix.get(x,y)?0:255);
                 require("synthetic-local-qr".equals(RakQrScanner.decode(pixels,240,240)));
+            } else if ("routes_prepare".equals(mode)) {
+                RakApiIdentity.Profile original=RakApiProfiles.active(context);
+                local(original);
+                String external="https://127.0.0.1:8443";
+                RakApiIdentity.Profile both=RakApiProfiles.editAddresses(context,LOOPBACK,external);
+                require(both.same(RakApiProfiles.active(context))&&original.alias.equals(both.alias));
+                try(RakApiSession session=RakApiSession.connect(context,both)){
+                    require(!session.external()&&session.state().getJSONObject("fields").has("speed"));
+                }
+                boolean refused=false;
+                try { RakApiProfiles.editAddresses(context,"http://127.0.0.1:8444",external); }
+                catch(RakApiTransport.ConnectFailure failure){refused=failure.kind==RakApiTransport.Failure.ENDPOINT;}
+                require(refused&&both.same(RakApiProfiles.active(context)));
+                refused=false;
+                try(RakApiSession ignored=RakApiSession.connect(context,both.withAddresses("http://127.0.0.1:8444",external))){}
+                catch(RakApiTransport.ConnectFailure failure){refused=failure.kind==RakApiTransport.Failure.ENDPOINT;}
+                require(refused); // Never fall back on HTTP/API rejection even with a working external route.
+                // Sign a different transcript with the real Keystore key. A valid DER signature
+                // for the wrong connection nonce must never authorize this channel.
+                try(RakApiTransport channel=RakApiTransport.open(LOOPBACK,false,both.serverId,both.spki)){
+                    JSONObject challenge=channel.request("auth.challenge",new JSONObject().put("client_id",both.clientId));
+                    String connection=RakApiWire.nonce(challenge.getString("connection_id"));
+                    byte[] wrong=new byte[32];new java.security.SecureRandom().nextBytes(wrong);
+                    String signature=RakApiIdentity.sign(context,both.alias,RakApiWire.transcript(RakApiWire.AUTH_TRANSCRIPT,
+                            both.serverId,both.clientId,connection,RakApiWire.b64(wrong)));
+                    refused=false;
+                    try{channel.request("auth.prove",new JSONObject().put("signature",signature));}
+                    catch(RakApiTransport.Refused failure){refused=failure.forbidden;}
+                    require(refused);
+                }
+            } else if ("routes_external".equals(mode)) {
+                RakApiIdentity.Profile both=RakApiProfiles.active(context);
+                require(LOOPBACK.equals(both.local)&&"https://127.0.0.1:8443".equals(both.external));
+                try(RakApiSession session=RakApiSession.connect(context,both)){
+                    require(session.external()&&session.state().getJSONObject("fields").has("speed"));
+                    require(session.subscribe("state").getJSONObject("fields").has("speed"));
+                }
+                require(both.same(RakApiProfiles.active(context)));
+            } else if ("routes_restore".equals(mode)) {
+                RakApiIdentity.Profile both=RakApiProfiles.active(context);
+                try(RakApiSession session=RakApiSession.connect(context,both)){
+                    require(!session.external()&&session.state().getJSONObject("fields").has("speed"));
+                }
+                local(RakApiProfiles.editAddresses(context,LOOPBACK,""));
             } else if ("presentation".equals(mode) || "restricted_presentation".equals(mode)) {
                 new RakPresentationProbe(this,context).run("restricted_presentation".equals(mode));
             } else if ("command".equals(mode)) {
