@@ -266,3 +266,13 @@ with tempfile.TemporaryDirectory() as output:
     for check in ("HistoryChecks", "ServiceChecks", "SecureStorageChecks", "JournalChecks"):
         subprocess.run(["java", "-cp", output, "ru.rak.ha." + check], check=True)
 print("RAK repository consistency checks passed")
+
+# Compile in one producer job; emulators and publication consume same-run artifacts.
+for job, end in (("build", "safety-and-lint"), ("android-api-v1", "signed-upgrade"), ("signed-upgrade", None)):
+    body = workflow.split("\n  " + job + ":\n", 1)[1]
+    if end:
+        body = body.split("\n  " + end + ":\n", 1)[0]
+    assert "tests/gradle_ci.sh" not in body, job
+    assert "sha256sum --check SHA256SUMS" in body, job
+    assert "source-sha" in body, job
+assert "needs: [release-needed, safety-and-lint]" in workflow
