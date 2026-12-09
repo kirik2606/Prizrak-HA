@@ -7,7 +7,7 @@ import java.security.*;
 import java.util.Arrays;
 import javax.crypto.*;
 
-/** Per-operation hardware-backed biometric proof. Provision only after an authorized PIN flow. */
+/** Per-operation Android Keystore biometric proof. Provision only after an authorized PIN flow. */
 final class BiometricKey {
  private static final String ALIAS="rak_app_biometric_v2";
  private BiometricKey(){}

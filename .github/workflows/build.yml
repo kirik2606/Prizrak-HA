@@ -27,9 +27,9 @@ jobs:
             exit 0
           fi
           tags="$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[].tag_name')"
-          if grep -Fxq 'v4.6.3' <<< "$tags"; then
+          if grep -Fxq 'v4.6.4' <<< "$tags"; then
             echo "publish=false" >> "$GITHUB_OUTPUT"
-            echo "Release v4.6.3 already exists; no signing or publication will be performed."
+            echo "Release v4.6.4 already exists; no signing or publication will be performed."
           elif [ "$GITHUB_EVENT_NAME" = 'workflow_dispatch' ]; then
             echo 'publish=true' >> "$GITHUB_OUTPUT"
           else
@@ -117,7 +117,7 @@ jobs:
           report = root / "app/build/generated/dependencyNotices/assets/DEPENDENCY_NOTICES.md"
           bom = json.loads((root / "app/build/reports/rak/sbom.json").read_text())
           assert bom["bomFormat"] == "CycloneDX" and bom["components"]
-          assert bom["metadata"]["component"]["version"] == "4.6.3"
+          assert bom["metadata"]["component"]["version"] == "4.6.4"
           assert "REVIEW REQUIRED" not in report.read_text()
           with zipfile.ZipFile("app/build/outputs/apk/release/app-release-unsigned.apk") as apk:
               assert apk.read("assets/DEPENDENCY_NOTICES.md") == report.read_bytes()
@@ -125,8 +125,8 @@ jobs:
                   assert apk.read("assets/" + name) == (root / name).read_bytes()
           print("Verified dependency notices in APK and SBOM:", len(bom["components"]), "components")
           PY
-          cp app/build/generated/dependencyNotices/assets/DEPENDENCY_NOTICES.md RAK-HA-v4.6.3-licenses.md
-          cp app/build/reports/rak/sbom.json RAK-HA-v4.6.3-sbom.json
+          cp app/build/generated/dependencyNotices/assets/DEPENDENCY_NOTICES.md RAK-HA-v4.6.4-licenses.md
+          cp app/build/reports/rak/sbom.json RAK-HA-v4.6.4-sbom.json
       - name: Audit resolved dependencies against OSV (advisory)
         continue-on-error: true
         run: python3 tests/audit_dependencies.py app/build/reports/rak/sbom.json
@@ -142,15 +142,15 @@ jobs:
           printf '%s' "${SIGNING_SECRET#*:}" | base64 --decode > "$ks"
           unset SIGNING_SECRET
           "$ANDROID_HOME/build-tools/35.0.0/zipalign" -f -p 4 app/build/outputs/apk/release/app-release-unsigned.apk "$RUNNER_TEMP/rak-aligned.apk"
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" sign --ks "$ks" --ks-type PKCS12 --ks-key-alias prizrak --ks-pass env:SIGNING_PW --key-pass env:SIGNING_PW --out RAK-HA-v4.6.3.apk "$RUNNER_TEMP/rak-aligned.apk"
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" sign --ks "$ks" --ks-type PKCS12 --ks-key-alias prizrak --ks-pass env:SIGNING_PW --key-pass env:SIGNING_PW --out RAK-HA-v4.6.4.apk "$RUNNER_TEMP/rak-aligned.apk"
           unset SIGNING_PW
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs RAK-HA-v4.6.3.apk | tee "$RUNNER_TEMP/rak-cert.txt"
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs RAK-HA-v4.6.4.apk | tee "$RUNNER_TEMP/rak-cert.txt"
           grep -qi '0dc7a026cbf77b4f229e4c8c3eb811d2df7fc4e97e7e809f413b1baf6186d3ef' "$RUNNER_TEMP/rak-cert.txt"
       - name: Publish signed APK to GitHub Releases
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create v4.6.3 RAK-HA-v4.6.3.apk RAK-HA-v4.6.3-licenses.md RAK-HA-v4.6.3-sbom.json --title 'RAK HA v4.6.3' --notes 'Компактная история HA без дублирования текущего значения; фильтры журнала с иконками, отступами и акцентом. История загружается последовательно небольшими интервалами с прогрессом, ограниченными повторами временных ошибок и делением слишком больших запросов; при сбое полученная часть сохраняется, причины ошибок показываются без секретов, кэш только в памяти открытого окна. Компактная плашка min/avg/max без единиц над графиком, выбранный интервал отмечен пунктиром, выбор касанием и движением пальца, по умолчанию последний доступный интервал. Общие отступы между кнопками диалогов 8 dp и вертикальные действия при недостатке ширины. Без изменения команд, источников, фонового сбора и разрешений.' --target "$GITHUB_SHA" --latest
+          gh release create v4.6.4 RAK-HA-v4.6.4.apk RAK-HA-v4.6.4-licenses.md RAK-HA-v4.6.4-sbom.json --title 'RAK HA v4.6.4' --notes 'Усилена защита логина и пароля Tecel, токена HA и GSM-кода: единое SecureStorage, раздельные ключи AES-256-GCM с AAD, проверяемая миграция, StrongBox при наличии или стандартный Android Keystore, удаление ключей при удалении соответствующих настроек. PIN приложения сохраняется через PBKDF2 и Keystore HMAC с прежними ограничениями попыток; надёжная биометрия класса 3 связана с отдельной криптографической операцией Keystore, после обновления или изменения биометрии сначала подтверждается PIN. При включённой защите приложения и системной блокировке телефона ключи подключений требуют недавней системной авторизации, при необходимости Android запрашивает её дополнительно; системная разблокировка не заменяет PIN или биометрию приложения. Виджеты сохраняют подтверждение команды, чтение без авторизации приложения ограничено доступностью ключа. Уменьшено время жизни открытых секретов, очистка кэша сессии Tecel при блокировке, дополнительные предупреждения об HTTP. Без новых разрешений, отдельного режима разблокировки Android или индикатора защиты. Проверка миграции и биометрии на реальном устройстве обязательна.' --target "$GITHUB_SHA" --latest
   safety-and-lint:
     needs: release-needed
     if: needs.release-needed.outputs.publish != 'true'
@@ -289,6 +289,6 @@ jobs:
           dependency-graph: generate-and-submit
           dependency-graph-include-configurations: 'releaseRuntimeClasspath'
 
-# 4.6.3: retry after synchronizing bundled privacy document.
+# 4.6.4: retry after synchronizing bundled privacy document.
 
-# 4.6.3: verify updated internal sensor visibility contract.
+# 4.6.4: verify updated internal sensor visibility contract.

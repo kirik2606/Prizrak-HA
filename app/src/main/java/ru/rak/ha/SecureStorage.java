@@ -104,7 +104,7 @@ final class SecureStorage {
  }
  static synchronized void prepare(Context c)throws Exception{
   // Even an empty protected profile must establish a current Android authorization before new credentials are saved.
-  if(protectedMode(c)){if(deviceLocked(c))throw new UserNotAuthenticatedException();Cipher proof=Cipher.getInstance("AES/GCM/NoPadding");proof.init(Cipher.ENCRYPT_MODE,key(c,Kind.HA,true));byte[] bytes=proof.doFinal(new byte[0]);Arrays.fill(bytes,(byte)0);}
+  if(protectedMode(c)){if(deviceLocked(c))throw new UserNotAuthenticatedException();Cipher proof=Cipher.getInstance("AES/GCM/NoPadding");try{proof.init(Cipher.ENCRYPT_MODE,key(c,Kind.HA,true));}catch(KeyPermanentlyInvalidatedException e){if(present(prefs(c),Kind.HA))throw e;store().deleteEntry(Kind.HA.alias(true));proof.init(Cipher.ENCRYPT_MODE,key(c,Kind.HA,true));}byte[] bytes=proof.doFinal(new byte[0]);Arrays.fill(bytes,(byte)0);}
   migrate(c,false,prefs(c).edit());
  }
  static synchronized void cleanup(Context c){
