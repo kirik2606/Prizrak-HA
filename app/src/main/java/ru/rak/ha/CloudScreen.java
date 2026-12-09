@@ -277,6 +277,11 @@ final class CloudScreen {
  void cancelMetricHolds(){if(carMetricHold!=null)carMetricHold.cancel();if(heroMetricHold!=null)heroMetricHold.cancel();}
 
  String stateOf(String domain,String key){
+  // API v1 uses exact logical field IDs. Suffix matching can confuse speed with gnss_speed,
+  // or temperature with engine_temperature, even when the other field is unavailable.
+  if(!a.demo()&&!OnlineSettings.direct(p)){
+   try{String id=RakApiVehicle.id(key);if(!id.startsWith(domain+"."))return "";JSONObject e=entities.get(id),s=states.get(id);return e!=null&&belongs(e)&&s!=null?s.optString("state",""):"";}catch(IllegalArgumentException absent){return "";}
+  }
   if(!a.demo()&&OnlineSettings.direct(p)&&VehicleSafety.critical(key)&&!fieldFresh(key))return "unknown";
   String found=null;for(JSONObject e:entities.values()){if(!belongs(e))continue;String id=e.optString("entity_id"),uid=e.optString("unique_id");if(!id.startsWith(domain+"."))continue;
    if(uid.endsWith("_"+key)||id.endsWith("_"+key)){JSONObject s=states.get(id);if(s==null)continue;if(found!=null)return "";found=s.optString("state","");}}
