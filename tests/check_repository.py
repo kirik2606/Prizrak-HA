@@ -232,7 +232,17 @@ assert "setUserAuthenticationRequired(true)" in storage and "AUTH_DEVICE_CREDENT
 assert "StrongBoxUnavailableException" in storage and "getSecurityLevel()" in storage
 assert "updateAAD" in storage and "MessageDigest.isEqual(bytes,check)" in storage and "if(!ed.commit())" in storage
 assert "SecureStorage.readText" in main+cloud and "SecureStorage.read" in online
-assert "SecureStorage.readText" in sms_transport and "SecureStorage.readText" in widget_transport
+assert "RakDashboard" in cloud and "RakCommandJob" in cloud
+scenario_ui=(java / "RakScenarioScreen.java").read_text()
+assert "RakScenarioEditor" in scenario_ui and "Редактирование существующего сценария" in scenario_ui
+assert "createScenario(spec,true)" in scenario_ui and "copyScenario(id,n,true)" in scenario_ui
+assert "setScenarioEnabled" in scenario_ui and "deleteScenario" in scenario_ui and "scenarioResults" in scenario_ui
+assert "config/device_registry/list" not in cloud and "call_service" not in cloud
+assert "/api/websocket" not in cloud and "/api/history/period" not in history_client
+assert "RakApiVehicle.field(id)" in history_client and "range_limited_by_ownership" in history_client
+assert "SecureStorage.readText" in sms_transport and "RakApiVehicle.Access" in widget_transport
+assert "/api/states" not in widget_transport and "/api/websocket" not in widget_transport
+assert "executeConfirmedCommand" in (java / "WidgetCommand.java").read_text()
 assert "MainActivity.KEY" not in sms_transport+widget_transport+online and "AES/GCM/NoPadding" not in main+cloud+online+sms_transport+widget_transport
 assert "BiometricKey.operation()" in gate and "BiometricKey.operation()" in auth and "BiometricKey.verify(result)" in gate and "BiometricKey.verify(result)" in auth
 assert "setInvalidatedByBiometricEnrollment(true)" in bio_key and "setUserAuthenticationParameters(0,KeyProperties.AUTH_BIOMETRIC_STRONG)" in bio_key
@@ -256,3 +266,13 @@ with tempfile.TemporaryDirectory() as output:
     for check in ("HistoryChecks", "ServiceChecks", "SecureStorageChecks", "JournalChecks"):
         subprocess.run(["java", "-cp", output, "ru.rak.ha." + check], check=True)
 print("RAK repository consistency checks passed")
+
+# Compile in one producer job; emulators and publication consume same-run artifacts.
+for job, end in (("build", "safety-and-lint"), ("android-api-v1", "signed-upgrade"), ("signed-upgrade", None)):
+    body = workflow.split("\n  " + job + ":\n", 1)[1]
+    if end:
+        body = body.split("\n  " + end + ":\n", 1)[0]
+    assert "tests/gradle_ci.sh" not in body, job
+    assert "sha256sum --check SHA256SUMS" in body, job
+    assert "source-sha" in body, job
+assert "needs: [release-needed, safety-and-lint]" in workflow

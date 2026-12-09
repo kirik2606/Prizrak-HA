@@ -1,0 +1,44 @@
+#!/usr/bin/env bash
+# No network, server, car, or real credential is used by this probe.
+set -euo pipefail
+stage=install_previous
+diagnose() {
+  local status=$?
+  if (( status != 0 )); then
+    echo "Signed upgrade failed in stage: $stage (exit $status)"
+    adb logcat -b crash -d -v threadtime || true
+    adb logcat -d -v threadtime -s AndroidRuntime ActivityManager PackageManager art System.err || true
+  fi
+}
+trap diagnose EXIT
+adb logcat -c
+adb install --no-incremental "$RUNNER_TEMP/rak-previous.apk"
+adb install --no-incremental "$RUNNER_TEMP/rak-probe.apk"
+probe() {
+  local result
+  stage="$1"
+  result="$(adb shell am instrument -w -e mode "$1" ru.rak.ha.test/ru.rak.ha.RakUpgradeProbe)"
+  printf '%s\n' "$result"
+  grep -q '^INSTRUMENTATION_RESULT: probe=PASS' <<< "$result"
+  ! grep -q 'shortMsg=Process crashed' <<< "$result"
+}
+probe seed
+adb push "$RUNNER_TEMP/rak-candidate.apk" /sdcard/Android/data/ru.rak.ha/files/rak-candidate.apk
+probe verify
+stage=install_candidate
+adb shell am force-stop ru.rak.ha
+adb install --no-incremental -r "$RUNNER_TEMP/rak-candidate.apk"
+adb shell dumpsys package ru.rak.ha | grep -m1 'versionCode=91'
+# Start the new target in a cold process; do not clear application data.
+adb shell am force-stop ru.rak.ha
+probe after
+stage=cold_launch
+adb shell am start -W -n ru.rak.ha/.MainActivity
+adb shell pidof ru.rak.ha
+# Any fatal exception in the target/test processes still fails the test,
+# including one emitted by MY_PACKAGE_REPLACED before the cold launch.
+crashes="$(adb logcat -b crash -d -v threadtime)"
+if grep -Eq 'Process: ru\.rak\.ha(\.test)?, PID:' <<< "$crashes"; then
+  printf '%s\n' "$crashes"
+  exit 1
+fi

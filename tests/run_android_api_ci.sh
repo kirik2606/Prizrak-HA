@@ -1,0 +1,44 @@
+#!/usr/bin/env bash
+# The emulator action launches each input line in a separate sh. Keep the
+# fixture, readiness check, instrumentation and cleanup in one Bash process.
+set -euo pipefail
+[[ "${GITHUB_ACTIONS:-}" == true && -n "${RUNNER_TEMP:-}" ]]
+route_pid=""
+cleanup() {
+  local status=$?
+  trap - EXIT
+  if [[ -n "$route_pid" ]]; then
+    kill "$route_pid" 2>/dev/null || true
+    wait "$route_pid" 2>/dev/null || true
+  fi
+  if (( status != 0 )); then
+    echo "Isolated Android API tests failed (exit $status)"
+    adb logcat -b crash -d -v threadtime || true
+    if [[ -f "$RUNNER_TEMP/rak-route/fixture.log" ]]; then
+      tail -n 40 "$RUNNER_TEMP/rak-route/fixture.log"
+    fi
+  fi
+  exit "$status"
+}
+trap cleanup EXIT
+adb install -r app/build/outputs/apk/debug/app-debug.apk
+adb install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+adb reverse tcp:8123 tcp:8123
+adb reverse tcp:8443 tcp:8443
+adb reverse tcp:8444 tcp:8444
+python -u tests/android_route_fixture.py "$RUNNER_TEMP/rak-route" >"$RUNNER_TEMP/rak-route/fixture.log" 2>&1 &
+route_pid=$!
+# Readiness is finite; only probe the local HTTP rejection listener to avoid
+# creating an extra inner TLS connection or consuming a server admission slot.
+ready=0
+for attempt in $(seq 1 30); do
+  kill -0 "$route_pid"
+  if [[ "$(curl --noproxy '*' --silent --max-time 1 --output /dev/null --write-out '%{http_code}' http://127.0.0.1:8444/)" == 503 ]]; then
+    ready=1
+    break
+  fi
+  sleep 1
+done
+[[ "$ready" == 1 ]]
+echo 'Disposable route fixture ready'
+RAK_ISOLATED_ANDROID=1 timeout --signal=TERM --kill-after=15s 12m python -u tests/test_rak_api_android.py isolated-integration

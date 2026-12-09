@@ -15,7 +15,8 @@ final class SecureStorage {
  static final int AUTH_SECONDS=300,REQUEST_DEVICE_AUTH=9031;
  static final String LEGACY="rak_gsm_v1";
  enum Kind {
-  HA("cloud_","ha"),TECEL("tecel_","tecel"),SMS("","sms");
+  HA("cloud_","ha"),TECEL("tecel_","tecel"),SMS("","sms"),
+  RAK_PAIR("rak_pair_","rak_pair"),RAK_PENDING("rak_pending_","rak_pending");
   final String cipher,iv,purpose;
   Kind(String prefix,String purpose){cipher=prefix+"cipher";iv=prefix+"iv";this.purpose=purpose;}
   String alias(boolean bound){return SecretEnvelope.alias(purpose,bound);}

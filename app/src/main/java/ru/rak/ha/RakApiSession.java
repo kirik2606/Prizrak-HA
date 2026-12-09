@@ -1,0 +1,182 @@
+package ru.rak.ha;
+
+import android.content.Context;
+import org.json.JSONObject;
+import java.io.IOException;
+import java.security.GeneralSecurityException;
+import java.time.Instant;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.HashSet;
+import java.util.Set;
+import java.util.concurrent.TimeUnit;
+
+/** Authenticated v1 session. A new connection always proves the existing device key. */
+final class RakApiSession implements AutoCloseable {
+    private static final Set<String> ACTIONS = Collections.unmodifiableSet(new HashSet<>(Arrays.asList(
+            "guard_on", "guard_off", "start", "stop")));
+    private static final Set<String> HISTORY_FIELDS = Collections.unmodifiableSet(new HashSet<>(Arrays.asList(
+            "speed", "rpm", "battery_voltage", "fuel_level", "temperature", "outside_temperature",
+            "engine_temperature", "odometer", "gsm_level", "ignition", "connection", "guard", "alarm",
+            "driver_door", "front_pass_door", "rear_left_door", "rear_right_door", "trunk", "hood",
+            "central_lock", "parking_brake", "latitude", "longitude", "gps", "gnss_speed",
+            "altitude", "satellites", "azimuth")));
+
+    private final RakApiTransport transport;
+    private final RakApiIdentity.Profile profile;
+    private Offer currentOffer;
+    private volatile boolean closed;
+
+    private RakApiSession(RakApiTransport transport, RakApiIdentity.Profile profile) {
+        this.transport = transport;
+        this.profile = profile;
+    }
+
+    static RakApiSession connect(Context context, RakApiIdentity.Profile profile) throws Exception {
+        RakApiTransport channel = RakApiTransport.openPreferred(profile.local, profile.external, profile.serverId, profile.spki);
+        return authenticate(context, profile, channel);
+    }
+
+    static RakApiSession connectAt(Context context, RakApiIdentity.Profile profile, String origin, boolean external) throws Exception {
+        return authenticate(context, profile, RakApiTransport.open(origin, external, profile.serverId, profile.spki));
+    }
+
+    private static RakApiSession authenticate(Context context, RakApiIdentity.Profile profile, RakApiTransport channel) throws Exception {
+        try {
+            JSONObject challenge = channel.request("auth.challenge", new JSONObject().put("client_id", profile.clientId));
+            if (!profile.serverId.equals(challenge.opt("server_id")) || !profile.clientId.equals(challenge.opt("client_id")))
+                throw new GeneralSecurityException("Authentication identity mismatch");
+            String connection = RakApiWire.nonce(RakApiIdentity.string(challenge, "connection_id"));
+            String nonce = RakApiWire.nonce(RakApiIdentity.string(challenge, "nonce"));
+            String proof = RakApiIdentity.sign(context, profile.alias, RakApiWire.transcript(RakApiWire.AUTH_TRANSCRIPT,
+                    profile.serverId, profile.clientId, connection, nonce));
+            JSONObject result = channel.request("auth.prove", new JSONObject().put("signature", proof));
+            if (!Boolean.TRUE.equals(result.opt("authenticated"))) throw new GeneralSecurityException("Authentication refused");
+            return new RakApiSession(channel, profile);
+        } catch (Exception failure) {
+            channel.close();
+            throw failure; // No fallback on auth failure, including pending approval/revocation.
+        }
+    }
+
+    boolean external() { return transport.external; }
+    void finish() { try { call("session.close",null); } catch (Exception ignored) {} finally { close(); } }
+
+    boolean matches(RakApiIdentity.Profile profile) { return this.profile.same(profile); }
+
+    private synchronized JSONObject call(String op, JSONObject data) throws Exception {
+        if (closed) throw new IOException("RAK HA session closed");
+        try { return transport.request(op, data); }
+        catch (RakApiTransport.Refused refusal) {
+            if (refusal.forbidden) close(); // Permissions may have changed; never continue stale authorization.
+            throw refusal;
+        } catch (Exception failure) {
+            close();
+            throw failure;
+        }
+    }
+
+    JSONObject capabilities() throws Exception { return call("capabilities", null); }
+    JSONObject state() throws Exception { return call("vehicle.state", null); }
+    JSONObject location() throws Exception { return call("vehicle.location", null); }
+    JSONObject history(String field, Instant start, Instant end) throws Exception {
+        if (!HISTORY_FIELDS.contains(field) || start == null || end == null || !start.isBefore(end)
+                || java.time.Duration.between(start, end).compareTo(java.time.Duration.ofDays(31)) > 0)
+            throw new IllegalArgumentException("Invalid history range");
+        return call("vehicle.history", new JSONObject().put("field", field).put("start", start.toString()).put("end", end.toString()));
+    }
+    JSONObject subscribe(String scope) throws Exception {
+        if (!"state".equals(scope) && !"location".equals(scope)) throw new IllegalArgumentException("Invalid event scope");
+        return call("vehicle.subscribe", new JSONObject().put("scope", scope));
+    }
+    JSONObject events() throws Exception { return call("vehicle.events", null); }
+    JSONObject unsubscribe() throws Exception { return call("vehicle.unsubscribe", null); }
+
+    JSONObject commandCheck(String action) throws Exception {
+        return call("command.check", new JSONObject().put("action", action(action)));
+    }
+
+    static final class Offer {
+        final String action;
+        private final String id;
+        private final long deadline;
+        private Offer(String action, String id, long deadline) {
+            this.action = action; this.id = id; this.deadline = deadline;
+        }
+    }
+
+    /** Caller must perform explicit UI confirmation, existing PIN/biometric gate and command exclusion. */
+    synchronized Offer prepareConfirmedCommand(String action, boolean confirmed) throws Exception {
+        requireConfirmation(confirmed);
+        action(action);
+        currentOffer = null;
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(30);
+        JSONObject result = call("command.prepare", new JSONObject().put("action", action));
+        if (!action.equals(result.opt("action")) || !(result.opt("expires_in") instanceof Integer)
+                || result.getInt("expires_in") != 30) {
+            close();
+            throw new GeneralSecurityException("Invalid command offer");
+        }
+        String id = RakApiWire.uuid(RakApiIdentity.string(result, "offer_id"));
+        currentOffer = new Offer(action, id, deadline);
+        return currentOffer;
+    }
+
+    /**
+     * Consume before any network IO. A lost response is uncertain, not failure to send.
+     * Never reconstruct this offer on reconnect. sent means HA accepted its call, not physical completion.
+     */
+    synchronized JSONObject executeConfirmedCommand(Offer offer, boolean confirmed) throws Exception {
+        requireConfirmation(confirmed);
+        if (offer == null || currentOffer != offer || System.nanoTime() >= offer.deadline)
+            throw new IllegalStateException("Command offer absent or expired");
+        currentOffer = null;
+        return call("command.execute", new JSONObject().put("offer_id", offer.id).put("confirm", true));
+    }
+
+    JSONObject commandStatus(String action, String attemptId) throws Exception {
+        return call("command.status", new JSONObject().put("action", action(action)).put("attempt_id", RakApiWire.uuid(attemptId)));
+    }
+
+    JSONObject scenarios() throws Exception { return call("scenario.list", null); }
+    JSONObject scenario(String id) throws Exception {
+        return call("scenario.get", new JSONObject().put("scenario_id", RakApiWire.uuid(id)));
+    }
+    JSONObject scenarioResults(String before) throws Exception {
+        if (before == null) throw new IllegalArgumentException("Invalid scenario cursor");
+        return call("scenario.results", new JSONObject().put("before", before.isEmpty() ? "" : RakApiWire.uuid(before)));
+    }
+
+    // Only explicit user intent may invoke these methods; no retry or queue lives here.
+    JSONObject createScenario(JSONObject spec, boolean confirmed) throws Exception {
+        requireConfirmation(confirmed);
+        RakScenarioSpec.validate(spec);
+        return call("scenario.create", new JSONObject().put("spec", spec));
+    }
+    JSONObject copyScenario(String id, String name, boolean confirmed) throws Exception {
+        requireConfirmation(confirmed);
+        return call("scenario.copy", new JSONObject().put("scenario_id", RakApiWire.uuid(id)).put("name", RakScenarioSpec.name(name)));
+    }
+    JSONObject deleteScenario(String id, boolean confirmed) throws Exception {
+        requireConfirmation(confirmed);
+        return call("scenario.delete", new JSONObject().put("scenario_id", RakApiWire.uuid(id)).put("confirm", true));
+    }
+    JSONObject setScenarioEnabled(String id, boolean enabled, boolean confirmed) throws Exception {
+        requireConfirmation(confirmed);
+        return call(enabled ? "scenario.enable" : "scenario.disable", new JSONObject().put("scenario_id", RakApiWire.uuid(id)));
+    }
+
+    private static String action(String action) {
+        if (!ACTIONS.contains(action)) throw new IllegalArgumentException("Unsupported vehicle action");
+        return action;
+    }
+    private static void requireConfirmation(boolean confirmed) {
+        if (!confirmed) throw new IllegalArgumentException("Explicit confirmation required");
+    }
+
+    @Override public void close() {
+        // Cancel immediately, including when a worker is blocked in a read.
+        closed = true;
+        transport.close();
+    }
+}

@@ -12,7 +12,7 @@ final class DashboardSnapshot {
  String scope="",name="";long time;String serialized="";
  String key(CloudScreen c){
   if(c.a.demo()||c.selected.isEmpty())return "";
-  boolean direct=OnlineSettings.direct(c.p);String identity=c.metricScope()+":"+c.p.getString(direct?"tecel_cipher":"cloud_cipher","")+":"+(direct?"":c.p.getString("cloud_url",""));
+  boolean direct=OnlineSettings.direct(c.p);String identity=c.metricScope()+":"+c.p.getString(direct?"tecel_cipher":"rak_pair_cipher","");
   try{byte[] hash=MessageDigest.getInstance("SHA-256").digest(identity.getBytes(StandardCharsets.UTF_8));StringBuilder k=new StringBuilder();for(byte b:hash)k.append(String.format(Locale.ROOT,"%02x",b&255));return (direct?"tecel:":"ha:")+k.toString();}catch(Exception e){return "";}
  }
  static void clearSource(MainActivity a,boolean direct){SharedPreferences p=a.getSharedPreferences("dashboard_snapshot",0);String prefix=direct?"tecel:":"ha:";SharedPreferences.Editor ed=p.edit();for(String key:p.getAll().keySet())if(key.startsWith(prefix))ed.remove(key);ed.apply();}

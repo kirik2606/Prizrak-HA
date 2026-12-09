@@ -1,0 +1,135 @@
+package ru.rak.ha;
+
+import android.app.Instrumentation;
+import android.content.Context;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.os.SystemClock;
+import android.view.View;
+import android.widget.FrameLayout;
+import android.widget.LinearLayout;
+import java.util.Collections;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
+import org.json.JSONObject;
+
+/** Real foreground Views and widget layouts on disposable Android, with synthetic HA only. */
+final class RakPresentationProbe {
+    private final Instrumentation instrumentation;
+    private final Context context;
+
+    RakPresentationProbe(Instrumentation instrumentation, Context context) {
+        this.instrumentation=instrumentation;
+        this.context=context;
+    }
+    interface Check { void run() throws Exception; }
+    private static void require(boolean value,String label) {
+        if(!value)throw new AssertionError(label);
+    }
+    private void ui(Check check)throws Exception {
+        AtomicReference<Throwable> error=new AtomicReference<>();
+        instrumentation.runOnMainSync(()->{
+            try{check.run();}catch(Throwable failure){error.set(failure);}
+        });
+        if(error.get()!=null)throw new AssertionError("Presentation assertion",error.get());
+    }
+    void run(boolean restricted)throws Exception {
+        // Pairing and legal acceptance have already been established by the synthetic harness.
+        require(RakApiProfiles.configured(SecureStorage.prefs(context)),"paired");
+        require(AppUpdates.prefs(context).edit().putBoolean("auto_check",false).putBoolean("auto_download",false).commit(),"disable updates");
+        MainActivity a=(MainActivity)instrumentation.startActivitySync(
+            new Intent(context,MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        try {
+            AtomicBoolean ready=new AtomicBoolean();
+            long until=SystemClock.elapsedRealtime()+30000;
+            while(SystemClock.elapsedRealtime()<until) {
+                ui(()->ready.set(a.cloud.ready&&a.cloud.attached&&a.resumed&&"cloud".equals(a.page)));
+                if(ready.get())break;
+                Thread.sleep(200);
+            }
+            require(ready.get(),"dashboard live");
+            ui(()->{
+                CloudScreen c=a.cloud;
+                require(c.diagram!=null&&c.actions!=null,"native dashboard");
+                require("rak-v1:".equals(c.selected.substring(0,7)),"pair identity");
+                require("on".equals(c.stateOf("binary_sensor","connection")),"synthetic connection");
+                require(Double.parseDouble(c.stateOf("sensor","speed"))==0,"synthetic speed");
+                require("unknown".equals(c.stateOf("binary_sensor","guard")),"unknown is not off");
+                require("unknown".equals(c.stateOf("sensor","fuel_level")),"invalid is not zero");
+                require(c.exactSensor("speed").equals(RakApiVehicle.id("speed")),"logical sensor");
+                require(c.command("guard_off")==null,"ungranted guard action");
+                require(c.command("autolaunch_on")!=null,"granted start action");
+                double[] coords=c.mapCoordinates();
+                if(restricted)require(coords==null,"revoked location not shown");
+                else require(coords!=null&&coords[0]==52.0&&coords[1]==4.0,"synthetic map coordinates");
+                c.publishWidget();
+                SharedPreferences cache=context.getSharedPreferences(VehicleWidgets.CACHE,0);
+                require(c.selected.equals(cache.getString("device","")),"widget source");
+                require("0".equals(cache.getString("rpm",""))||"0.0".equals(cache.getString("rpm","")),"widget RPM");
+                require(cache.getString("cmd_guard_off","").isEmpty(),"widget permission");
+                require("v1".equals(cache.getString("cmd_autolaunch_on","")),"widget logical command");
+                for(int kind=0;kind<VehicleWidgets.PROVIDERS.length;kind++){
+                    View view=VehicleWidgets.layout(a,9000+kind,kind,kind<2?260:100,kind<2?240:100)
+                            .apply(a,new FrameLayout(a));
+                    require(view!=null,"widget layout "+kind);
+                }
+                // Build an actual native scenario form; no mutation from this test.
+                LinearLayout form=a.vertical();
+                RakScenarioEditor editor=new RakScenarioEditor(c,form);
+                editor.name.setText("Synthetic UI form");
+                editor.at.setText("08:30");editor.days[0].setChecked(true);
+                JSONObject spec=editor.spec();
+                require("start".equals(spec.getString("action")),"form action");
+                require("08:30".equals(spec.getJSONObject("trigger").getString("at")),"form time");
+                require(spec.isNull("conditions"),"empty conditions");
+            });
+            if(!restricted){
+                AtomicReference<HistoryClient.Reader> reader=new AtomicReference<>();
+                ui(()->{
+                    require(HistoryScreen.sensorAllowed(a.cloud),"history availability");
+                    reader.set(new HistoryClient.Reader(a.cloud,Collections.singletonList(RakApiVehicle.id("speed"))));
+                });
+                try(HistoryClient.Reader r=reader.get()){
+                    AtomicReference<HistoryClient.Result> result=new AtomicReference<>();
+                    AtomicReference<Exception> error=new AtomicReference<>();
+                    CountDownLatch finished=new CountDownLatch(1);
+                    long end=System.currentTimeMillis();
+                    r.read(end-300000,end,true,(data,failure)->{result.set(data);error.set(failure);finished.countDown();});
+                    require(finished.await(25,TimeUnit.SECONDS),"history completion");
+                    require(error.get()==null&&result.get()!=null&&result.get().points.containsKey(RakApiVehicle.id("speed")),"logical history reader");
+                }
+            }
+            // Exercise a live capability downgrade, including stale data included in a snapshot.
+            ui(()->{
+                CloudScreen c=a.cloud;
+                if(!restricted){
+                    HistoryScreen journal=new HistoryScreen(c,Collections.emptyList(),true,"Synthetic journal","");
+                    c.history=journal;
+                    require(journal.valid(),"journal before permission loss");
+                }
+                android.app.Dialog map=new android.app.Dialog(a);
+                a.vehicleMapDialog=map;
+                map.setOnDismissListener(d->{if(a.vehicleMapDialog==map)a.vehicleMapDialog=null;});
+                map.show();
+                JSONObject denied=new JSONObject().put("permissions",new org.json.JSONArray())
+                        .put("vehicle_data_available",false).put("location_available",false)
+                        .put("history_available",false).put("commands_available",false);
+                JSONObject stale=new JSONObject().put("value",52).put("quality","unverified").put("unit","km/h");
+                c.rakSnapshot(denied,new JSONObject().put("speed",stale),
+                        new JSONObject().put("latitude",stale).put("longitude",stale),false,System.currentTimeMillis(),false);
+                require(!map.isShowing(),"map dismissed after capability downgrade");
+                require(c.history==null,"history closed after capability downgrade");
+                require(c.mapCoordinates()==null&&c.exactSensor("speed").isEmpty(),"denied scopes ignored");
+                require(c.command("autolaunch_on")==null,"command removed on downgrade");
+                SharedPreferences cache=context.getSharedPreferences(VehicleWidgets.CACHE,0);
+                require(cache.getString("cmd_autolaunch_on","").isEmpty(),"widget command cleared on downgrade");
+                require(cache.getString("speed","").isEmpty(),"widget telemetry cleared on downgrade");
+            });
+        }finally{
+            instrumentation.runOnMainSync(a::finish);
+            instrumentation.waitForIdleSync();
+        }
+    }
+}
