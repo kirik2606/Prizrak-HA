@@ -118,13 +118,13 @@ assert "fm.ascent=Math.min(original.ascent,t)" in buttons and "fm.descent=Math.m
 # Read-only inventory excludes internal metrics without changing command paths.
 assert 'HERO_DEFAULTS={"battery_voltage","fuel_level","odometer","temperature","gsm_level","engine_temperature"}' in cloud
 assert 'HERO_ALTERNATES={"outside_temperature","speed"}' in cloud
-assert 'belongs(e)&&(m==null||!"6".equals(m[2]))&&(id.startsWith("sensor.")||id.startsWith("binary_sensor.")||id.startsWith("device_tracker."))' in cloud
-assert 'case 6:return -1;default:return 7;' in cloud
+assert 'belongs(e)&&("rak_v1".equals(e.optString("platform"))||m==null||!"6".equals(m[2]))&&(id.startsWith("sensor.")||id.startsWith("binary_sensor.")||id.startsWith("device_tracker."))' in cloud
+assert 'case 6:return 8;default:return 7;' in cloud
 assert 'Integer.parseInt(m[2])<=5' in cloud
 assert 'c.dashboardSensor(e)' in (java / "HistoryScreen.java").read_text()
 assert 'c.dashboardSensor(entity)' in (java / "HistoryClient.java").read_text()
-assert 'if(dashboardSensor(e))ss.add(e)' in cloud and 'if(m==null)return 7' in cloud
-assert 'for(JSONObject e:displayEntities())if(dashboardSensor(e))ss.add(e)' in cloud
+assert 'if(dashboardSensor(e)&&!hiddenRakSensor(e))ss.add(e)' in cloud and 'if(m==null)return 7' in cloud
+assert 'for(JSONObject e:displayEntities())if(dashboardSensor(e)&&!hiddenRakSensor(e))ss.add(e)' in cloud
 assert 'for(int group=0;group<DASHBOARD_GROUPS.length;group++)' in cloud
 assert 'if(s==null||!valid(s.optString("state","")))return "—"' in cloud
 assert 'if(group==0&&n>0)' in cloud and 'animateMetric(val,"all:"+id,muted)' in cloud
@@ -174,7 +174,7 @@ assert 'if(!commandWaiting&&progress>0)' in hold_button
 assert "if(group==waitingGroup){tile.setEnabled(false);tile.setAlpha(1f)" in cloud
 assert "tile.showCommandWaiting(" in cloud and "tile.showCommandCompletion(completionAt)" in cloud
 assert "pendingAction=null;if(old!=null){finishWaitingVisual(old.key)" in cloud
-assert "final Runnable actionTimeout=()->clearAction();" in cloud
+assert "final Runnable actionTimeout=()->{if(rakCommand!=null)rakCommand.close();clearAction();};" in cloud
 assert "void endAction(boolean success,String title,String detail){if(pendingAction==null)return;clearAction();if(active)a.banner(title,detail,success);}" in cloud
 assert "ui.postDelayed(demoWaitEnd,1400)" in cloud and "void detach(){resetWaitingVisual();" in cloud
 assert "void pause(){resetWaitingVisual();" in cloud
@@ -282,3 +282,17 @@ assert "needs: [release-needed, history-secrets, safety-and-lint, android-api-v1
 assert "needs: [release-needed, safety-and-lint, history-secrets]" in workflow
 assert "needs.release-needed.outputs.publish == 'true' || needs.release-needed.outputs.scope == 'full'" in workflow
 assert "python3 tests/test_ci_scope.py" in workflow
+
+# 1.0.2 read-only expansion; hiding cannot alter live authorization or command model.
+assert 'sensor_visibility:' in cloud and 'hiddenRakSensor(e)' in cloud
+assert 'if(ready&&!a.demo()&&!OnlineSettings.direct(p))return s;' in cloud
+assert 'RakApiVehicle.textField(key)' in history_client
+assert 'RakApiVehicle.id("serial_no")' in snapshot
+assert '887bac8207b8a9d209a99b98f14d6640425d934a' in workflow
+
+assert 'action.accepted=true;action.rakBaseline=job.baseline' in cloud
+assert 'RakCommandObservation.confirmed' in cloud
+assert 'a.banner("Команда RAK HA",result,false)' not in cloud
+
+assert 'addSpacedButton(a(),body,b)' in scenario_ui
+assert 'RakScenarioScreen.addSpacedButton(a,p,b)' in (java / 'RakScenarioEditor.java').read_text()

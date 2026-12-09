@@ -42,6 +42,10 @@ public final class RakApiProbe extends Instrumentation {
             require("1".equals(args.getString("isolated")));
             if ("offline_visual".equals(mode)) {
                 new RakOfflineVisualProbe(this,context).run();
+            } else if ("sensor_types".equals(mode)) {
+                RakSensorChecks.run();
+            } else if ("sensor_contract".equals(mode)) {
+                RakSensorChecks.server(context,args.getString("server"));
             } else if ("wrong_pin".equals(mode) || "wrong_server".equals(mode)) {
                 boolean rejected = false;
                 try { RakApiIdentity.pair(context, invitation()); }

@@ -15,12 +15,7 @@ import java.util.concurrent.TimeUnit;
 final class RakApiSession implements AutoCloseable {
     private static final Set<String> ACTIONS = Collections.unmodifiableSet(new HashSet<>(Arrays.asList(
             "guard_on", "guard_off", "start", "stop")));
-    private static final Set<String> HISTORY_FIELDS = Collections.unmodifiableSet(new HashSet<>(Arrays.asList(
-            "speed", "rpm", "battery_voltage", "fuel_level", "temperature", "outside_temperature",
-            "engine_temperature", "odometer", "gsm_level", "ignition", "connection", "guard", "alarm",
-            "driver_door", "front_pass_door", "rear_left_door", "rear_right_door", "trunk", "hood",
-            "central_lock", "parking_brake", "latitude", "longitude", "gps", "gnss_speed",
-            "altitude", "satellites", "azimuth")));
+
 
     private final RakApiTransport transport;
     private final RakApiIdentity.Profile profile;
@@ -80,7 +75,7 @@ final class RakApiSession implements AutoCloseable {
     JSONObject state() throws Exception { return call("vehicle.state", null); }
     JSONObject location() throws Exception { return call("vehicle.location", null); }
     JSONObject history(String field, Instant start, Instant end) throws Exception {
-        if (!HISTORY_FIELDS.contains(field) || start == null || end == null || !start.isBefore(end)
+        if (!RakApiVehicle.knownField(field) || start == null || end == null || !start.isBefore(end)
                 || java.time.Duration.between(start, end).compareTo(java.time.Duration.ofDays(31)) > 0)
             throw new IllegalArgumentException("Invalid history range");
         return call("vehicle.history", new JSONObject().put("field", field).put("start", start.toString()).put("end", end.toString()));

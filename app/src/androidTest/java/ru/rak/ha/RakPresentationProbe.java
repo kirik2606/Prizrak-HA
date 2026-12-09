@@ -67,6 +67,23 @@ final class RakPresentationProbe {
                 double[] coords=c.mapCoordinates();
                 if(restricted)require(coords==null,"revoked location not shown");
                 else require(coords!=null&&coords[0]==52.0&&coords[1]==4.0,"synthetic map coordinates");
+                if(c.entities.containsKey(RakApiVehicle.id("serial_no"))&&!restricted){
+                    c.renderDashboard();
+                    for(String key:RakApiVehicle.STATE)require(c.dashboardRows.containsKey(RakApiVehicle.id(key)),"state row "+key);
+                    for(String key:RakApiVehicle.LOCATION)require(c.dashboardRows.containsKey(RakApiVehicle.id(key)),"location row "+key);
+                    String serial=RakApiVehicle.id("serial_no"),speed=RakApiVehicle.id("speed"),hood=RakApiVehicle.id("hood");
+                    require("On".equals(c.dashboardRows.get(RakApiVehicle.id("driver_seat_heating")).getText().toString()),"heating text");
+                    require("—".equals(c.dashboardRows.get(hood).getText().toString()),"unavailable display");
+                    require(!c.snapshot.values.containsKey(serial),"serial not cached");
+                    c.p.edit().putStringSet(c.visibilityPref(),new java.util.HashSet<>(java.util.Arrays.asList(speed,RakApiVehicle.id("latitude")))).putBoolean(c.visibilityPref()+":hide_missing",true).commit();
+                    c.renderDashboard();
+                    require(!c.dashboardRows.containsKey(speed)&&!c.dashboardRows.containsKey(hood),"hidden rows");
+                    require(c.mapCoordinates()!=null&&Double.parseDouble(c.stateOf("sensor","speed"))==0,"visibility does not alter live model");
+                    require(c.command("autolaunch_on")!=null,"visibility does not alter command permission");
+                    c.p.edit().remove(c.visibilityPref()).remove(c.visibilityPref()+":hide_missing").commit();
+                    c.renderDashboard();
+                    require(c.dashboardRows.containsKey(speed)&&c.dashboardRows.containsKey(hood),"restored rows");
+                }
                 c.publishWidget();
                 SharedPreferences cache=context.getSharedPreferences(VehicleWidgets.CACHE,0);
                 require(c.selected.equals(cache.getString("device","")),"widget source");
@@ -78,15 +95,65 @@ final class RakPresentationProbe {
                             .apply(a,new FrameLayout(a));
                     require(view!=null,"widget layout "+kind);
                 }
+                if(!restricted){
+                    // Exercise the real dashboard completion callback and buttons without starting a command worker.
+                    String rpm=RakApiVehicle.id("rpm");
+                    JSONObject saved=c.states.get(rpm);
+                    String baseline=saved.optString("last_changed");
+                    require(!baseline.isEmpty(),"command baseline");
+                    a.dismissBanner();
+                    try{
+                        for(boolean changes:new boolean[]{false,true}){
+                            RakCommandJob job=new RakCommandJob(c,"autolaunch_on",2);
+                            c.rakCommand=job;c.beginAction(job.key);c.render();
+                            require(c.pendingAction!=null&&WidgetCommand.appCommand.get(),"command waiting lock");
+                            require(!c.usableCommand(2)&&!c.usableCommand(0),"both command groups locked");
+                            LinearLayout buttons=(LinearLayout)c.actions.getChildAt(0);
+                            require(buttons.getChildCount()==2&&!buttons.getChildAt(0).isEnabled()&&!buttons.getChildAt(1).isEnabled(),"both actual buttons disabled");
+                            job.baseline=baseline;job.mayHaveExecuted=true;job.status="sent";
+                            c.rakCommandFinished(job,"synthetic accepted");c.render();
+                            require(c.pendingAction!=null&&WidgetCommand.appCommand.get()&&a.actionBanner==null,"sent is not success or failure");
+                            if(changes){
+                                String after=java.time.Instant.parse(baseline).plusMillis(1).toString();
+                                JSONObject stale=new JSONObject(saved.toString()).put("state","800");
+                                c.states.put(rpm,stale);c.checkAction();
+                                require(c.pendingAction!=null&&a.actionBanner==null,"stale target not confirmation");
+                                c.states.put(rpm,new JSONObject(stale.toString()).put("last_changed",after));c.checkAction();
+                                require(c.pendingAction==null&&!WidgetCommand.appCommand.get()&&a.actionBanner!=null,"target observation success");
+                                a.dismissBanner();c.states.put(rpm,saved);
+                            }else{
+                                c.actionTimeout.run();
+                                require(c.pendingAction==null&&!WidgetCommand.appCommand.get()&&a.actionBanner==null,"silent timeout");
+                            }
+                            c.render();
+                            require(c.completionGroup==0&&c.completionAt>0&&c.usableCommand(2),"completion animation and restored button");
+                        }
+                    }finally{c.states.put(rpm,saved);c.clearAction();a.dismissBanner();}
+                }
                 // Build an actual native scenario form; no mutation from this test.
                 LinearLayout form=a.vertical();
                 RakScenarioEditor editor=new RakScenarioEditor(c,form);
+                LinearLayout spacing=a.vertical();
+                android.widget.Button first=editor.button(spacing,"Первый",()->{});
+                android.widget.Button second=editor.button(spacing,"Второй",()->{});
+                require(((LinearLayout.LayoutParams)second.getLayoutParams()).topMargin>=a.dp(DesignTokens.GAP),"dynamic scenario button gap");
+                require(((LinearLayout.LayoutParams)first.getLayoutParams()).width==-1,"scenario button width");
                 editor.name.setText("Synthetic UI form");
                 editor.at.setText("08:30");editor.days[0].setChecked(true);
                 JSONObject spec=editor.spec();
                 require("start".equals(spec.getString("action")),"form action");
                 require("08:30".equals(spec.getJSONObject("trigger").getString("at")),"form time");
                 require(spec.isNull("conditions"),"empty conditions");
+                editor.resetTrigger();
+                boolean missing=false;try{editor.spec();}catch(IllegalArgumentException invalid){missing=true;}
+                require(missing,"reset trigger cannot be saved");
+                editor.triggerType.setSelection(0);editor.trigger(0);
+                RakScenarioEditor.Group group=editor.conditions;
+                RakScenarioEditor.Leaf leaf=editor.new Leaf(group.children,group);group.nodes.add(leaf);group.refresh();
+                LinearLayout header=(LinearLayout)leaf.box.getChildAt(0);
+                require("Удалить проверку".contentEquals(header.getChildAt(1).getContentDescription()),"accessible removal cross");
+                header.getChildAt(1).performClick();
+                require(group.nodes.isEmpty()&&group.children.getChildCount()==0,"cross removes condition");
             });
             if(!restricted){
                 AtomicReference<HistoryClient.Reader> reader=new AtomicReference<>();

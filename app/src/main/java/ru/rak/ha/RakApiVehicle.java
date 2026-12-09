@@ -13,10 +13,21 @@ import java.util.Set;
 final class RakApiVehicle {
     static final String[] STATE = {"speed","rpm","battery_voltage","fuel_level","temperature","outside_temperature",
             "engine_temperature","odometer","gsm_level","ignition","connection","guard","alarm","driver_door",
-            "front_pass_door","rear_left_door","rear_right_door","trunk","hood","central_lock","parking_brake"};
+            "front_pass_door","rear_left_door","rear_right_door","trunk","hood","central_lock","parking_brake",
+            "serial_no","last_update","last_device_exchange_time","sim_vendor","sim_balance",
+            "driver_seat_heating","front_pass_seat_heating","rear_left_seat_heating","rear_right_seat_heating",
+            "front_window_heating","rear_window_heating","mirror_heating","wheel_heating"};
     static final String[] LOCATION = {"latitude","longitude","gps","gnss_speed","altitude","satellites","azimuth"};
     private static final Set<String> BINARY = new HashSet<>(Arrays.asList("ignition","connection","guard","alarm",
             "driver_door","front_pass_door","rear_left_door","rear_right_door","trunk","hood","central_lock","parking_brake","gps"));
+    private static final Set<String> TEXT = new HashSet<>(Arrays.asList("serial_no","sim_vendor",
+            "driver_seat_heating","front_pass_seat_heating","rear_left_seat_heating","rear_right_seat_heating",
+            "front_window_heating","rear_window_heating","mirror_heating","wheel_heating",
+            "last_update","last_device_exchange_time"));
+    static boolean textField(String key){return TEXT.contains(key);}
+    static boolean timeField(String key){return "last_update".equals(key)||"last_device_exchange_time".equals(key);}
+    static boolean knownField(String key){return Arrays.asList(STATE).contains(key)||Arrays.asList(LOCATION).contains(key);}
+    static boolean numberField(String key){return knownField(key)&&!BINARY.contains(key)&&!textField(key);}
     private RakApiVehicle() {}
     static String device(RakApiIdentity.Profile p) { return "rak-v1:" + p.clientId; }
     static String id(String field) {
@@ -40,7 +51,15 @@ final class RakApiVehicle {
         if (field == null || !("valid".equals(field.opt("quality")) || "unverified".equals(field.opt("quality")))) return "unknown";
         Object v = field.opt("value");
         if (BINARY.contains(key)) return v instanceof Boolean ? ((Boolean)v ? "on" : "off") : "unknown";
-        if (!(v instanceof Number)) return "unknown";
+        if (textField(key)) {
+            if (!(v instanceof String)) return "unknown";
+            String raw=(String)v;
+            if(raw.trim().isEmpty()||raw.length()>128||Arrays.asList("unknown","unavailable","none","null").contains(raw.trim().toLowerCase(java.util.Locale.ROOT)))return "unknown";
+            for(int i=0;i<raw.length();i++)if(Character.isISOControl(raw.charAt(i)))return "unknown";
+            if(timeField(key))try{return java.time.OffsetDateTime.parse(raw).toInstant().toString();}catch(java.time.DateTimeException invalid){return "unknown";}
+            return raw;
+        }
+        if (!numberField(key)||!(v instanceof Number)) return "unknown";
         double n = ((Number)v).doubleValue();
         return Double.isFinite(n) ? v.toString() : "unknown";
     }

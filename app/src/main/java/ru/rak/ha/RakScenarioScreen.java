@@ -14,7 +14,7 @@ final class RakScenarioScreen {
     final AtomicBoolean running=new AtomicBoolean();
     volatile int generation;
     volatile RakApiSession session;
-    Dialog dialog;LinearLayout body;
+    Dialog dialog;LinearLayout body;ScrollView scroll;TextView notice;String nextNotice="";
     JSONObject caps=new JSONObject();
     final Map<String,String> names=new HashMap<>();
     RakScenarioScreen(CloudScreen c){this.c=c;}
@@ -26,29 +26,41 @@ final class RakScenarioScreen {
             (RakApiVehicle.permitted(c.rakCaps,"scenario.read")||RakApiVehicle.available(c.rakCaps,"scenario_management_available"));}
     boolean valid(int g){return generation==g&&c.active&&c.attached&&a().resumed&&!a().gate.locked&&!OnlineSettings.direct(c.p);}
     void close(){
-        generation++;RakApiSession s=session;if(s!=null)s.close();Dialog old=dialog;dialog=null;body=null;
+        generation++;RakApiSession s=session;if(s!=null)s.close();Dialog old=dialog;dialog=null;body=null;scroll=null;notice=null;nextNotice="";
         if(old!=null)old.dismiss();
     }
     void open(){
         if(!available()||!a().resumed||a().gate.locked)return;
         close();MainActivity a=a();LinearLayout root=a.vertical();
-        ScrollView scroll=new ScrollView(a);body=a.vertical();scroll.addView(body);root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
+        notice=a.text("",14,MainActivity.TEXT);notice.setVisibility(android.view.View.GONE);notice.setAccessibilityLiveRegion(android.view.View.ACCESSIBILITY_LIVE_REGION_POLITE);root.addView(notice,new LinearLayout.LayoutParams(-1,-2));
+        scroll=new ScrollView(a);body=a.vertical();scroll.addView(body);root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
         Dialog owned=new UiDialog(a).setTitle("Сценарии Home Assistant").setFixedView(root).setNegativeButton("Закрыть",null).show();
         dialog=owned;
         owned.setOnDismissListener(d->{a.dialogs.remove(owned);if(dialog==owned)close();});
         load();
     }
-    void clear(){if(body!=null)body.removeAllViews();}
+    void clear(){if(body!=null)body.removeAllViews();if(scroll!=null)scroll.scrollTo(0,0);}
+    void feedback(String message,boolean error){
+        if(notice==null)return;notice.setText(message);notice.setTextColor(error?MainActivity.WARN:MainActivity.ACCENT);
+        notice.setVisibility(message.isEmpty()?android.view.View.GONE:android.view.View.VISIBLE);
+        if(!message.isEmpty()){notice.setPadding(a().dp(10),a().dp(8),a().dp(10),a().dp(8));notice.setBackground(a().panel(MainActivity.BG,DesignTokens.CARD));}
+    }
     void text(String value){body.addView(a().text(value,14,MainActivity.TEXT));}
     void note(String value){body.addView(a().text(value,13,MainActivity.MUTED));}
-    Button button(String label,boolean primary,Runnable task){Button b=a().button(label,primary);body.addView(b);b.setOnClickListener(v->{if(dialog!=null&&valid(generation))task.run();});return b;}
-    void loading(){clear();note("Запрос к RAK HA…");}
+    // Views are added after UiDialog.show(); assign spacing at insertion, not only during dialog creation.
+    static void addSpacedButton(MainActivity a,LinearLayout parent,Button button){
+        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);
+        lp.topMargin=a.dp(DesignTokens.GAP);
+        parent.addView(button,lp);
+    }
+    Button button(String label,boolean primary,Runnable task){Button b=a().button(label,primary);addSpacedButton(a(),body,b);b.setOnClickListener(v->{if(dialog!=null&&valid(generation))task.run();});return b;}
+    void loading(){clear();feedback("",false);note("Запрос к RAK HA…");}
     interface Operation{JSONObject run(RakApiSession s,JSONObject current)throws Exception;}
     interface Completed{void result(JSONObject data);}
     void request(boolean mutation,String permission,Operation op,Completed done){
-        int g=generation;if(!valid(g)||!running.compareAndSet(false,true)){a().notice("Дождитесь завершения предыдущего запроса");return;}
+        int g=generation;if(!valid(g)||!running.compareAndSet(false,true)){feedback("Дождитесь завершения предыдущего запроса",true);return;}
         RakApiVehicle.Access access;
-        try{access=new RakApiVehicle.Access(a(),c.selected);}catch(Exception e){running.set(false);a().notice("Подключение изменилось");return;}
+        try{access=new RakApiVehicle.Access(a(),c.selected);}catch(Exception e){running.set(false);feedback("Подключение изменилось",true);return;}
         loading();
         new Thread(()->{
             JSONObject response=null,current=null;Exception error=null;boolean attempted=false;
@@ -66,7 +78,7 @@ final class RakScenarioScreen {
                 c.ui.post(()->{
                     if(!valid(g)||dialog==null)return;
                     if(newCaps!=null)caps=newCaps;
-                    if(failure!=null||result==null){clear();note(uncertain?"Результат изменения неизвестен. Обновите список HA; не повторяйте операцию автоматически.":"Операция недоступна · проверьте разрешения и состояние HA.");button("Обновить список",true,this::load);return;}
+                    if(failure!=null||result==null){clear();nextNotice="";feedback(uncertain?"Результат изменения неизвестен. Обновите список HA; не повторяйте операцию автоматически.":"Операция недоступна · проверьте разрешения и состояние HA.",true);button("Обновить список",true,this::load);return;}
                     done.result(result);
                 });
             }
@@ -79,7 +91,7 @@ final class RakScenarioScreen {
         },this::list);
     }
     void list(JSONObject data){
-        clear();note("Автоматизации хранятся и выполняются в HA. Телефон не является планировщиком.");
+        clear();feedback(nextNotice,false);nextNotice="";note("Автоматизации хранятся и выполняются в HA. Телефон не является планировщиком.");
         note(RakApiVehicle.available(caps,"scenarios_available")?"Автономное исполнение разрешено HA; условия и доступность команды проверяются на сервере.":"Автономное исполнение не разрешено или недоступно в HA.");
         button("Обновить",false,this::load);
         if(management()&&permitted("create"))button("Создать сценарий",true,this::createForm);
@@ -105,7 +117,7 @@ final class RakScenarioScreen {
         if(node==null)return "Нет дополнительных условий";
         if(node.has("group")){JSONArray children=node.optJSONArray("children");StringBuilder out=new StringBuilder("(");if(children!=null)for(int i=0;i<children.length();i++){if(i>0)out.append("and".equals(node.optString("group"))?" И ":" ИЛИ ");out.append(condition(children.optJSONObject(i)));}return out.append(")").toString();}
         String op=node.optString("operator");String sign="gt".equals(op)?">":"lt".equals(op)?"<":"ne".equals(op)?"≠":"=";
-        Object v=node.opt("value");String value=v instanceof Boolean?((Boolean)v?"ON":"OFF"):String.valueOf(v)+" "+HistoryLogic.nativeUnit(node.optString("field"));
+        Object v=node.opt("value");String value=v instanceof Boolean?((Boolean)v?"Включено":"Выключено"):String.valueOf(v)+" "+HistoryLogic.nativeUnit(node.optString("field"));
         return field(node.optString("field"))+" "+sign+" "+value;
     }
     String trigger(JSONObject t){
@@ -113,7 +125,7 @@ final class RakScenarioScreen {
         switch(t.optString("type")){
             case "time":return "В "+t.optString("at")+" · "+days(t.optJSONArray("weekdays"));
             case "interval":return "Каждые "+t.optInt("minutes")+" мин · "+t.optString("start")+"–"+t.optString("end")+" · "+days(t.optJSONArray("weekdays"));
-            case "transition":return field(t.optString("field"))+" · "+(t.optBoolean("from")?"ON":"OFF")+" → "+(t.optBoolean("to")?"ON":"OFF")+" · "+t.optInt("hold_seconds")+" с";
+            case "transition":return field(t.optString("field"))+" · "+(t.optBoolean("from")?"Включено":"Выключено")+" → "+(t.optBoolean("to")?"Включено":"Выключено")+" · "+t.optInt("hold_seconds")+" с";
             case "threshold":return field(t.optString("field"))+" · "+("above".equals(t.optString("direction"))?"выше ":"ниже ")+t.optString("value")+" "+HistoryLogic.nativeUnit(t.optString("field"))+" · "+t.optInt("hold_seconds")+" с";
             default:return "Неподдерживаемый триггер";
         }
@@ -135,18 +147,18 @@ final class RakScenarioScreen {
     void confirm(String title,String message,Runnable task){
         int g=generation;new UiDialog(a()).setTitle(title).setMessage(message).setNegativeButton("Отмена",null).setPositiveButton("Подтвердить",(d,k)->{if(valid(g)&&dialog!=null)task.run();}).show();
     }
-    void mutate(String permission,Operation op){request(true,permission,op,result->{a().notice("HA подтвердил изменение сценария");load();});}
+    void mutate(String permission,Operation op){request(true,permission,op,result->{nextNotice="HA подтвердил изменение сценария";load();});}
     void copy(String id){
         EditText name=new EditText(a());name.setSingleLine(true);name.setSaveEnabled(false);name.setText((names.containsKey(id)?names.get(id):"Сценарий")+" · копия");a().styleField(name);
         int g=generation;new UiDialog(a()).setTitle("Название новой копии").setView(name).setMessage("Копия будет выключена.").setNegativeButton("Отмена",null).setPositiveButton("Создать",(d,k)->{
-            if(!valid(g)||dialog==null)return;try{String n=RakScenarioSpec.name(name.getText().toString().trim());mutate("create",(s,current)->{if(!RakApiVehicle.permitted(current,"scenario.read"))throw new SecurityException();JSONObject result=s.copyScenario(id,n,true);if(!Boolean.FALSE.equals(result.opt("enabled")))throw new IllegalStateException();return result;});}catch(Exception e){a().notice("Проверьте название");}
+            if(!valid(g)||dialog==null)return;try{String n=RakScenarioSpec.name(name.getText().toString().trim());mutate("create",(s,current)->{if(!RakApiVehicle.permitted(current,"scenario.read"))throw new SecurityException();JSONObject result=s.copyScenario(id,n,true);if(!Boolean.FALSE.equals(result.opt("enabled")))throw new IllegalStateException();return result;});}catch(Exception e){feedback("Проверьте название",true);}
         }).show();
     }
     void createForm(){
-        clear();button("‹ Список сценариев",false,this::load);RakScenarioEditor editor=new RakScenarioEditor(c,body);
-        button("Создать выключенный сценарий",true,()->{
+        clear();feedback("",false);button("‹ Список сценариев",false,this::load);RakScenarioEditor editor=new RakScenarioEditor(c,body);
+        button("Сохранить сценарий",true,()->{
             try{JSONObject spec=editor.spec();confirm("Создать сценарий?","Он будет создан в HA и останется выключенным до отдельного подтверждения включения.",()->mutate("create",(s,current)->{JSONObject result=s.createScenario(spec,true);if(!Boolean.FALSE.equals(result.opt("enabled")))throw new IllegalStateException();return result;}));}
-            catch(Exception e){a().notice("Проверьте название, время, дни недели, диапазоны и условия.");}
+            catch(Exception e){feedback(editor.triggerType.getSelectedItemPosition()>=RakScenarioEditor.TRIGGERS.length?"Выберите событие запуска.":"Проверьте название, время, дни недели, диапазоны и условия.",true);}
         });
     }
     void results(String before){request(false,"read",(s,current)->s.scenarioResults(before),data->{
