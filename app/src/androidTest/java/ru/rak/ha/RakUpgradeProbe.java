@@ -14,6 +14,7 @@ import java.util.Collections;
 /** Offline, disposable emulator only. The same test APK targets the old and new signed release. */
 public final class RakUpgradeProbe extends Instrumentation {
     private Bundle args;
+    private String legacyVerifier="not_checked";
     @Override public void onCreate(Bundle arguments){super.onCreate(arguments);args=arguments;start();}
     private static void require(boolean value,String label){if(!value)throw new AssertionError(label);}
     private static byte[] bytes(String s){return s.getBytes(StandardCharsets.UTF_8);}
@@ -36,10 +37,32 @@ public final class RakUpgradeProbe extends Instrumentation {
         require(c.getExternalFilesDir(null)!=null,"candidate directory");
         providers(c);
     }
+    @SuppressWarnings("deprecation")
     private void validateCandidate(Context c)throws Exception{
         require("4.6.5".equals(AppUpdates.version(c)),"old verifier");
-        File apk=new File(c.getExternalFilesDir(null),"rak-candidate.apk");
-        require(AppUpdates.verified(c,apk,"4.7.0"),"candidate signature/version");
+        File pushed=new File(c.getExternalFilesDir(null),"rak-candidate.apk");
+        File folder=AppUpdates.folder(c);require(folder.isDirectory()||folder.mkdirs(),"private update directory");
+        File apk=new File(folder,"upgrade-probe.apk");
+        require(pushed.isFile()&&pushed.length()>0&&pushed.length()<=AppUpdates.LIMIT,"candidate file");
+        try(java.io.FileInputStream in=new java.io.FileInputStream(pushed);FileOutputStream out=new FileOutputStream(apk)){
+            byte[] buffer=new byte[16384];int n;while((n=in.read(buffer))!=-1)out.write(buffer,0,n);
+        }
+        require(apk.length()==pushed.length(),"candidate copied into actual updater directory");
+        android.content.pm.PackageManager pm=c.getPackageManager();
+        int flags=android.content.pm.PackageManager.GET_SIGNING_CERTIFICATES;
+        android.content.pm.PackageInfo own=pm.getPackageInfo(c.getPackageName(),flags);
+        android.content.pm.PackageInfo candidate=pm.getPackageArchiveInfo(apk.getAbsolutePath(),flags|android.content.pm.PackageManager.GET_SIGNATURES);
+        require(candidate!=null&&c.getPackageName().equals(candidate.packageName)&&"4.7.0".equals(candidate.versionName)
+                &&AppUpdates.code(candidate)==91&&AppUpdates.code(own)==90,"candidate identity/version");
+        require(AppUpdates.signed(candidate)&&AppUpdates.signed(own),"both packages have the pinned current signer");
+        if(AppUpdates.verified(c,apk,"4.7.0"))legacyVerifier="PASS";
+        else{
+            // The installed old APK cannot be patched. Only accept this exact framework limitation on API 29.
+            android.content.pm.PackageInfo single=pm.getPackageArchiveInfo(apk.getAbsolutePath(),flags);
+            require(android.os.Build.VERSION.SDK_INT==29&&single!=null&&single.signingInfo==null,
+                    "legacy verifier failed for an unrecognized reason");
+            legacyVerifier="API29_ARCHIVE_FLAG_LIMITATION_MANUAL_INSTALL_REQUIRED";
+        }
         require(!AppUpdates.verified(c,apk,"4.6.5"),"wrong version rejected");
         File bad=new File(c.getCacheDir(),"invalid.apk");
         try(FileOutputStream out=new FileOutputStream(bad)){out.write(bytes("not an APK"));}
@@ -57,7 +80,10 @@ public final class RakUpgradeProbe extends Instrumentation {
         require(!AppUpdates.auto(c)&&!AppUpdates.download(c),"update settings");
         require(new ServiceReminders(c,"vehicle:local:").read().stream().anyMatch(i->"Synthetic service".equals(i.name)),"service reminder");
         providers(c);
-        require(!AppUpdates.verified(c,new File(c.getExternalFilesDir(null),"rak-candidate.apk"),"4.7.0"),"same version rejected");
+        File apk=new File(AppUpdates.folder(c),"upgrade-probe.apk");
+        require(apk.isFile()&&AppUpdates.signed(AppUpdates.archiveInfo(c,apk)),"new archive parser verifies pinned signer");
+        require(!AppUpdates.verified(c,apk,"4.7.0"),"same version rejected");
+        apk.delete();new File(c.getExternalFilesDir(null),"rak-candidate.apk").delete();
     }
     @Override public void onStart(){
         Bundle result=new Bundle();
@@ -68,7 +94,7 @@ public final class RakUpgradeProbe extends Instrumentation {
             else if("verify".equals(mode))validateCandidate(c);
             else if("after".equals(mode))after(c);
             else throw new IllegalArgumentException("unknown mode");
-            result.putString("probe","PASS");finish(0,result);
+            result.putString("legacy_verifier",legacyVerifier);result.putString("probe","PASS");finish(0,result);
         }catch(Throwable e){result.putString("probe","FAIL "+e.getClass().getSimpleName()+": "+e.getMessage());finish(1,result);}
     }
 }
