@@ -53,6 +53,9 @@ final class RakPresentationProbe {
             ui(()->{
                 CloudScreen c=a.cloud;
                 require(c.diagram!=null&&c.actions!=null,"native dashboard");
+                c.render();
+                require(a.scenarioButton!=null&&a.serviceButton!=null&&a.scenarioButton.getParent()==a.serviceButton.getParent(),"adjacent header actions");
+                require(a.scenarioButton.getVisibility()==(c.scenarios.available()?View.VISIBLE:View.GONE),"header respects scenario permissions");
                 require("rak-v1:".equals(c.selected.substring(0,7)),"pair identity");
                 require("on".equals(c.stateOf("binary_sensor","connection")),"synthetic connection");
                 require(Double.parseDouble(c.stateOf("sensor","speed"))==0,"synthetic speed");

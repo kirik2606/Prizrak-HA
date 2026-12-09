@@ -100,6 +100,15 @@ public final class RakApiProbe extends Instrumentation {
                 byte[] pixels=new byte[240*240];
                 for(int y=0;y<240;y++)for(int x=0;x<240;x++)pixels[y*240+x]=(byte)(matrix.get(x,y)?0:255);
                 require("synthetic-local-qr".equals(RakQrScanner.decode(pixels,240,240)));
+                String dense="synthetic-"+new String(new char[700]).replace('\0','x');
+                com.google.zxing.common.BitMatrix large=new com.google.zxing.qrcode.QRCodeWriter().encode(dense,com.google.zxing.BarcodeFormat.QR_CODE,640,640);
+                byte[] landscape=new byte[960*720];java.util.Arrays.fill(landscape,(byte)255);
+                for(int y=0;y<640;y++)for(int x=0;x<640;x++)landscape[(y+40)*960+x+160]=(byte)(large.get(x,y)?0:255);
+                require(dense.equals(RakQrScanner.decode(landscape,960,720)));
+                for(int n=0;n<landscape.length;n++)landscape[n]=(byte)(255-(landscape[n]&255));
+                require(dense.equals(RakQrScanner.decode(landscape,960,720)));
+                require(java.util.Arrays.equals(RakQrScanner.fit(400,700,1080,1920),new int[]{394,700}));
+                require(java.util.Arrays.equals(RakQrScanner.fit(700,400,1920,1080),new int[]{700,394}));
             } else if ("routes_prepare".equals(mode)) {
                 RakApiIdentity.Profile original=RakApiProfiles.active(context);
                 local(original);

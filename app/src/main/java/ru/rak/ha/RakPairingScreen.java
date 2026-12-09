@@ -38,36 +38,45 @@ final class RakPairingScreen {
     void show(){
         MainActivity a=a();a.base("cloud_settings","Home Assistant","RAK HA Integration · API v1");
         a.settingsBack(()->OnlineSettings.show(a));
-        a.root.addView(a.text("Создайте приглашение QR в RAK HA Integration 1.0.0. Сопряжение требует подтверждения администратора HA. Приложение не использует долгосрочный токен.",14,MainActivity.MUTED));
+        int intro=a.root.getChildCount();
+        a.root.addView(a.text("Создайте приглашение QR в RAK HA Integration. Сопряжение требует подтверждения администратора HA. Приложение не использует долгосрочный токен.",14,MainActivity.MUTED));
         if(SecureStorage.present(c.p,SecureStorage.Kind.HA))a.root.addView(a.text("Старое подключение сохранено до успешного подтверждения нового. Оно не используется для запросов.",14,MainActivity.WARN));
+        a.wrapCard(intro,"Подключение",R.drawable.ic_guard_status);
+        int vehicle=a.root.getChildCount();
         EditText alias=c.field("Название автомобиля","Автомобиль",c.p.getString("cloud_name",""),InputType.TYPE_CLASS_TEXT);
         button("Сохранить название",false,()->{c.p.edit().putString("cloud_name",alias.getText().toString().trim()).apply();a.notice("Название сохранено");});
+        a.wrapCard(vehicle,"Автомобиль",R.drawable.ic_nav_car);
         if(RakApiProfiles.configured(c.p)){
             int start=a.root.getChildCount();
             a.root.addView(a.text("Сопряжение сохранено",16,MainActivity.TEXT));
             EditText local=c.field("Локальный адрес","http://192.168.1.100:8123","",InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_URI);
             EditText external=c.field("Внешний HTTPS-адрес","https://ha.example.org","",InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_URI);
-            Button save=a.button("Проверить и сохранить адреса",true);a.root.addView(save);save.setEnabled(false);
-            work(save,g->{RakApiIdentity.Profile p=RakApiProfiles.active(a);if(p==null)throw new IllegalStateException();c.ui.post(()->{if(current(g)){local.setText(p.local);external.setText(p.external);}});},()->save.setEnabled(true));
-            save.setOnClickListener(v->{if(!OnlineSettings.canSwitch(a))return;String l=local.getText().toString().trim(),e=external.getText().toString().trim();c.pause();work(save,g->{if(!current(g))return;RakApiProfiles.editAddresses(a,l,e,()->current(g));},()->{c.resetSource();if(a.resumed)c.resume();show();});});
+            Button save=a.button("Проверить и сохранить адреса",true);a.root.addView(save);save.setEnabled(false);local.setEnabled(false);external.setEnabled(false);
+            work(save,g->{RakApiIdentity.Profile p=RakApiProfiles.active(a);if(p==null)throw new IllegalStateException();c.ui.post(()->{if(current(g)){local.setText(p.local);external.setText(p.external);local.setEnabled(true);external.setEnabled(true);}});},()->save.setEnabled(true));
+            save.setOnClickListener(v->{if(busy.get()||!local.isEnabled()||!external.isEnabled()||!OnlineSettings.canSwitch(a))return;String l=local.getText().toString().trim(),e=external.getText().toString().trim();c.pause();work(save,g->{if(!current(g))return;RakApiProfiles.editAddresses(a,l,e,()->current(g));},()->{c.resetSource();if(a.resumed)c.resume();show();});});
             a.wrapCard(start,"Адреса · автоматически по доступности",R.drawable.ic_signal);
-            button("Удалить сопряжение",false,()->new UiDialog(a).setTitle("Удалить локальное сопряжение?").setMessage("Отзовите доступ этого устройства также в HA.").setNegativeButton("Отмена",null).setPositiveButton("Удалить",(d,k)->{
-                if(!OnlineSettings.canSwitch(a))return;c.pause();Button busy=a.button("Удаление…",false);a.root.addView(busy);
-                work(busy,g->{if(current(g))RakApiProfiles.forgetActive(a);},()->{DashboardSnapshot.clearSource(a,false);c.resetSource();VehicleWidgets.clear(a);show();});
+            int manage=a.root.getChildCount();
+            Button forget=a.button("Удалить сопряжение",false);a.root.addView(forget);forget.setOnClickListener(v->new UiDialog(a).setTitle("Удалить локальное сопряжение?").setMessage("Отзовите доступ этого устройства также в HA.").setNegativeButton("Отмена",null).setPositiveButton("Удалить",(d,k)->{
+                if(busy.get()||!OnlineSettings.canSwitch(a))return;c.pause();
+                work(forget,g->{if(current(g))RakApiProfiles.forgetActive(a);},()->{DashboardSnapshot.clearSource(a,false);c.resetSource();VehicleWidgets.clear(a);show();});
             }).show());
+            a.wrapCard(manage,"Управление подключением",R.drawable.ic_nav_settings);
         }
         if(RakApiProfiles.awaitingApproval(c.p)){
+            int pending=a.root.getChildCount();
             a.root.addView(a.text(code.isEmpty()?"Ожидается подтверждение администратора HA. Если код сравнения потерян, отмените сопряжение и создайте новый QR.":"Сравните код с HA: "+code,18,MainActivity.TEXT));
             Button confirm=a.button("Проверить подтверждение в HA",true);a.root.addView(confirm);
-            confirm.setOnClickListener(v->{if(!OnlineSettings.canSwitch(a))return;c.pause();work(confirm,g->{
+            confirm.setOnClickListener(v->{if(busy.get()||!OnlineSettings.canSwitch(a))return;c.pause();work(confirm,g->{
                 RakApiIdentity.Profile p=RakApiProfiles.pending(a);if(p==null||!current(g))throw new IllegalStateException();
                 try(RakApiSession s=RakApiSession.connect(a,p)){RakApiProfiles.promote(a,p,s,()->current(g));}
             },()->{code="";DashboardSnapshot.clearSource(a,false);c.resetSource();VehicleWidgets.clear(a);if(a.resumed)c.resume();c.show();});});
             Button cancel=a.button("Отменить ожидающее сопряжение",false);a.root.addView(cancel);
             cancel.setOnClickListener(v->work(cancel,g->{if(current(g))RakApiProfiles.cancelPending(a);},()->{code="";show();}));
+            a.wrapCard(pending,"Подтверждение сопряжения",R.drawable.ic_lock);
         }else{
             int start=a.root.getChildCount();
             scanButton=button("Сканировать QR камерой",true,this::requestScan);
+            a.root.addView(a.text("Или вставьте содержимое QR вручную",13,MainActivity.MUTED));
             EditText qr=new EditText(a);qr.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_MULTI_LINE|InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
             qr.setHint("Содержимое QR-приглашения");qr.setSaveEnabled(false);qr.setImportantForAutofill(android.view.View.IMPORTANT_FOR_AUTOFILL_NO);
             qr.setImeOptions(android.view.inputmethod.EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING);qr.setMaxLines(5);a.styleField(qr);a.root.addView(qr);
@@ -75,7 +84,9 @@ final class RakPairingScreen {
             pair.setOnClickListener(v->{if(!OnlineSettings.canSwitch(a))return;String raw=qr.getText().toString();qr.setText("");begin(pair,raw);});
             a.wrapCard(start,"Новое сопряжение",R.drawable.ic_lock);
         }
+        int navigation=a.root.getChildCount();
         button("К автомобилю",false,()->{if(a.haConfigured()){if(a.resumed)c.resume();c.show();}else OnlineSettings.show(a);});
+        a.wrapCard(navigation,"Возврат",R.drawable.ic_nav_car);
     }
     void requestScan(){
         if(scanButton==null||busy.get()||!a().resumed||a().gate.locked)return;
