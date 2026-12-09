@@ -33,7 +33,7 @@ final class HistoryLogic {
  }
  static List<Bucket> aggregate(List<Point> input,long start,long end,int days,java.time.ZoneId zone){
   ArrayList<Bucket> out=new ArrayList<>();long from=start;
-  while(from<end&&out.size()<(days==1?24:days)){
+  while(from<end&&out.size()<(days==1?25:days)){
    long next=days==1?from+3600000L:java.time.Instant.ofEpochMilli(from).atZone(zone).toLocalDate().plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli();
    long to=Math.min(end,next);if(to<=from)break;out.add(new Bucket(from,to));from=to;
   }

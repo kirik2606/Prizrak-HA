@@ -11,12 +11,12 @@ import org.json.*;
 final class HistoryClient {
  static Call call(CloudScreen c,List<String> ids,long start,long end)throws Exception{
   if(c.a.demo()||OnlineSettings.direct(c.p)||!c.attached||c.a.gate.locked||!c.a.resumed||!LegalScreen.accepted(c.p))throw new IllegalStateException();
-  for(String id:ids){JSONObject entity=c.entities.get(id);if(entity==null||!c.dashboardSensor(entity)||!id.matches("(sensor|binary_sensor|device_tracker)\\.[a-z0-9_]+"))throw new IllegalArgumentException();}
+  for(String id:ids){JSONObject entity=c.entities.get(id);if(entity==null||!id.matches("(sensor|binary_sensor|device_tracker|button)\\.[a-z0-9_]+")||!c.dashboardSensor(entity)&&!(c.history!=null&&c.history.journal&&c.history.journalIds.containsValue(id)&&c.belongs(entity)))throw new IllegalArgumentException();}
   String raw=c.p.getString(c.backupRoute?"cloud_backup_url":"cloud_url","");
   String ws=c.endpoint(raw,c.p.getBoolean("cloud_http",false));
   String base=ws.replaceFirst("^wss:","https:").replaceFirst("^ws:","http:");
   HttpUrl root=HttpUrl.get(base.substring(0,base.length()-"/api/websocket".length()));
-  HttpUrl url=root.newBuilder().addPathSegments("api/history/period").addPathSegment(Instant.ofEpochMilli(start).toString()).addQueryParameter("end_time",Instant.ofEpochMilli(end).toString()).addQueryParameter("filter_entity_id",android.text.TextUtils.join(",",ids)).addQueryParameter("significant_changes_only","0").build();
+  HttpUrl url=root.newBuilder().addPathSegments("api/history/period").addPathSegment(Instant.ofEpochMilli(start).toString()).addQueryParameter("end_time",Instant.ofEpochMilli(end).toString()).addQueryParameter("filter_entity_id",android.text.TextUtils.join(",",ids)).build();
   String token=c.token();if(token.isEmpty())throw new IllegalStateException();
   return c.client.newBuilder().readTimeout(45,TimeUnit.SECONDS).callTimeout(60,TimeUnit.SECONDS).build().newCall(new Request.Builder().url(url).header("Authorization","Bearer "+token).build());
  }
