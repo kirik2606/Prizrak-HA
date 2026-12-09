@@ -67,6 +67,23 @@ final class RakPresentationProbe {
                 double[] coords=c.mapCoordinates();
                 if(restricted)require(coords==null,"revoked location not shown");
                 else require(coords!=null&&coords[0]==52.0&&coords[1]==4.0,"synthetic map coordinates");
+                if(c.entities.containsKey(RakApiVehicle.id("serial_no"))&&!restricted){
+                    c.renderDashboard();
+                    for(String key:RakApiVehicle.STATE)require(c.dashboardRows.containsKey(RakApiVehicle.id(key)),"state row "+key);
+                    for(String key:RakApiVehicle.LOCATION)require(c.dashboardRows.containsKey(RakApiVehicle.id(key)),"location row "+key);
+                    String serial=RakApiVehicle.id("serial_no"),speed=RakApiVehicle.id("speed"),hood=RakApiVehicle.id("hood");
+                    require("On".equals(c.dashboardRows.get(RakApiVehicle.id("driver_seat_heating")).getText().toString()),"heating text");
+                    require("—".equals(c.dashboardRows.get(hood).getText().toString()),"unavailable display");
+                    require(!c.snapshot.values.containsKey(serial),"serial not cached");
+                    c.p.edit().putStringSet(c.visibilityPref(),new java.util.HashSet<>(java.util.Arrays.asList(speed,RakApiVehicle.id("latitude")))).putBoolean(c.visibilityPref()+":hide_missing",true).commit();
+                    c.renderDashboard();
+                    require(!c.dashboardRows.containsKey(speed)&&!c.dashboardRows.containsKey(hood),"hidden rows");
+                    require(c.mapCoordinates()!=null&&Double.parseDouble(c.stateOf("sensor","speed"))==0,"visibility does not alter live model");
+                    require(c.command("autolaunch_on")!=null,"visibility does not alter command permission");
+                    c.p.edit().remove(c.visibilityPref()).remove(c.visibilityPref()+":hide_missing").commit();
+                    c.renderDashboard();
+                    require(c.dashboardRows.containsKey(speed)&&c.dashboardRows.containsKey(hood),"restored rows");
+                }
                 c.publishWidget();
                 SharedPreferences cache=context.getSharedPreferences(VehicleWidgets.CACHE,0);
                 require(c.selected.equals(cache.getString("device","")),"widget source");
