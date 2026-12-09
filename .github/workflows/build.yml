@@ -74,6 +74,7 @@ jobs:
       - name: Verify repository and safety logic
         run: |
           set -euo pipefail
+          bash tests/test_gradle_ci.sh
           python3 tests/check_repository.py
           mkdir -p "$RUNNER_TEMP/rak-tests"
           javac -d "$RUNNER_TEMP/rak-tests" app/src/main/java/ru/rak/ha/{VehicleSafety,SmsAddress,SmsDisplay,PinPolicy,UpdatePolicy,SmsSenderName,LinkStatus}.java tests/SafetyChecks.java
@@ -89,7 +90,7 @@ jobs:
             exit 1
           fi
       - name: Compile Android release with update installer
-        run: gradle --no-daemon :app:lintRelease :app:assembleRelease
+        run: bash tests/gradle_ci.sh :app:lintRelease :app:assembleRelease
       - name: Summarize all Android Lint findings
         if: always()
         run: |
@@ -172,6 +173,7 @@ jobs:
       - name: Offline safety checks
         run: |
           set -euo pipefail
+          bash tests/test_gradle_ci.sh
           python3 tests/check_repository.py
           mkdir -p "$RUNNER_TEMP/rak-tests"
           javac -d "$RUNNER_TEMP/rak-tests" app/src/main/java/ru/rak/ha/{VehicleSafety,SmsAddress,SmsDisplay,PinPolicy,UpdatePolicy,SmsSenderName,LinkStatus}.java tests/SafetyChecks.java
@@ -183,7 +185,7 @@ jobs:
           if [ ! -d "$ANDROID_HOME/platforms/android-35" ]; then
             "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-35' 'build-tools;35.0.0'
           fi
-          gradle --no-daemon :app:lintRelease :app:assembleRelease
+          bash tests/gradle_ci.sh :app:lintRelease :app:assembleRelease
       - name: Summarize all Android Lint findings
         if: always()
         run: |
@@ -329,7 +331,7 @@ jobs:
           if [ ! -d "$ANDROID_HOME/platforms/android-35" ]; then
             "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-35' 'build-tools;35.0.0'
           fi
-          gradle --no-daemon :app:assembleDebug :app:assembleDebugAndroidTest
+          bash tests/gradle_ci.sh :app:assembleDebug :app:assembleDebugAndroidTest
       - name: Install host test dependencies
         run: python -m pip install -r isolated-integration/research/lab/requirements.txt cryptography==46.0.3
       - name: Enable KVM for disposable emulator
@@ -396,7 +398,7 @@ jobs:
         run: |
           set -euo pipefail
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-35' 'build-tools;35.0.0'
-          gradle --no-daemon -PrakUpgradeTest=true :app:assembleRelease :app:assembleReleaseAndroidTest
+          bash tests/gradle_ci.sh -PrakUpgradeTest=true :app:assembleRelease :app:assembleReleaseAndroidTest
           curl --fail --location --silent --show-error --output "$RUNNER_TEMP/rak-previous.apk" 'https://github.com/kirik2606/RAK-HA/releases/download/v4.6.5/RAK-HA-v4.6.5.apk'
           echo "f7a7e60e867cc1dc28d094b397f6c94140e80e8d8632aa236f7ec1aa949503ec  $RUNNER_TEMP/rak-previous.apk" | sha256sum --check
       - name: Sign ephemeral APKs without publishing or exporting the key
