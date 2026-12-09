@@ -57,7 +57,7 @@ final class HistoryLogic {
  static final class Batch {
   static final long MIN_CHUNK=15*60*1000L;
   static final int LIMIT=150000;
-  final long start,end;long cursor,chunk;int size;final Map<String,List<Point>> data=new LinkedHashMap<>();
+  final long start,end;long cursor,chunk;int size;boolean limited;final Map<String,List<Point>> data=new LinkedHashMap<>();
   Batch(long start,long end,int days,List<String> ids){this.start=start;this.end=end;cursor=start;chunk=(days==1?6:24)*3600000L;for(String id:ids)data.put(id,new ArrayList<>());}
   long next(){return Math.min(end,cursor+chunk);}
   boolean complete(){return cursor>=end;}

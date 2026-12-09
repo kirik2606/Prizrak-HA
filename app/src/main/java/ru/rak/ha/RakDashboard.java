@@ -48,7 +48,13 @@ final class RakDashboard implements AutoCloseable {
                     while(current()&&!refresh.getAndSet(false)&&requests<42&&SystemClock.elapsedRealtime()<until){
                         if(!events||(!stateAllowed&&!locationAllowed)){
                             for(int i=0;i<20&&current()&&!refresh.get();i++)Thread.sleep(250);
-                            break; // Read-only poll; no subscription permission. New channel refreshes capabilities too.
+                            check();if(refresh.get())break;
+                            JSONObject next=s.capabilities();requests++;
+                            if(!next.toString().equals(caps.toString()))break;
+                            state=stateAllowed?RakApiVehicle.fields(s.state()):new JSONObject();
+                            location=locationAllowed?RakApiVehicle.fields(s.location()):new JSONObject();requests+=2;
+                            post(caps,state,location,s.external(),true);
+                            continue;
                         }
                         boolean useLocation=locationAllowed&&(!stateAllowed||locationNext);
                         locationNext=!locationNext;

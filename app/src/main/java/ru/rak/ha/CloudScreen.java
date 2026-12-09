@@ -7,18 +7,13 @@ import android.net.Uri;
 import android.net.ConnectivityManager;
 import android.net.Network;
 import android.net.NetworkCapabilities;
-import android.net.wifi.WifiManager;
-import android.net.wifi.WifiInfo;
-import android.net.wifi.ScanResult;
 import android.os.*;
 import android.text.InputType;
 import android.view.*;
 import android.widget.*;
 import android.util.Base64;
 import org.json.*;
-import okhttp3.*;
 import java.util.*;
-import java.util.concurrent.TimeUnit;
 import javax.crypto.Cipher;
 import javax.crypto.spec.GCMParameterSpec;
 
@@ -39,7 +34,6 @@ final class CloudScreen {
  String historyEntity(String domain,String key){String found="";for(JSONObject e:entities.values()){String[] m=metric(e);if(!belongs(e)||m==null||!domain.equals(m[3])||!key.equals(m[0]))continue;if(!found.isEmpty())return "";found=e.optString("entity_id");}return found;}
  void openSlotHistory(boolean car,int i){if(i==4){HistoryScreen.journal(this);return;}JSONObject e=slotEntity(slotKey(car,i));if(e!=null)HistoryScreen.sensor(this,e.optString("entity_id"));}
  final Handler ui=new Handler(Looper.getMainLooper());
- final OkHttpClient client=new OkHttpClient.Builder().connectTimeout(12,TimeUnit.SECONDS).pingInterval(20,TimeUnit.SECONDS).retryOnConnectionFailure(false).followRedirects(false).followSslRedirects(false).build();
  final LinkedHashMap<String,JSONObject> devices=new LinkedHashMap<>(), entities=new LinkedHashMap<>(), states=new LinkedHashMap<>();
  final HashMap<Integer,String> requests=new HashMap<>();
  RakDashboard rakLive; RakCommandJob rakCommand; JSONObject rakCaps=new JSONObject(); TecelClient tecel;final TecelClient.AuthCache tecelAuth=TecelClient.SHARED_AUTH;final HashMap<String,JSONObject> tecelRaw=new HashMap<>();final HashMap<String,Long> tecelSeen=new HashMap<>();final HashMap<String,HashMap<String,Long>> tecelFields=new HashMap<>();String freshnessSignature="";long tecelClock;int seq,gen,attempt; boolean active,ready,attached,blocked,all,queued,tecelRateLimited;
@@ -132,14 +126,8 @@ final class CloudScreen {
  String networkKey(){Network n=activeNetwork();return (n==null?"none":n.toString())+"|"+(OnlineSettings.direct(p)?"tecel":"rak-v1");}
  void checkRoute(){if(a.demo())return;String next=networkKey();if(next.equals(routeKey))return;routeKey=next;attempt=0;ui.removeCallbacks(retry);disconnect("Сеть изменилась · переподключение");if(!blocked)connect();}
  void wifiPermissionResult(){} // Compatibility with old pending permission results; no Wi-Fi selection.
- void close(){pause();client.dispatcher().executorService().shutdown();client.connectionPool().evictAll();}
+ void close(){pause();}
  void disconnect(String m){closeHistory();clearAction();gen++;refreshRequest=-1;if(rakLive!=null){rakLive.close();rakLive=null;}if(rakCommand!=null)rakCommand.close();rakCaps=new JSONObject();if(tecel!=null){tecel.close();tecel=null;}ready=false;requests.clear();message=m;queue();}
- String token()throws Exception{return SecureStorage.readText(a,SecureStorage.Kind.HA);}
- String endpoint(String raw,boolean http)throws Exception{
-  Uri u=Uri.parse(raw.trim());String s=u.getScheme();if(u.getHost()==null||u.getUserInfo()!=null||u.getQuery()!=null||u.getFragment()!=null||(!"https".equals(s)&&!("http".equals(s)&&http)))throw new Exception();
-  String path=u.getPath();if(path!=null&&!path.isEmpty()&&!"/".equals(path))throw new Exception();
-  return ("https".equals(s)?"wss":"ws")+"://"+u.getEncodedAuthority()+"/api/websocket";
- }
  EditText field(String label,String hint,String value,int type){a.root.addView(a.text(label,15,MainActivity.TEXT));if((type&InputType.TYPE_MASK_VARIATION)==InputType.TYPE_TEXT_VARIATION_PASSWORD){SecretField entry=SecretField.themed(a,hint,false);entry.input.setText(value);a.root.addView(entry);return entry.input;}EditText e=new EditText(a);e.setSingleLine(true);e.setInputType(type);e.setHint(hint);e.setText(value);a.styleField(e);a.root.addView(e);return e;}
  final RakPairingScreen pairing=new RakPairingScreen(this);
  void settings(){if(OnlineSettings.direct(p)){OnlineSettings.show(a);return;}pairing.show();}
@@ -309,7 +297,7 @@ final class CloudScreen {
   if(!attached||data==null||actions==null)return;syncDisplay();serviceOdometer();if(history!=null&&!history.valid())closeHistory();if(serviceScreen!=null&&!serviceScreen.valid()){serviceScreen.close();serviceScreen=null;}String alias=a.demo()?"":p.getString(OnlineSettings.direct(p)?"tecel_name":"cloud_name","");name.setText(alias.isEmpty()?display(selected):alias);
   String connection=stateOf("binary_sensor","connection");String carLink="on".equals(connection)?"Автомобиль на связи":"off".equals(connection)?"Автомобиль не на связи":"";
   long shownTime=last>0?last:snapshot.time;String time=shownTime>0?new java.text.SimpleDateFormat("HH:mm",Locale.getDefault()).format(new Date(shownTime)):"";String link=ready?((OnlineSettings.direct(p)&&(!tecelFresh()||cars().isEmpty()))?message:"on".equals(connection)?"На связи":"off".equals(connection)?"Авто офлайн":"Связь не подтверждена"):message;
-  status.setText(a.demo()?"Деморежим · имитация данных":link+(time.isEmpty()?"":" · "+(OnlineSettings.direct(p)?"Tecel ":"HA · наблюдение ")+time)+(ready?(OnlineSettings.direct(p)?" · экспериментально":backupRoute?" · внешний":" · локальный"):"")+(SystemClock.elapsedRealtime()<burstUntil?" · ↻":""));int statusTone=ready&&"on".equals(connection)&&(!OnlineSettings.direct(p)||tecelFresh())?MainActivity.ACCENT:MainActivity.MUTED;status.setTextColor(statusTone);status.setBackground(a.panel(AppPalette.statusSurface(MainActivity.BG,statusTone),DesignTokens.CARD));status.setPadding(a.dp(8),a.dp(4),a.dp(8),a.dp(4));
+  status.setText(a.demo()?"Деморежим · имитация данных":link+(time.isEmpty()?"":" · "+(OnlineSettings.direct(p)?"Tecel ":"HA · получено ")+time)+(ready?(OnlineSettings.direct(p)?" · экспериментально":backupRoute?" · внешний":" · локальный"):"")+(SystemClock.elapsedRealtime()<burstUntil?" · ↻":""));int statusTone=ready&&"on".equals(connection)&&(!OnlineSettings.direct(p)||tecelFresh())?MainActivity.ACCENT:MainActivity.MUTED;status.setTextColor(statusTone);status.setBackground(a.panel(AppPalette.statusSurface(MainActivity.BG,statusTone),DesignTokens.CARD));status.setPadding(a.dp(8),a.dp(4),a.dp(8),a.dp(4));
   boolean direct=OnlineSettings.direct(p)&&!a.demo();boolean connecting=active&&!blocked&&(rakLive!=null||tecel!=null);boolean initialData=direct&&!selected.isEmpty()&&!tecelSeen.containsKey(selected);int dotColor=LinkStatus.color(ready,connecting,initialData,!direct||tecelFresh(),connection);
   GradientDrawable dot=new GradientDrawable();dot.setShape(GradientDrawable.OVAL);dot.setColor(dotColor);dot.setBounds(0,0,a.dp(8),a.dp(8));status.setCompoundDrawables(dot,null,null,null);status.setCompoundDrawablePadding(a.dp(6));status.setContentDescription(LinkStatus.label(dotColor)+" · "+status.getText());
 

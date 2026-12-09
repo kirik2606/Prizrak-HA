@@ -234,6 +234,8 @@ assert "updateAAD" in storage and "MessageDigest.isEqual(bytes,check)" in storag
 assert "SecureStorage.readText" in main+cloud and "SecureStorage.read" in online
 assert "RakDashboard" in cloud and "RakCommandJob" in cloud
 assert "config/device_registry/list" not in cloud and "call_service" not in cloud
+assert "/api/websocket" not in cloud and "/api/history/period" not in history_client
+assert "RakApiVehicle.field(id)" in history_client and "range_limited_by_ownership" in history_client
 assert "SecureStorage.readText" in sms_transport and "RakApiVehicle.Access" in widget_transport
 assert "/api/states" not in widget_transport and "/api/websocket" not in widget_transport
 assert "executeConfirmedCommand" in (java / "WidgetCommand.java").read_text()
