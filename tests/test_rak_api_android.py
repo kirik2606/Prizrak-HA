@@ -1,0 +1,85 @@
+"""Actual RAK HA Android v1 client against a disposable, loopback-only HA fixture."""
+import base64
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import time
+from uuid import uuid4
+
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric import ec
+
+if os.environ.get("GITHUB_ACTIONS") != "true" or os.environ.get("RAK_ISOLATED_ANDROID") != "1":
+    raise RuntimeError("Run only in the dedicated disposable CI job")
+root = Path(sys.argv[1]).resolve()
+sys.path.insert(0, str(root / "research" / "foundation"))
+from test_foundation import (await_startup, create_owner, start, submit, loaded,
+                             selection, menu, OPTIONS, expect, ws_call)
+
+
+def run(mode, **args):
+    command = ["adb", "shell", "am", "instrument", "-w", "-e", "isolated", "1", "-e", "mode", mode]
+    for key, value in args.items():
+        command.extend(["-e", key, str(value)])
+    command.append("ru.rak.ha.test/ru.rak.ha.RakApiProbe")
+    response = subprocess.run(command, capture_output=True, text=True, timeout=100)
+    fields = {}
+    for line in response.stdout.splitlines():
+        if line.startswith("INSTRUMENTATION_RESULT: ") and "=" in line:
+            key, value = line[len("INSTRUMENTATION_RESULT: "):].split("=", 1)
+            fields[key] = value
+    assert response.returncode == 0 and fields.get("probe") == "PASS", (
+        "Android probe failed: " + mode + " " + fields.get("probe", "no result"))
+    assert "INSTRUMENTATION_CODE: -1" in response.stdout
+    print("PASS: " + mode, flush=True)
+    return fields
+
+
+def encoded(qr):
+    return base64.urlsafe_b64encode(json.dumps(qr, separators=(",", ":")).encode()).decode().rstrip("=")
+
+
+def main():
+    # await_startup explicitly refuses an already-onboarded HA.
+    await_startup()
+    admin = create_owner()["access_token"]
+    assert expect("GET", "/api/config", 200, token=admin)["version"] == "2026.12.0"
+    assert start(admin, "prizrak")["type"] == "create_entry"
+    loaded(admin, "prizrak")
+    flow = start(admin, "rak_ha")
+    choices = selection(flow)
+    selected = next(row for row in choices if row["label"] == "synthetic-a")
+    assert len(choices) == 2
+    assert submit(admin, flow, {"vehicle": selected["value"], "local_url": "http://127.0.0.1:8123",
+                                "external_url": ""})["type"] == "create_entry"
+    entry = loaded(admin, "rak_ha")[0]["entry_id"]
+    pair = menu(admin, entry, "pair")
+    permissions = ["vehicle_read", "vehicle_history", "vehicle_location", "vehicle_events", "command_start",
+                   "scenario_read", "scenario_create", "scenario_delete", "scenario_control"]
+    form = submit(admin, pair, {"permissions": permissions, "trusted": True}, OPTIONS)
+    qr = json.loads(next(f for f in form["data_schema"] if f["name"] == "qr")["selector"]["qr_code"]["data"])
+    wrong = ec.generate_private_key(ec.SECP256R1()).public_key().public_bytes(
+        serialization.Encoding.DER, serialization.PublicFormat.SubjectPublicKeyInfo)
+    run("wrong_pin", qr=encoded({**qr, "server_public_key": base64.urlsafe_b64encode(wrong).decode().rstrip("=")}))
+    run("wrong_server", qr=encoded({**qr, "server_id": str(uuid4())}))
+    proof = run("pair", qr=encoded(qr))
+    run("before_approval")
+    assert submit(admin, form, {"code": proof["code"]}, OPTIONS)["reason"] == "pairing_complete"
+    run("read", speed=0)
+    run("command")
+    counts = ws_call(admin, type="rak_ha_foundation_lab/press_counts")["result"]
+    assert counts == {"synthetic-a:autolaunch_on": 1}
+    grant = menu(admin, entry, "native_management")
+    assert submit(admin, grant, {"allow": True, "confirm": True}, OPTIONS)["reason"] == "native_management_granted"
+    run("scenarios")
+    assert ws_call(admin, type="rak_ha_foundation_lab/press_counts")["result"] == counts
+    phones = menu(admin, entry, "phones")
+    phone = submit(admin, phones, {"client": proof["client_id"]}, OPTIONS)
+    assert submit(admin, phone, {"permissions": [], "revoke": True, "confirm": True}, OPTIONS)["reason"] == "phone_saved"
+    run("revoked")
+
+
+if __name__ == "__main__":
+    main()

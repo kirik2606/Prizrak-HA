@@ -1,0 +1,155 @@
+package ru.rak.ha;
+
+import android.app.Activity;
+import android.app.Instrumentation;
+import android.content.Context;
+import android.os.Bundle;
+import org.json.JSONArray;
+import org.json.JSONObject;
+import java.nio.charset.StandardCharsets;
+import java.time.Instant;
+
+/** Disposable emulator only. Calls the actual application classes, never a vehicle. */
+public final class RakApiProbe extends Instrumentation {
+    private Bundle args;
+    private static final String LOOPBACK = "http://127.0.0.1:8123";
+    @Override public void onCreate(Bundle arguments) {
+        super.onCreate(arguments);
+        args = arguments;
+        start();
+    }
+
+    private static void require(boolean value) {
+        if (!value) throw new AssertionError("Synthetic Android assertion");
+    }
+
+    private static void local(RakApiIdentity.Profile profile) {
+        require(profile != null && LOOPBACK.equals(profile.local) && profile.external.isEmpty());
+    }
+
+    private RakApiIdentity.Invitation invitation() throws Exception {
+        RakApiIdentity.Invitation qr = RakApiIdentity.Invitation.parse(
+                new String(RakApiWire.decode(args.getString("qr"), 8192), StandardCharsets.UTF_8));
+        require(LOOPBACK.equals(qr.local) && qr.external.isEmpty());
+        return qr;
+    }
+
+    @Override public void onStart() {
+        Bundle result = new Bundle();
+        try {
+            Context context = getTargetContext();
+            String mode = args.getString("mode");
+            require("1".equals(args.getString("isolated")));
+            if ("wrong_pin".equals(mode) || "wrong_server".equals(mode)) {
+                boolean rejected = false;
+                try { RakApiIdentity.pair(context, invitation()); }
+                catch (RakApiTransport.ConnectFailure failure) {
+                    rejected = failure.kind == RakApiTransport.Failure.SECURITY_OR_PROTOCOL;
+                }
+                require(rejected && !RakApiProfiles.awaitingApproval(SecureStorage.prefs(context))
+                        && !RakApiProfiles.configured(SecureStorage.prefs(context)));
+            } else if ("pair".equals(mode)) {
+                android.content.SharedPreferences.Editor edit = SecureStorage.prefs(context).edit();
+                SecureStorage.write(context, edit, SecureStorage.Kind.HA,
+                        "synthetic-legacy-placeholder".getBytes(StandardCharsets.UTF_8));
+                require(edit.commit());
+                RakApiIdentity.Pending candidate = RakApiIdentity.pair(context, invitation());
+                RakApiProfiles.savePending(context, candidate);
+                require(SecureStorage.present(SecureStorage.prefs(context), SecureStorage.Kind.HA));
+                require(!RakApiProfiles.configured(SecureStorage.prefs(context)));
+                result.putString("code", candidate.code);
+                result.putString("client_id", candidate.profile.clientId);
+            } else if ("before_approval".equals(mode)) {
+                RakApiIdentity.Profile candidate = RakApiProfiles.pending(context);
+                local(candidate);
+                boolean rejected = false;
+                try (RakApiSession ignored = RakApiSession.connect(context, candidate)) { }
+                catch (RakApiTransport.Refused failure) { rejected = failure.forbidden; }
+                require(rejected && RakApiProfiles.awaitingApproval(SecureStorage.prefs(context)));
+            } else if ("read".equals(mode)) {
+                RakApiIdentity.Profile candidate = RakApiProfiles.pending(context);
+                local(candidate);
+                try (RakApiSession session = RakApiSession.connect(context, candidate)) {
+                    RakApiProfiles.promote(context, candidate, session);
+                    require(!RakApiProfiles.awaitingApproval(SecureStorage.prefs(context)));
+                    require(!SecureStorage.present(SecureStorage.prefs(context), SecureStorage.Kind.HA));
+                    require(candidate.same(RakApiProfiles.active(context)));
+                    JSONObject speed = session.state().getJSONObject("fields").getJSONObject("speed");
+                    require(speed.getDouble("value") == Double.parseDouble(args.getString("speed")));
+                    require("unverified".equals(speed.getString("quality")) && speed.isNull("vehicle_measured_at"));
+                    require(session.location().getJSONObject("fields").has("latitude"));
+                    require(session.subscribe("state").getJSONObject("fields").has("speed"));
+                    session.events();
+                    session.unsubscribe();
+                    Instant end = Instant.now();
+                    require(session.history("speed", end.minusSeconds(300), end).has("points"));
+                }
+                try (RakApiSession second = RakApiSession.connect(context, RakApiProfiles.active(context))) {
+                    require(second.state().getJSONObject("fields").has("speed"));
+                }
+            } else if ("command".equals(mode)) {
+                RakApiIdentity.Profile profile = RakApiProfiles.active(context);
+                local(profile);
+                try (RakApiSession session = RakApiSession.connect(context, profile)) {
+                    require(session.commandCheck("start").getBoolean("available"));
+                    boolean refused = false;
+                    try { session.prepareConfirmedCommand("start", false); }
+                    catch (IllegalArgumentException expected) { refused = true; }
+                    require(refused);
+                    RakApiSession.Offer offer = session.prepareConfirmedCommand("start", true);
+                    JSONObject sent = session.executeConfirmedCommand(offer, true);
+                    require("sent".equals(sent.getString("status")));
+                    require("sent".equals(session.commandStatus("start", sent.getString("attempt_id")).getString("status")));
+                    refused = false;
+                    try { session.executeConfirmedCommand(offer, true); }
+                    catch (IllegalStateException expected) { refused = true; }
+                    require(refused);
+                    try (RakApiSession second = RakApiSession.connect(context, profile)) {
+                        refused = false;
+                        try { second.executeConfirmedCommand(offer, true); }
+                        catch (IllegalStateException expected) { refused = true; }
+                        require(refused);
+                    }
+                }
+            } else if ("scenarios".equals(mode)) {
+                RakApiIdentity.Profile profile = RakApiProfiles.active(context);
+                local(profile);
+                try (RakApiSession session = RakApiSession.connect(context, profile)) {
+                    require(session.capabilities().getBoolean("scenario_management_available"));
+                    require(session.scenarios().getJSONArray("scenarios").length() == 0);
+                    // No autonomous grant is issued by the harness. Even an enabled test rule cannot send.
+                    JSONObject spec = new JSONObject().put("name", "Synthetic Android scenario")
+                            .put("trigger", new JSONObject().put("type", "time").put("at", "12:34")
+                                    .put("weekdays", new JSONArray().put(0)))
+                            .put("conditions", JSONObject.NULL).put("action", "start");
+                    JSONObject created = session.createScenario(spec, true);
+                    String id = created.getString("scenario_id");
+                    require(!created.getBoolean("enabled"));
+                    require(session.scenario(id).getBoolean("supported"));
+                    JSONObject copied = session.copyScenario(id, "Synthetic copy", true);
+                    String copy = copied.getString("scenario_id");
+                    require(!copy.equals(id) && !copied.getBoolean("enabled"));
+                    session.deleteScenario(copy, true);
+                    require(session.setScenarioEnabled(id, true, true).getBoolean("enabled"));
+                    require(!session.setScenarioEnabled(id, false, true).getBoolean("enabled"));
+                    session.deleteScenario(id, true);
+                    require(session.scenarios().getJSONArray("scenarios").length() == 0);
+                    session.scenarioResults("");
+                }
+            } else if ("revoked".equals(mode)) {
+                RakApiIdentity.Profile profile = RakApiProfiles.active(context);
+                local(profile);
+                boolean refused = false;
+                try (RakApiSession ignored = RakApiSession.connect(context, profile)) { }
+                catch (RakApiTransport.Refused failure) { refused = failure.forbidden; }
+                require(refused);
+            } else throw new IllegalArgumentException("Invalid isolated mode");
+            result.putString("probe", "PASS");
+            finish(Activity.RESULT_OK, result);
+        } catch (Throwable failure) {
+            // No arguments, invitations, URLs, credentials or response payloads in output.
+            result.putString("probe", failure.getClass().getSimpleName());
+            finish(Activity.RESULT_CANCELED, result);
+        }
+    }
+}
