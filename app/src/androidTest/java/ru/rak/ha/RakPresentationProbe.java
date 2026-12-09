@@ -144,6 +144,16 @@ final class RakPresentationProbe {
                 require("start".equals(spec.getString("action")),"form action");
                 require("08:30".equals(spec.getJSONObject("trigger").getString("at")),"form time");
                 require(spec.isNull("conditions"),"empty conditions");
+                editor.triggerType.setSelection(4);editor.trigger(4);
+                boolean missing=false;try{editor.spec();}catch(IllegalArgumentException invalid){missing=true;}
+                require(missing,"reset trigger cannot be saved");
+                editor.triggerType.setSelection(0);editor.trigger(0);
+                RakScenarioEditor.Group group=editor.conditions;
+                RakScenarioEditor.Leaf leaf=editor.new Leaf(group.children,group);group.nodes.add(leaf);group.refresh();
+                LinearLayout header=(LinearLayout)leaf.box.getChildAt(0);
+                require("Удалить проверку".contentEquals(header.getChildAt(1).getContentDescription()),"accessible removal cross");
+                header.getChildAt(1).performClick();
+                require(group.nodes.isEmpty()&&group.children.getChildCount()==0,"cross removes condition");
             });
             if(!restricted){
                 AtomicReference<HistoryClient.Reader> reader=new AtomicReference<>();
