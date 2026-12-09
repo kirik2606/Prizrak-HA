@@ -15,6 +15,8 @@ jobs:
     timeout-minutes: 5
     outputs:
       publish: ${{ steps.release.outputs.publish }}
+      scope: ${{ steps.scope.outputs.scope }}
+      upgrade: ${{ steps.scope.outputs.upgrade }}
     steps:
       - name: Check release intent and existing version
         id: release
@@ -46,6 +48,16 @@ jobs:
               echo 'publish=false' >> "$GITHUB_OUTPUT"
             fi
           fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Classify exact changed files (fail closed)
+        id: scope
+        env:
+          RAK_PUBLISH: ${{ steps.release.outputs.publish }}
+          RAK_UPGRADE_PR: ${{ github.repository == 'kirik2606/RAK-HA' && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == 'kirik2606/RAK-HA' && github.event.pull_request.head.ref == 'release/4.7.1' && github.event.pull_request.base.ref == 'main' }}
+        run: python3 tests/ci_scope.py
   build:
     needs: [release-needed, history-secrets, safety-and-lint, android-api-v1, signed-upgrade]
     if: github.repository == 'kirik2606/RAK-HA' && github.ref == 'refs/heads/main' && needs.release-needed.outputs.publish == 'true'
@@ -113,6 +125,7 @@ jobs:
         run: |
           set -euo pipefail
           bash tests/test_gradle_ci.sh
+          python3 tests/test_ci_scope.py
           python3 tests/check_repository.py
           mkdir -p "$RUNNER_TEMP/rak-tests"
           javac -d "$RUNNER_TEMP/rak-tests" app/src/main/java/ru/rak/ha/{VehicleSafety,SmsAddress,SmsDisplay,PinPolicy,UpdatePolicy,SmsSenderName,LinkStatus}.java tests/SafetyChecks.java
@@ -120,7 +133,7 @@ jobs:
           javac -d "$RUNNER_TEMP/rak-tests" app/src/main/java/ru/rak/ha/RakApiWire.java tests/RakApiWireChecks.java
           java -cp "$RUNNER_TEMP/rak-tests" ru.rak.ha.RakApiWireChecks
       - name: Prepare disposable debug trust anchor
-        if: github.event_name == 'pull_request' || needs.release-needed.outputs.publish == 'true'
+        if: needs.release-needed.outputs.scope != 'docs'
         run: bash tests/prepare_android_route_fixture.sh
       - name: Android static analysis and unsigned release build
         run: |
@@ -128,11 +141,13 @@ jobs:
             "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-35' 'build-tools;35.0.0'
           fi
           set -euo pipefail
-          if [[ "${{ github.event_name }}" == pull_request || "${{ needs.release-needed.outputs.publish }}" == true ]]; then
+          if [[ "${{ needs.release-needed.outputs.scope }}" != docs ]]; then
             bash tests/gradle_ci.sh :app:lintRelease :app:assembleRelease :app:assembleDebug :app:assembleDebugAndroidTest
-            bash tests/gradle_ci.sh -PrakUpgradeTest=true :app:assembleReleaseAndroidTest
           else
             bash tests/gradle_ci.sh :app:lintRelease :app:assembleRelease
+          fi
+          if [[ "${{ needs.release-needed.outputs.upgrade }}" == true ]]; then
+            bash tests/gradle_ci.sh -PrakUpgradeTest=true :app:assembleReleaseAndroidTest
           fi
       - name: Summarize all Android Lint findings
         if: always()
@@ -192,13 +207,12 @@ jobs:
           if-no-files-found: error
           retention-days: 1
           overwrite: true
-      - name: Package disposable integration and update inputs
-        if: github.event_name == 'pull_request' || needs.release-needed.outputs.publish == 'true'
+      - name: Package disposable debug inputs
+        if: needs.release-needed.outputs.scope != 'docs'
         run: |
           set -euo pipefail
           debug="$RUNNER_TEMP/rak-build/debug"
-          upgrade="$RUNNER_TEMP/rak-build/upgrade"
-          mkdir -p "$debug" "$upgrade"
+          mkdir -p "$debug"
           cp app/build/outputs/apk/debug/app-debug.apk "$debug/app-debug.apk"
           cp app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk "$debug/app-debug-androidTest.apk"
           # The generated leaf key is only a disposable loopback fixture key,
@@ -206,6 +220,12 @@ jobs:
           cp "$RUNNER_TEMP/rak-route/leaf.pem" "$RUNNER_TEMP/rak-route/leaf.key" "$debug/"
           printf '%s\n' "$GITHUB_SHA" > "$debug/source-sha"
           (cd "$debug"; sha256sum app-debug.apk app-debug-androidTest.apk leaf.pem leaf.key source-sha > SHA256SUMS)
+      - name: Package signed-upgrade inputs only when required
+        if: needs.release-needed.outputs.upgrade == 'true'
+        run: |
+          set -euo pipefail
+          upgrade="$RUNNER_TEMP/rak-build/upgrade"
+          mkdir -p "$upgrade"
           mapfile -t probes < <(find app/build/outputs/apk/androidTest/release -name '*.apk' -type f)
           test "${#probes[@]}" -eq 1
           cp "${probes[0]}" "$upgrade/probe-unsigned.apk"
@@ -214,7 +234,7 @@ jobs:
           printf '%s\n' "$GITHUB_SHA" > "$upgrade/source-sha"
           (cd "$upgrade"; sha256sum probe-unsigned.apk previous.apk source-sha > SHA256SUMS)
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        if: github.event_name == 'pull_request' || needs.release-needed.outputs.publish == 'true'
+        if: needs.release-needed.outputs.scope != 'docs'
         with:
           name: rak-debug-fixture-${{ github.run_id }}
           path: ${{ runner.temp }}/rak-build/debug/
@@ -222,7 +242,7 @@ jobs:
           retention-days: 1
           overwrite: true
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        if: github.event_name == 'pull_request' || needs.release-needed.outputs.publish == 'true'
+        if: needs.release-needed.outputs.upgrade == 'true'
         with:
           name: rak-upgrade-inputs-${{ github.run_id }}
           path: ${{ runner.temp }}/rak-build/upgrade/
@@ -320,7 +340,7 @@ jobs:
   android-api-v1:
     # Integration checks use debug/test APKs and no release secrets.
     needs: [release-needed, safety-and-lint]
-    if: github.event_name == 'pull_request' || needs.release-needed.outputs.publish == 'true'
+    if: needs.release-needed.outputs.publish == 'true' || needs.release-needed.outputs.scope == 'full'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:
@@ -388,7 +408,7 @@ jobs:
   signed-upgrade:
     # Never provide the permanent signing key to a fork or a pull_request_target workflow.
     # This first-party release branch is controlled by the repository owner.
-    needs: [release-needed, safety-and-lint, history-secrets, android-api-v1]
+    needs: [release-needed, safety-and-lint, history-secrets]
     if: >-
       github.repository == 'kirik2606/RAK-HA' &&
       (needs.release-needed.outputs.publish == 'true' ||
@@ -466,3 +486,42 @@ jobs:
       - name: Remove disposable APKs
         if: always()
         run: rm -f "$RUNNER_TEMP/rak-previous.apk" "$RUNNER_TEMP/rak-candidate.apk" "$RUNNER_TEMP/rak-probe.apk" "$RUNNER_TEMP/rak-cert.txt"
+
+  visual-smoke:
+    # No HA, no real credentials, no permanent signing key. Only strictly allowlisted visual resources.
+    needs: [release-needed, safety-and-lint]
+    if: needs.release-needed.outputs.publish != 'true' && needs.release-needed.outputs.scope == 'visual'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [29, 35]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: rak-debug-fixture-${{ github.run_id }}
+          path: ${{ runner.temp }}/rak-build/debug
+      - name: Verify the exact same-run debug APKs
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/rak-build/debug"
+          sha256sum --check SHA256SUMS
+          test "$(cat source-sha)" = "$GITHUB_SHA"
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
+        with:
+          api-level: ${{ matrix.api }}
+          target: google_apis
+          arch: x86_64
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
+          script: |
+            bash tests/test_visual_smoke.sh

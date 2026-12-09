@@ -268,7 +268,7 @@ with tempfile.TemporaryDirectory() as output:
 print("RAK repository consistency checks passed")
 
 # Compile in one producer job; emulators and publication consume same-run artifacts.
-for job, end in (("build", "safety-and-lint"), ("android-api-v1", "signed-upgrade"), ("signed-upgrade", None)):
+for job, end in (("build", "safety-and-lint"), ("android-api-v1", "signed-upgrade"), ("signed-upgrade", "visual-smoke"), ("visual-smoke", None)):
     body = workflow.split("\n  " + job + ":\n", 1)[1]
     if end:
         body = body.split("\n  " + end + ":\n", 1)[0]
@@ -276,3 +276,9 @@ for job, end in (("build", "safety-and-lint"), ("android-api-v1", "signed-upgrad
     assert "sha256sum --check SHA256SUMS" in body, job
     assert "source-sha" in body, job
 assert "needs: [release-needed, safety-and-lint]" in workflow
+
+# Full release gates are mandatory; no skipped-job workaround or cross-run APK reuse.
+assert "needs: [release-needed, history-secrets, safety-and-lint, android-api-v1, signed-upgrade]" in workflow
+assert "needs: [release-needed, safety-and-lint, history-secrets]" in workflow
+assert "needs.release-needed.outputs.publish == 'true' || needs.release-needed.outputs.scope == 'full'" in workflow
+assert "python3 tests/test_ci_scope.py" in workflow
