@@ -27,7 +27,7 @@ final class RakScenarioEditor {
         name.setHint("Например, утренний прогрев");
         name.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(100)});
         LinearLayout when=card(root,"1 · Когда");
-        header(when,"Событие запуска","Сбросить триггер",()->{triggerType.setSelection(4);trigger(4);});
+        header(when,"Событие запуска","Сбросить триггер",this::resetTrigger);
         triggerType=choice(when,"Тип события",new String[]{"В определённое время","Через заданный интервал","Когда изменится состояние","Когда значение пересечёт порог","Выберите событие…"});
         triggerBody=a.vertical();when.addView(triggerBody);
         triggerType.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener(){
@@ -59,7 +59,11 @@ final class RakScenarioEditor {
         Button cross=a.button("×",false);cross.setTextSize(22);cross.setContentDescription(description);cross.setPadding(0,0,0,0);
         row.addView(cross,new LinearLayout.LayoutParams(a.dp(DesignTokens.TOUCH),a.dp(DesignTokens.TOUCH)));cross.setOnClickListener(v->remove.run());
     }
-    void feedback(String message){feedback.setText(message);feedback.setVisibility(message.isEmpty()?View.GONE:View.VISIBLE);}
+    void resetTrigger(){triggerType.setSelection(TRIGGERS.length);trigger(TRIGGERS.length);feedback("");}
+    void feedback(String message){
+        if(c.scenarios.dialog!=null&&c.scenarios.notice!=null){c.scenarios.feedback(message,true);return;}
+        feedback.setText(message);feedback.setVisibility(message.isEmpty()?View.GONE:View.VISIBLE);
+    }
     EditText edit(LinearLayout parent,String label,String initial,int type){
         TextView caption=a.text(label,14,MainActivity.MUTED);caption.setPadding(0,a.dp(DesignTokens.GAP),0,a.dp(4));parent.addView(caption);EditText e=new EditText(a);
         e.setSingleLine(true);e.setSaveEnabled(false);e.setInputType(type);e.setText(initial);a.styleField(e);parent.addView(e);return e;
@@ -105,7 +109,7 @@ final class RakScenarioEditor {
     static double number(EditText e){return Double.parseDouble(text(e).replace(',','.'));}
     JSONObject spec()throws Exception{
         int index=triggerType.getSelectedItemPosition();
-        if(index<0||index>=TRIGGERS.length)throw new IllegalArgumentException("Выберите событие запуска");
+        if(index<0||index>=TRIGGERS.length||index!=shownTrigger)throw new IllegalArgumentException("Выберите событие запуска");
         JSONObject t=new JSONObject().put("type",TRIGGERS[index]);
         if(index==0)t.put("at",text(at)).put("weekdays",selectedDays());
         else if(index==1)t.put("minutes",integer(minutes)).put("start",text(start)).put("end",text(end)).put("weekdays",selectedDays());

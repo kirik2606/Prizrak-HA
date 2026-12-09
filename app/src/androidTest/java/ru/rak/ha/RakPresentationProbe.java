@@ -144,7 +144,7 @@ final class RakPresentationProbe {
                 require("start".equals(spec.getString("action")),"form action");
                 require("08:30".equals(spec.getJSONObject("trigger").getString("at")),"form time");
                 require(spec.isNull("conditions"),"empty conditions");
-                editor.triggerType.setSelection(4);editor.trigger(4);
+                editor.resetTrigger();
                 boolean missing=false;try{editor.spec();}catch(IllegalArgumentException invalid){missing=true;}
                 require(missing,"reset trigger cannot be saved");
                 editor.triggerType.setSelection(0);editor.trigger(0);
