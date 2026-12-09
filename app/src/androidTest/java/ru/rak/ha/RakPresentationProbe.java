@@ -95,9 +95,49 @@ final class RakPresentationProbe {
                             .apply(a,new FrameLayout(a));
                     require(view!=null,"widget layout "+kind);
                 }
+                if(!restricted){
+                    // Exercise the real dashboard completion callback and buttons without starting a command worker.
+                    String rpm=RakApiVehicle.id("rpm");
+                    JSONObject saved=c.states.get(rpm);
+                    String baseline=saved.optString("last_changed");
+                    require(!baseline.isEmpty(),"command baseline");
+                    a.dismissBanner();
+                    try{
+                        for(boolean changes:new boolean[]{false,true}){
+                            RakCommandJob job=new RakCommandJob(c,"autolaunch_on",2);
+                            c.rakCommand=job;c.beginAction(job.key);c.render();
+                            require(c.pendingAction!=null&&WidgetCommand.appCommand.get(),"command waiting lock");
+                            require(!c.usableCommand(2)&&!c.usableCommand(0),"both command groups locked");
+                            LinearLayout buttons=(LinearLayout)c.actions.getChildAt(0);
+                            require(buttons.getChildCount()==2&&!buttons.getChildAt(0).isEnabled()&&!buttons.getChildAt(1).isEnabled(),"both actual buttons disabled");
+                            job.baseline=baseline;job.mayHaveExecuted=true;job.status="sent";
+                            c.rakCommandFinished(job,"synthetic accepted");c.render();
+                            require(c.pendingAction!=null&&WidgetCommand.appCommand.get()&&a.actionBanner==null,"sent is not success or failure");
+                            if(changes){
+                                String after=java.time.Instant.parse(baseline).plusMillis(1).toString();
+                                JSONObject stale=new JSONObject(saved.toString()).put("state","800");
+                                c.states.put(rpm,stale);c.checkAction();
+                                require(c.pendingAction!=null&&a.actionBanner==null,"stale target not confirmation");
+                                c.states.put(rpm,new JSONObject(stale.toString()).put("last_changed",after));c.checkAction();
+                                require(c.pendingAction==null&&!WidgetCommand.appCommand.get()&&a.actionBanner!=null,"target observation success");
+                                a.dismissBanner();c.states.put(rpm,saved);
+                            }else{
+                                c.actionTimeout.run();
+                                require(c.pendingAction==null&&!WidgetCommand.appCommand.get()&&a.actionBanner==null,"silent timeout");
+                            }
+                            c.render();
+                            require(c.completionGroup==0&&c.completionAt>0&&c.usableCommand(2),"completion animation and restored button");
+                        }
+                    }finally{c.states.put(rpm,saved);c.clearAction();a.dismissBanner();}
+                }
                 // Build an actual native scenario form; no mutation from this test.
                 LinearLayout form=a.vertical();
                 RakScenarioEditor editor=new RakScenarioEditor(c,form);
+                LinearLayout spacing=a.vertical();
+                android.widget.Button first=editor.button(spacing,"Первый",()->{});
+                android.widget.Button second=editor.button(spacing,"Второй",()->{});
+                require(((LinearLayout.LayoutParams)second.getLayoutParams()).topMargin>=a.dp(DesignTokens.GAP),"dynamic scenario button gap");
+                require(((LinearLayout.LayoutParams)first.getLayoutParams()).width==-1,"scenario button width");
                 editor.name.setText("Synthetic UI form");
                 editor.at.setText("08:30");editor.days[0].setChecked(true);
                 JSONObject spec=editor.spec();

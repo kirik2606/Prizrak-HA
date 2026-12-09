@@ -50,7 +50,7 @@ final class RakScenarioEditor {
         adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);s.setAdapter(adapter);
         s.setBackground(a.panel(MainActivity.BG,DesignTokens.BUTTON));s.setMinimumHeight(a.dp(DesignTokens.TOUCH));parent.addView(s);return s;
     }
-    Button button(LinearLayout p,String label,Runnable task){Button b=a.button(label,false);p.addView(b);b.setOnClickListener(v->task.run());return b;}
+    Button button(LinearLayout p,String label,Runnable task){Button b=a.button(label,false);RakScenarioScreen.addSpacedButton(a,p,b);b.setOnClickListener(v->task.run());return b;}
     String[] keys(boolean binary,boolean numeric){
         ArrayList<String> keys=new ArrayList<>();
         if(binary)keys.addAll(RakScenarioSpec.BINARY);if(numeric)keys.addAll(RakScenarioSpec.NUMERIC);

@@ -73,11 +73,12 @@ final class CloudScreen {
  void beginAction(String key){startWaitingVisual();WidgetCommand.appCommand.set(true);String entity=confirmationEntity(key);JSONObject s=states.get(entity);pendingAction=new PendingAction(key,selected,entity,s==null?"":s.optString("last_changed",""),gen);ui.removeCallbacks(actionTimeout);ui.postDelayed(actionTimeout,ACTION_WAIT_MS);}
  void clearAction(){PendingAction old=pendingAction;pendingAction=null;if(old!=null){finishWaitingVisual(old.key);if(rakCommand==null)WidgetCommand.appCommand.set(false);stopBurst();}if(old!=null&&old.session==gen&&old.request>=0&&"command".equals(requests.get(old.request)))requests.remove(old.request);ui.removeCallbacks(actionTimeout);queue();}
  void endAction(boolean success,String title,String detail){if(pendingAction==null)return;clearAction();if(active)a.banner(title,detail,success);}
- void checkAction(){PendingAction action=pendingAction;if(action!=null&&SystemClock.elapsedRealtime()>=action.deadline){clearAction();return;}if(action==null||action.session!=gen||!action.device.equals(selected)||!ready||!"on".equals(stateOf("binary_sensor","connection")))return;
+ void checkAction(){PendingAction action=pendingAction;if(action!=null&&SystemClock.elapsedRealtime()>=action.deadline){actionTimeout.run();return;}if(action==null||action.session!=gen||!action.device.equals(selected)||!ready||!"on".equals(stateOf("binary_sensor","connection")))return;
   if(OnlineSettings.direct(p)&&!fieldFresh(action.key.startsWith("guard_")?"guard":"rpm"))return;
   JSONObject state=states.get(action.entity);if(state==null)return;
   boolean rak=!a.demo()&&!OnlineSettings.direct(p);
   if(rak){
+   if(!RakApiVehicle.permittedCommand(rakCaps,RakApiVehicle.action(action.key))||!RakApiVehicle.available(rakCaps,"vehicle_data_available")){actionTimeout.run();return;}
    if(!action.accepted||!RakCommandObservation.confirmed(action.key,action.rakBaseline,state.optString("last_changed",""),state.optString("state","")))return;
   }else{String changed=state.optString("last_changed","");if(action.baseline.isEmpty()||changed.isEmpty()||changed.compareTo(action.baseline)<=0)return;}
   String v=state.optString("state","");boolean target=false;String result="";

@@ -41,7 +41,13 @@ final class RakScenarioScreen {
     void clear(){if(body!=null)body.removeAllViews();}
     void text(String value){body.addView(a().text(value,14,MainActivity.TEXT));}
     void note(String value){body.addView(a().text(value,13,MainActivity.MUTED));}
-    Button button(String label,boolean primary,Runnable task){Button b=a().button(label,primary);body.addView(b);b.setOnClickListener(v->{if(dialog!=null&&valid(generation))task.run();});return b;}
+    // Views are added after UiDialog.show(); assign spacing at insertion, not only during dialog creation.
+    static void addSpacedButton(MainActivity a,LinearLayout parent,Button button){
+        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);
+        lp.topMargin=a.dp(DesignTokens.GAP);
+        parent.addView(button,lp);
+    }
+    Button button(String label,boolean primary,Runnable task){Button b=a().button(label,primary);addSpacedButton(a(),body,b);b.setOnClickListener(v->{if(dialog!=null&&valid(generation))task.run();});return b;}
     void loading(){clear();note("Запрос к RAK HA…");}
     interface Operation{JSONObject run(RakApiSession s,JSONObject current)throws Exception;}
     interface Completed{void result(JSONObject data);}

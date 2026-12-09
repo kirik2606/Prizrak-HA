@@ -293,3 +293,6 @@ assert '887bac8207b8a9d209a99b98f14d6640425d934a' in workflow
 assert 'action.accepted=true;action.rakBaseline=job.baseline' in cloud
 assert 'RakCommandObservation.confirmed' in cloud
 assert 'a.banner("Команда RAK HA",result,false)' not in cloud
+
+assert 'addSpacedButton(a(),body,b)' in scenario_ui
+assert 'RakScenarioScreen.addSpacedButton(a,p,b)' in (java / 'RakScenarioEditor.java').read_text()
