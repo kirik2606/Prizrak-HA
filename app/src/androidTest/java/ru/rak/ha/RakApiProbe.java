@@ -122,6 +122,12 @@ public final class RakApiProbe extends Instrumentation {
                             .put("trigger", new JSONObject().put("type", "time").put("at", "12:34")
                                     .put("weekdays", new JSONArray().put(0)))
                             .put("conditions", JSONObject.NULL).put("action", "start");
+                    JSONObject invalid = new JSONObject(spec.toString()).put("conditions", new JSONObject()
+                            .put("field", "rpm").put("operator", "eq").put("value", 0));
+                    boolean rejected = false;
+                    try { session.createScenario(invalid, true); }
+                    catch (IllegalArgumentException expected) { rejected = true; }
+                    require(rejected && session.scenarios().getJSONArray("scenarios").length() == 0);
                     JSONObject created = session.createScenario(spec, true);
                     String id = created.getString("scenario_id");
                     require(!created.getBoolean("enabled"));

@@ -147,12 +147,12 @@ final class RakApiSession implements AutoCloseable {
     // Only explicit user intent may invoke these methods; no retry or queue lives here.
     JSONObject createScenario(JSONObject spec, boolean confirmed) throws Exception {
         requireConfirmation(confirmed);
-        if (spec == null) throw new IllegalArgumentException("Missing scenario spec");
+        RakScenarioSpec.validate(spec);
         return call("scenario.create", new JSONObject().put("spec", spec));
     }
     JSONObject copyScenario(String id, String name, boolean confirmed) throws Exception {
         requireConfirmation(confirmed);
-        return call("scenario.copy", new JSONObject().put("scenario_id", RakApiWire.uuid(id)).put("name", name));
+        return call("scenario.copy", new JSONObject().put("scenario_id", RakApiWire.uuid(id)).put("name", RakScenarioSpec.name(name)));
     }
     JSONObject deleteScenario(String id, boolean confirmed) throws Exception {
         requireConfirmation(confirmed);
