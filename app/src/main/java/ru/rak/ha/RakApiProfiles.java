@@ -55,11 +55,15 @@ final class RakApiProfiles {
 
     /** Must be passed the newly authenticated pending session, not an old active session. */
     static synchronized void promote(Context context, RakApiIdentity.Profile candidate, RakApiSession authenticated) throws Exception {
+        promote(context,candidate,authenticated,()->true);
+    }
+    static synchronized void promote(Context context, RakApiIdentity.Profile candidate, RakApiSession authenticated,java.util.function.BooleanSupplier valid) throws Exception {
         RakApiIdentity.Profile currentPending = read(context, PENDING);
         if (candidate == null || !candidate.same(currentPending) || authenticated == null || !authenticated.matches(candidate))
             throw new GeneralSecurityException("Pending identity changed");
         // Verify a live authenticated response before touching any persistent settings.
         authenticated.capabilities();
+        if(!valid.getAsBoolean())throw new GeneralSecurityException("Pairing cancelled");
         RakApiIdentity.Profile previous = read(context, ACTIVE);
         SharedPreferences.Editor editor = SecureStorage.prefs(context).edit();
         stage(context, editor, ACTIVE, candidate);
@@ -77,6 +81,9 @@ final class RakApiProfiles {
 
     /** A settings change is explicit, never a consequence of route selection. Run on a worker. */
     static synchronized RakApiIdentity.Profile editAddresses(Context context, String local, String external) throws Exception {
+        return editAddresses(context,local,external,()->true);
+    }
+    static synchronized RakApiIdentity.Profile editAddresses(Context context, String local, String external,java.util.function.BooleanSupplier valid) throws Exception {
         RakApiIdentity.Profile old = read(context, ACTIVE);
         if (old == null) throw new GeneralSecurityException("No active pairing");
         RakApiIdentity.Profile candidate = old.withAddresses(local, external);
@@ -86,6 +93,7 @@ final class RakApiProfiles {
         if (!candidate.external.isEmpty() && !candidate.external.equals(old.external)) {
             try (RakApiSession session = RakApiSession.connectAt(context, candidate, candidate.external, true)) { session.capabilities(); }
         }
+        if(!valid.getAsBoolean())throw new GeneralSecurityException("Address change cancelled");
         SharedPreferences.Editor editor = SecureStorage.prefs(context).edit();
         stage(context, editor, ACTIVE, candidate);
         if (!editor.commit()) throw new GeneralSecurityException("Address change not committed");

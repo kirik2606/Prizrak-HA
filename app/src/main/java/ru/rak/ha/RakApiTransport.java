@@ -62,6 +62,7 @@ final class RakApiTransport implements AutoCloseable {
     private final SSLEngine engine;
     private final byte[] pin;
     private final String expectedServer;
+    final boolean external;
     private volatile WebSocket socket;
     private volatile boolean closed, upgraded, connected, tlsStarted, localPolicyRejected, badFrame;
     private volatile ConnectFailure connectFailure;
@@ -70,6 +71,7 @@ final class RakApiTransport implements AutoCloseable {
     private long started;
 
     private RakApiTransport(String origin, boolean external, String serverId, String spki) throws Exception {
+        this.external = external;
         expectedServer = RakApiWire.uuid(serverId);
         pin = RakApiWire.spki(spki);
         String url = RakApiWire.websocket(origin, external);

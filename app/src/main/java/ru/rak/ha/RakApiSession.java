@@ -59,6 +59,9 @@ final class RakApiSession implements AutoCloseable {
         }
     }
 
+    boolean external() { return transport.external; }
+    void finish() { try { call("session.close",null); } catch (Exception ignored) {} finally { close(); } }
+
     boolean matches(RakApiIdentity.Profile profile) { return this.profile.same(profile); }
 
     private synchronized JSONObject call(String op, JSONObject data) throws Exception {

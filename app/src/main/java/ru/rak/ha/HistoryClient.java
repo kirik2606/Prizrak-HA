@@ -12,6 +12,7 @@ final class HistoryClient {
  static Call call(CloudScreen c,List<String> ids,long start,long end)throws Exception{
   if(c.a.demo()||OnlineSettings.direct(c.p)||!c.attached||c.a.gate.locked||!c.a.resumed||!LegalScreen.accepted(c.p))throw new IllegalStateException();
   for(String id:ids){JSONObject entity=c.entities.get(id);if(entity==null||!id.matches("(sensor|binary_sensor|device_tracker|button)\\.[a-z0-9_]+")||!c.dashboardSensor(entity)&&!(c.history!=null&&c.history.journal&&c.history.journalIds.containsValue(id)&&c.belongs(entity)))throw new IllegalArgumentException();}
+  if(RakApiProfiles.configured(c.p))throw new IllegalStateException("RAK v1 history adapter required");
   String raw=c.p.getString(c.backupRoute?"cloud_backup_url":"cloud_url","");
   String ws=c.endpoint(raw,c.p.getBoolean("cloud_http",false));
   String base=ws.replaceFirst("^wss:","https:").replaceFirst("^ws:","http:");

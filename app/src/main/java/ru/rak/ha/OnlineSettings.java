@@ -12,7 +12,7 @@ final class OnlineSettings {
  static boolean direct(SharedPreferences p){return "tecel".equals(p.getString("online_source","ha"));}
  static boolean direct(Context c){return direct(c.getSharedPreferences("settings",0));}
  static boolean saved(SharedPreferences p){return p.contains("tecel_cipher")&&p.contains("tecel_iv");}
- static boolean haSaved(SharedPreferences p){return p.contains("cloud_cipher")&&!p.getString("cloud_url","").trim().isEmpty();}
+ static boolean haSaved(SharedPreferences p){return RakApiProfiles.configured(p);}
  static String name(SharedPreferences p){return direct(p)?"Tecel · экспериментально":"Home Assistant";}
  static JSONObject credentials(Context c)throws Exception{byte[] bytes=SecureStorage.read(c,SecureStorage.Kind.TECEL);try{return bytes.length==0?new JSONObject():new JSONObject(new String(bytes,java.nio.charset.StandardCharsets.UTF_8));}finally{java.util.Arrays.fill(bytes,(byte)0);}}
  static void store(MainActivity a,SharedPreferences.Editor ed,String login,String password)throws Exception{byte[] bytes=new JSONObject().put("login",login).put("password",password).toString().getBytes(java.nio.charset.StandardCharsets.UTF_8);SecureStorage.write(a,ed,SecureStorage.Kind.TECEL,bytes);}

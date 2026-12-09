@@ -232,6 +232,8 @@ assert "setUserAuthenticationRequired(true)" in storage and "AUTH_DEVICE_CREDENT
 assert "StrongBoxUnavailableException" in storage and "getSecurityLevel()" in storage
 assert "updateAAD" in storage and "MessageDigest.isEqual(bytes,check)" in storage and "if(!ed.commit())" in storage
 assert "SecureStorage.readText" in main+cloud and "SecureStorage.read" in online
+assert "RakDashboard" in cloud and "RakCommandJob" in cloud
+assert "config/device_registry/list" not in cloud and "call_service" not in cloud
 assert "SecureStorage.readText" in sms_transport and "RakApiVehicle.Access" in widget_transport
 assert "/api/states" not in widget_transport and "/api/websocket" not in widget_transport
 assert "executeConfirmedCommand" in (java / "WidgetCommand.java").read_text()
