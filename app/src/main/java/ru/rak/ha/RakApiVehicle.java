@@ -1,0 +1,111 @@
+package ru.rak.ha;
+
+import android.content.Context;
+import android.content.SharedPreferences;
+import org.json.JSONArray;
+import org.json.JSONObject;
+import java.io.IOException;
+import java.util.Arrays;
+import java.util.HashSet;
+import java.util.Set;
+
+/** Only logical v1 fields cross the wire. Presentation IDs are local, not HA entity IDs. */
+final class RakApiVehicle {
+    static final String[] STATE = {"speed","rpm","battery_voltage","fuel_level","temperature","outside_temperature",
+            "engine_temperature","odometer","gsm_level","ignition","connection","guard","alarm","driver_door",
+            "front_pass_door","rear_left_door","rear_right_door","trunk","hood","central_lock","parking_brake"};
+    static final String[] LOCATION = {"latitude","longitude","gps","gnss_speed","altitude","satellites","azimuth"};
+    private static final Set<String> BINARY = new HashSet<>(Arrays.asList("ignition","connection","guard","alarm",
+            "driver_door","front_pass_door","rear_left_door","rear_right_door","trunk","hood","central_lock","parking_brake","gps"));
+    private RakApiVehicle() {}
+    static String device(RakApiIdentity.Profile p) { return "rak-v1:" + p.clientId; }
+    static String id(String field) {
+        if (!Arrays.asList(STATE).contains(field) && !Arrays.asList(LOCATION).contains(field))
+            throw new IllegalArgumentException("Invalid logical field");
+        return (BINARY.contains(field) ? "binary_sensor." : "sensor.") + "rak_v1_" + field;
+    }
+    static String field(String id) {
+        for (String key : STATE) if (id(key).equals(id)) return key;
+        for (String key : LOCATION) if (id(key).equals(id)) return key;
+        throw new IllegalArgumentException("Not a RAK v1 field");
+    }
+    static boolean permitted(JSONObject caps, String permission) {
+        JSONArray values = caps.optJSONArray("permissions");
+        if (values != null) for (int i=0;i<values.length();i++) if (permission.equals(values.opt(i))) return true;
+        return false;
+    }
+    static boolean available(JSONObject caps, String key) { return Boolean.TRUE.equals(caps.opt(key)); }
+    static JSONObject fields(JSONObject response) throws Exception { return response.getJSONObject("fields"); }
+    static String value(String key, JSONObject field) {
+        if (field == null || !("valid".equals(field.opt("quality")) || "unverified".equals(field.opt("quality")))) return "unknown";
+        Object v = field.opt("value");
+        if (BINARY.contains(key)) return v instanceof Boolean ? ((Boolean)v ? "on" : "off") : "unknown";
+        if (!(v instanceof Number)) return "unknown";
+        double n = ((Number)v).doubleValue();
+        return Double.isFinite(n) ? v.toString() : "unknown";
+    }
+    static String unit(JSONObject field) {
+        Object unit = field == null ? null : field.opt("unit");
+        return unit instanceof String ? (String)unit : "";
+    }
+    static String observed(JSONObject field) {
+        Object t = field == null ? null : field.opt("ha_observed_at");
+        if (!(t instanceof String)) return "";
+        try { return java.time.OffsetDateTime.parse((String)t).toInstant().toString(); } catch (Exception e) { return ""; }
+    }
+    static JSONObject presentation(String key, JSONObject field) throws Exception {
+        return new JSONObject().put("entity_id", id(key)).put("state", value(key,field))
+                .put("last_updated", observed(field)).put("last_changed", observed(field))
+                .put("attributes",new JSONObject().put("unit_of_measurement",unit(field)))
+                .put("quality", field == null ? "unknown" : field.optString("quality","unknown"))
+                .put("vehicle_measured_at", JSONObject.NULL);
+    }
+    static String action(String key) {
+        switch (key) {
+            case "guard_on": case "guard_off": return key;
+            case "autolaunch_on": return "start";
+            case "autolaunch_off": return "stop";
+            default: throw new IllegalArgumentException("Invalid action");
+        }
+    }
+    static boolean permittedCommand(JSONObject caps, String action) {
+        return available(caps,"commands_available") && permitted(caps,"command."+action);
+    }
+    static String result(JSONObject response) {
+        switch (response.optString("status")) {
+            case "sent": return "Вызов HA принят · выполнение не подтверждено";
+            case "blocked": return "Команда заблокирована сервером";
+            default: return "Результат неизвестен · не повторяйте команду";
+        }
+    }
+    static final class Access {
+        final Context context;
+        final SharedPreferences prefs;
+        final String cipher,iv,selected;
+        Access(Context c,String requested) {
+            context=c.getApplicationContext();prefs=SecureStorage.prefs(context);
+            cipher=prefs.getString(SecureStorage.Kind.RAK_PAIR.cipher,"");
+            iv=prefs.getString(SecureStorage.Kind.RAK_PAIR.iv,"");
+            selected=requested;
+            if (!current()) throw new IllegalStateException("RAK HA pairing unavailable");
+        }
+        boolean current() {
+            return !DemoSession.enabled(context) && LegalScreen.accepted(prefs) && !OnlineSettings.direct(prefs)
+                    && selected!=null && selected.startsWith("rak-v1:") && selected.equals(prefs.getString("cloud_device",""))
+                    && !cipher.isEmpty() && !iv.isEmpty()
+                    && cipher.equals(prefs.getString(SecureStorage.Kind.RAK_PAIR.cipher,""))
+                    && iv.equals(prefs.getString(SecureStorage.Kind.RAK_PAIR.iv,""));
+        }
+        RakApiIdentity.Profile profile() throws Exception {
+            if (!current()) throw new IOException("RAK HA profile changed");
+            RakApiIdentity.Profile p=RakApiProfiles.active(context);
+            if (p==null || !selected.equals(device(p)) || !current()) throw new IOException("RAK HA identity changed");
+            return p;
+        }
+        RakApiSession connect() throws Exception {
+            RakApiSession s=RakApiSession.connect(context,profile());
+            if (!current()) { s.close(); throw new IOException("RAK HA profile changed"); }
+            return s;
+        }
+    }
+}

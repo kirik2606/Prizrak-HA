@@ -63,9 +63,11 @@ final class RakApiProfiles {
         RakApiIdentity.Profile previous = read(context, ACTIVE);
         SharedPreferences.Editor editor = SecureStorage.prefs(context).edit();
         stage(context, editor, ACTIVE, candidate);
+        editor.putString("ha_device", RakApiVehicle.device(candidate));
+        if (!OnlineSettings.direct(SecureStorage.prefs(context))) editor.putString("cloud_device", RakApiVehicle.device(candidate));
         editor.remove(PENDING.cipher).remove(PENDING.iv)
                 .remove(SecureStorage.Kind.HA.cipher).remove(SecureStorage.Kind.HA.iv)
-                .remove("cloud_wifi_names");
+                .remove("cloud_wifi_names").remove("cloud_url").remove("cloud_backup_url").remove("cloud_http");
         if (!editor.commit()) throw new GeneralSecurityException("Pairing promotion not committed");
         SecureStorage.delete(context, PENDING);
         SecureStorage.delete(context, SecureStorage.Kind.HA);
@@ -101,7 +103,9 @@ final class RakApiProfiles {
 
     static synchronized void forgetActive(Context context) throws Exception {
         RakApiIdentity.Profile old = read(context, ACTIVE);
-        if (!SecureStorage.prefs(context).edit().remove(ACTIVE.cipher).remove(ACTIVE.iv).commit())
+        SharedPreferences.Editor editor = SecureStorage.prefs(context).edit().remove(ACTIVE.cipher).remove(ACTIVE.iv).remove("ha_device");
+        if (!OnlineSettings.direct(SecureStorage.prefs(context))) editor.remove("cloud_device");
+        if (!editor.commit())
             throw new GeneralSecurityException("Active pairing not removed");
         SecureStorage.delete(context, ACTIVE);
         if (old != null) removeKeyIfUnused(context, old.alias);

@@ -232,7 +232,9 @@ assert "setUserAuthenticationRequired(true)" in storage and "AUTH_DEVICE_CREDENT
 assert "StrongBoxUnavailableException" in storage and "getSecurityLevel()" in storage
 assert "updateAAD" in storage and "MessageDigest.isEqual(bytes,check)" in storage and "if(!ed.commit())" in storage
 assert "SecureStorage.readText" in main+cloud and "SecureStorage.read" in online
-assert "SecureStorage.readText" in sms_transport and "SecureStorage.readText" in widget_transport
+assert "SecureStorage.readText" in sms_transport and "RakApiVehicle.Access" in widget_transport
+assert "/api/states" not in widget_transport and "/api/websocket" not in widget_transport
+assert "executeConfirmedCommand" in (java / "WidgetCommand.java").read_text()
 assert "MainActivity.KEY" not in sms_transport+widget_transport+online and "AES/GCM/NoPadding" not in main+cloud+online+sms_transport+widget_transport
 assert "BiometricKey.operation()" in gate and "BiometricKey.operation()" in auth and "BiometricKey.verify(result)" in gate and "BiometricKey.verify(result)" in auth
 assert "setInvalidatedByBiometricEnrollment(true)" in bio_key and "setUserAuthenticationParameters(0,KeyProperties.AUTH_BIOMETRIC_STRONG)" in bio_key

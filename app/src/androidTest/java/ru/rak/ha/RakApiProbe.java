@@ -74,9 +74,13 @@ public final class RakApiProbe extends Instrumentation {
                     require(!RakApiProfiles.awaitingApproval(SecureStorage.prefs(context)));
                     require(!SecureStorage.present(SecureStorage.prefs(context), SecureStorage.Kind.HA));
                     require(candidate.same(RakApiProfiles.active(context)));
+                    require(RakApiVehicle.device(candidate).equals(SecureStorage.prefs(context).getString("cloud_device","")));
                     JSONObject speed = session.state().getJSONObject("fields").getJSONObject("speed");
                     require(speed.getDouble("value") == Double.parseDouble(args.getString("speed")));
                     require("unverified".equals(speed.getString("quality")) && speed.isNull("vehicle_measured_at"));
+                    require(Double.parseDouble(RakApiVehicle.value("speed",speed))==Double.parseDouble(args.getString("speed")));
+                    require("speed".equals(RakApiVehicle.field(RakApiVehicle.id("speed"))));
+                    require("unknown".equals(RakApiVehicle.value("speed",new JSONObject().put("quality","invalid").put("value",10))));
                     require(session.location().getJSONObject("fields").has("latitude"));
                     require(session.subscribe("state").getJSONObject("fields").has("speed"));
                     session.events();
