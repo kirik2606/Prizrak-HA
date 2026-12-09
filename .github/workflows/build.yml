@@ -78,6 +78,8 @@ jobs:
           mkdir -p "$RUNNER_TEMP/rak-tests"
           javac -d "$RUNNER_TEMP/rak-tests" app/src/main/java/ru/rak/ha/{VehicleSafety,SmsAddress,SmsDisplay,PinPolicy,UpdatePolicy,SmsSenderName,LinkStatus}.java tests/SafetyChecks.java
           java -cp "$RUNNER_TEMP/rak-tests" ru.rak.ha.SafetyChecks
+          javac -d "$RUNNER_TEMP/rak-tests" app/src/main/java/ru/rak/ha/RakApiWire.java tests/RakApiWireChecks.java
+          java -cp "$RUNNER_TEMP/rak-tests" ru.rak.ha.RakApiWireChecks
       - name: Check signing secret
         env:
           SIGNING_SECRET: ${{ secrets.PRIZRAK_SIGNING }}
@@ -175,6 +177,8 @@ jobs:
           mkdir -p "$RUNNER_TEMP/rak-tests"
           javac -d "$RUNNER_TEMP/rak-tests" app/src/main/java/ru/rak/ha/{VehicleSafety,SmsAddress,SmsDisplay,PinPolicy,UpdatePolicy,SmsSenderName,LinkStatus}.java tests/SafetyChecks.java
           java -cp "$RUNNER_TEMP/rak-tests" ru.rak.ha.SafetyChecks
+          javac -d "$RUNNER_TEMP/rak-tests" app/src/main/java/ru/rak/ha/RakApiWire.java tests/RakApiWireChecks.java
+          java -cp "$RUNNER_TEMP/rak-tests" ru.rak.ha.RakApiWireChecks
       - name: Android static analysis and unsigned release build
         run: |
           if [ ! -d "$ANDROID_HOME/platforms/android-35" ]; then
