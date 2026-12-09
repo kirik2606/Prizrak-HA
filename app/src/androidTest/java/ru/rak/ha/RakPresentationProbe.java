@@ -101,6 +101,32 @@ final class RakPresentationProbe {
                     require(error.get()==null&&result.get()!=null&&result.get().points.containsKey(RakApiVehicle.id("speed")),"logical history reader");
                 }
             }
+            // Exercise a live capability downgrade, including stale data included in a snapshot.
+            ui(()->{
+                CloudScreen c=a.cloud;
+                if(!restricted){
+                    HistoryScreen journal=new HistoryScreen(c,Collections.emptyList(),true,"Synthetic journal","");
+                    c.history=journal;
+                    require(journal.valid(),"journal before permission loss");
+                }
+                android.app.Dialog map=new android.app.Dialog(a);
+                a.vehicleMapDialog=map;
+                map.setOnDismissListener(d->{if(a.vehicleMapDialog==map)a.vehicleMapDialog=null;});
+                map.show();
+                JSONObject denied=new JSONObject().put("permissions",new org.json.JSONArray())
+                        .put("vehicle_data_available",false).put("location_available",false)
+                        .put("history_available",false).put("commands_available",false);
+                JSONObject stale=new JSONObject().put("value",52).put("quality","unverified").put("unit","km/h");
+                c.rakSnapshot(denied,new JSONObject().put("speed",stale),
+                        new JSONObject().put("latitude",stale).put("longitude",stale),false,System.currentTimeMillis(),false);
+                require(!map.isShowing(),"map dismissed after capability downgrade");
+                require(c.history==null,"history closed after capability downgrade");
+                require(c.mapCoordinates()==null&&c.exactSensor("speed").isEmpty(),"denied scopes ignored");
+                require(c.command("autolaunch_on")==null,"command removed on downgrade");
+                SharedPreferences cache=context.getSharedPreferences(VehicleWidgets.CACHE,0);
+                require(cache.getString("cmd_autolaunch_on","").isEmpty(),"widget command cleared on downgrade");
+                require(cache.getString("speed","").isEmpty(),"widget telemetry cleared on downgrade");
+            });
         }finally{
             instrumentation.runOnMainSync(a::finish);
             instrumentation.waitForIdleSync();

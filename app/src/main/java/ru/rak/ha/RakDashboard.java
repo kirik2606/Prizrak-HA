@@ -50,7 +50,11 @@ final class RakDashboard implements AutoCloseable {
                             for(int i=0;i<20&&current()&&!refresh.get();i++)Thread.sleep(250);
                             check();if(refresh.get())break;
                             JSONObject next=s.capabilities();requests++;
-                            if(!next.toString().equals(caps.toString()))break;
+                            if(!next.toString().equals(caps.toString())){
+                                post(next,RakApiVehicle.available(next,"vehicle_data_available")?state:new JSONObject(),
+                                        RakApiVehicle.available(next,"location_available")?location:new JSONObject(),s.external(),false);
+                                break;
+                            }
                             state=stateAllowed?RakApiVehicle.fields(s.state()):new JSONObject();
                             location=locationAllowed?RakApiVehicle.fields(s.location()):new JSONObject();requests+=2;
                             post(caps,state,location,s.external(),true);
@@ -81,7 +85,11 @@ final class RakDashboard implements AutoCloseable {
                         check();s.unsubscribe();requests++;
                         // Refresh rights regularly, not only on channel renewal.
                         JSONObject nextCaps=s.capabilities();requests++;
-                        if(!nextCaps.toString().equals(caps.toString()))break;
+                        if(!nextCaps.toString().equals(caps.toString())){
+                            post(nextCaps,RakApiVehicle.available(nextCaps,"vehicle_data_available")?state:new JSONObject(),
+                                    RakApiVehicle.available(nextCaps,"location_available")?location:new JSONObject(),s.external(),false);
+                            break;
+                        }
                     }
                     if(current())s.finish();
                 }finally{session=null;}

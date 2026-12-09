@@ -126,7 +126,7 @@ final class CloudScreen {
  String networkKey(){Network n=activeNetwork();return (n==null?"none":n.toString())+"|"+(OnlineSettings.direct(p)?"tecel":"rak-v1");}
  void checkRoute(){if(a.demo())return;String next=networkKey();if(next.equals(routeKey))return;routeKey=next;attempt=0;ui.removeCallbacks(retry);disconnect("Сеть изменилась · переподключение");if(!blocked)connect();}
  void close(){pause();}
- void disconnect(String m){closeHistory();scenarios.close();clearAction();gen++;refreshRequest=-1;if(rakLive!=null){rakLive.close();rakLive=null;}if(rakCommand!=null)rakCommand.close();rakCaps=new JSONObject();if(tecel!=null){tecel.close();tecel=null;}ready=false;requests.clear();message=m;queue();}
+ void disconnect(String m){closeHistory();scenarios.close();if(a.vehicleMapDialog!=null)a.vehicleMapDialog.dismiss();clearAction();gen++;refreshRequest=-1;if(rakLive!=null){rakLive.close();rakLive=null;}if(rakCommand!=null)rakCommand.close();rakCaps=new JSONObject();if(tecel!=null){tecel.close();tecel=null;}ready=false;requests.clear();message=m;queue();}
  EditText field(String label,String hint,String value,int type){a.root.addView(a.text(label,15,MainActivity.TEXT));if((type&InputType.TYPE_MASK_VARIATION)==InputType.TYPE_TEXT_VARIATION_PASSWORD){SecretField entry=SecretField.themed(a,hint,false);entry.input.setText(value);a.root.addView(entry);return entry.input;}EditText e=new EditText(a);e.setSingleLine(true);e.setInputType(type);e.setHint(hint);e.setText(value);a.styleField(e);a.root.addView(e);return e;}
  final RakPairingScreen pairing=new RakPairingScreen(this);
  final RakScenarioScreen scenarios=new RakScenarioScreen(this);
@@ -141,15 +141,19 @@ final class CloudScreen {
  void rakSnapshot(JSONObject caps,JSONObject state,JSONObject location,boolean external,long received,boolean full){
   if(!active||a.gate==null||a.gate.locked||OnlineSettings.direct(p))return;
   try{
+   boolean permissionsChanged=!rakCaps.toString().equals(caps.toString());
+   if(permissionsChanged){closeHistory();scenarios.close();}
+   if(!RakApiVehicle.available(caps,"location_available")&&a.vehicleMapDialog!=null)a.vehicleMapDialog.dismiss();
    devices.clear();entities.clear();states.clear();rakCaps=caps;backupRoute=external;
    devices.put(selected,obj("id",selected,"name","Автомобиль"));
-   for(String key:RakApiVehicle.STATE)if(state.has(key))rakField(key,state.optJSONObject(key));
-   for(String key:RakApiVehicle.LOCATION)if(location.has(key))rakField(key,location.optJSONObject(key));
+   if(RakApiVehicle.available(caps,"vehicle_data_available"))for(String key:RakApiVehicle.STATE)if(state.has(key))rakField(key,state.optJSONObject(key));
+   if(RakApiVehicle.available(caps,"location_available"))for(String key:RakApiVehicle.LOCATION)if(location.has(key))rakField(key,location.optJSONObject(key));
    // These are view-model keys only; the server receives logical action names, never button/entity IDs.
    for(String key:KEYS)if(RakApiVehicle.permittedCommand(caps,RakApiVehicle.action(key))){
     String id="button.rak_v1_"+key;entities.put(id,obj("entity_id",id,"unique_id",id,"device_id",selected,"platform","rak_v1"));states.put(id,obj("entity_id",id,"state","available"));
    }
    last=received;ready=true;attempt=0;message="RAK HA · показания HA";syncDisplay();serviceOdometer();
+   if(permissionsChanged)publishWidget();
    if(full)finishManual(true,null);queue();
   }catch(Exception e){rakFailure("Некорректные данные RAK HA",true,false);}
  }
