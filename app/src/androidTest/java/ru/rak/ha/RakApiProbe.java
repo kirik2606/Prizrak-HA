@@ -40,7 +40,9 @@ public final class RakApiProbe extends Instrumentation {
             Context context = getTargetContext();
             String mode = args.getString("mode");
             require("1".equals(args.getString("isolated")));
-            if ("sensor_types".equals(mode)) {
+            if ("offline_visual".equals(mode)) {
+                new RakOfflineVisualProbe(this,context).run();
+            } else if ("sensor_types".equals(mode)) {
                 RakSensorChecks.run();
             } else if ("sensor_contract".equals(mode)) {
                 RakSensorChecks.server(context,args.getString("server"));

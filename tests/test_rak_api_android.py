@@ -55,12 +55,10 @@ def main():
     assert submit(admin, flow, {"vehicle": selected["value"], "local_url": "http://127.0.0.1:8123",
                                 "external_url": ""})["type"] == "create_entry"
     entry = loaded(admin, "rak_ha")[0]["entry_id"]
-    version = os.environ.get("RAK_SERVER_VERSION", "1.0.0")
-    assert version in ("1.0.0", "1.0.1", "1.0.2")
     pair = menu(admin, entry, "pair")
     permissions = ["vehicle_read", "vehicle_history", "vehicle_location", "vehicle_events", "command_start",
                    "scenario_read", "scenario_create", "scenario_delete", "scenario_control"]
-    form = submit(admin, pair, {"permissions": permissions, "trusted": True}, OPTIONS) if version == "1.0.0" else pair
+    form = pair
     qr = json.loads(next(f for f in form["data_schema"] if f["name"] == "qr")["selector"]["qr_code"]["data"])
     wrong = ec.generate_private_key(ec.SECP256R1()).public_key().public_bytes(
         serialization.Encoding.DER, serialization.PublicFormat.SubjectPublicKeyInfo)
@@ -69,13 +67,12 @@ def main():
     proof = run("pair", qr=encoded(qr))
     run("before_approval")
     assert submit(admin, form, {"code": proof["code"]}, OPTIONS)["reason"] == "pairing_complete"
-    # Newer server grants all rights on approval; restore identical restricted fixture rights for every version.
-    if version != "1.0.0":
-        phone = submit(admin, menu(admin, entry, "phones"), {"client": proof["client_id"]}, OPTIONS)
-        assert submit(admin, phone, {"permissions": permissions, "revoke": False, "confirm": True}, OPTIONS)["reason"] == "phone_saved"
+    # Approval grants all rights in 1.0.2; restrict this synthetic phone to exercise denied commands.
+    phone = submit(admin, menu(admin, entry, "phones"), {"client": proof["client_id"]}, OPTIONS)
+    assert submit(admin, phone, {"permissions": permissions, "revoke": False, "confirm": True}, OPTIONS)["reason"] == "phone_saved"
     run("sensor_types")
     run("read", speed=0)
-    run("sensor_contract", server=version)
+    run("sensor_contract", server="1.0.2")
     run("routes_prepare")
     # Simulate the local route disappearing while the WSS origin remains reachable.
     subprocess.run(["adb", "reverse", "--remove", "tcp:8123"], check=True)
@@ -89,9 +86,6 @@ def main():
     run("command")
     counts = ws_call(admin, type="rak_ha_foundation_lab/press_counts")["result"]
     assert counts == {"synthetic-a:autolaunch_on": 1}
-    if version == "1.0.0":
-        grant = menu(admin, entry, "native_management")
-        assert submit(admin, grant, {"allow": True, "confirm": True}, OPTIONS)["reason"] == "native_management_granted"
     run("scenarios")
     # Inspect the actual disabled HA automation created from Android's stop spec.
     # User OR must be separate from the mandatory server-side AND; no autonomous
