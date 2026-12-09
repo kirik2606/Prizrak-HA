@@ -9,17 +9,27 @@ final class RakPairingScreen {
     final CloudScreen c;
     MainActivity a(){return c.a;}
     volatile int generation;
-    String code="";
+    volatile String code="";
+    final java.util.concurrent.atomic.AtomicBoolean busy=new java.util.concurrent.atomic.AtomicBoolean();
+    RakQrScanner scanner; Button scanButton;
     RakPairingScreen(CloudScreen c){this.c=c;}
-    void cancel(){generation++;}
+    void cancel(){generation++;RakQrScanner old=scanner;scanner=null;scanButton=null;if(old!=null)old.close();}
     boolean current(int g){return generation==g&&a().resumed&&!a().gate.locked&&"cloud_settings".equals(a().page)&&!OnlineSettings.direct(c.p);}
     interface Operation { void run(int g)throws Exception; }
     void work(Button button,Operation operation,Runnable success){
+        if(!busy.compareAndSet(false,true)){a().notice("Дождитесь завершения предыдущей операции");return;}
         int g=++generation;button.setEnabled(false);
         new Thread(()->{
-            try{operation.run(g);c.ui.post(()->{if(current(g)){button.setEnabled(true);success.run();}});}
-            catch(Exception e){c.ui.post(()->{if(current(g)){button.setEnabled(true);a().notice(SecureStorage.needsAuth(e)?SecureStorage.error(e):
-                        e instanceof RakApiTransport.Refused&&((RakApiTransport.Refused)e).forbidden?"Доступ ещё не одобрен или отозван в HA":"Не удалось выполнить операцию RAK HA. Проверьте адрес, QR и разрешения.");}});}
+            Exception error=null;
+            try{operation.run(g);}catch(Exception e){error=e;}finally{busy.set(false);}
+            final Exception failure=error;
+            c.ui.post(()->{
+                if(!current(g))return;
+                button.setEnabled(true);
+                if(failure==null)success.run();
+                else a().notice(SecureStorage.needsAuth(failure)?SecureStorage.error(failure):
+                        failure instanceof RakApiTransport.Refused&&((RakApiTransport.Refused)failure).forbidden?"Доступ ещё не одобрен или отозван в HA":"Не удалось выполнить операцию RAK HA. Проверьте адрес, QR и разрешения.");
+            });
         },"rak-pair-settings").start();
     }
     Button button(String text,boolean primary,Runnable action){
@@ -55,6 +65,7 @@ final class RakPairingScreen {
             cancel.setOnClickListener(v->work(cancel,g->{if(current(g))RakApiProfiles.cancelPending(a);},()->{code="";show();}));
         }else{
             int start=a.root.getChildCount();
+            scanButton=button("Сканировать QR камерой",true,this::requestScan);
             EditText qr=new EditText(a);qr.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_MULTI_LINE|InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
             qr.setHint("Содержимое QR-приглашения");qr.setSaveEnabled(false);qr.setImportantForAutofill(android.view.View.IMPORTANT_FOR_AUTOFILL_NO);
             qr.setImeOptions(android.view.inputmethod.EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING);qr.setMaxLines(5);a.styleField(qr);a.root.addView(qr);
@@ -64,8 +75,22 @@ final class RakPairingScreen {
         }
         button("К автомобилю",false,()->{if(a.haConfigured()){if(a.resumed)c.resume();c.show();}else OnlineSettings.show(a);});
     }
+    void requestScan(){
+        if(scanButton==null||busy.get()||!a().resumed||a().gate.locked)return;
+        if(!a().granted(android.Manifest.permission.CAMERA)){a().requestPermissions(new String[]{android.Manifest.permission.CAMERA},RakQrScanner.REQUEST_CAMERA);return;}
+        openScanner();
+    }
+    void permissionResult(boolean granted){
+        if(!granted){a().notice("Камера не разрешена. Можно ввести QR вручную.");return;}
+        c.ui.post(()->{if(a().resumed&&!a().gate.locked&&"cloud_settings".equals(a().page)){if(scanButton==null)show();openScanner();}});
+    }
+    void openScanner(){
+        if(scanButton==null||busy.get()||!a().resumed||a().gate.locked||RakApiProfiles.awaitingApproval(c.p))return;
+        if(scanner!=null)scanner.close();
+        Button target=scanButton;scanner=new RakQrScanner(a(),raw->begin(target,raw));scanner.show();
+    }
     void begin(Button button,String raw){
-        MainActivity a=a();if(!OnlineSettings.canSwitch(a))return;
+        MainActivity a=a();if(!OnlineSettings.canSwitch(a)||busy.get())return;
         final RakApiIdentity.Invitation invitation;
         try{invitation=RakApiIdentity.Invitation.parse(raw);}catch(Exception e){a.notice("Недействительное или просроченное QR-приглашение");return;}
         c.pause();

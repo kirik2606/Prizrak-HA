@@ -85,6 +85,7 @@ def licenseTask = tasks.register('generateDependencyNotices') {
             if (id.group == 'org.jetbrains.kotlin' && id.module.startsWith('kotlin-stdlib')) return 'https://github.com/JetBrains/kotlin/blob/master/license/LICENSE.txt'
             if (id.group == 'org.jetbrains.kotlinx' && id.module.startsWith('kotlinx-coroutines')) return 'https://github.com/Kotlin/kotlinx.coroutines/blob/master/LICENSE.txt'
             if (id.group == 'org.jetbrains' && id.module == 'annotations') return 'https://github.com/JetBrains/java-annotations/blob/master/LICENSE.txt'
+            if (id.group == 'com.google.zxing' && id.module == 'core') return 'https://github.com/zxing/zxing/blob/zxing-3.5.3/LICENSE'
             if (id.group == 'com.google.guava' && id.module == 'listenablefuture') return 'https://github.com/google/guava/blob/master/COPYING'
             return null
         }

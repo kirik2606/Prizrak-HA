@@ -74,6 +74,7 @@ public final class RakApiProbe extends Instrumentation {
                     require(!RakApiProfiles.awaitingApproval(SecureStorage.prefs(context)));
                     require(!SecureStorage.present(SecureStorage.prefs(context), SecureStorage.Kind.HA));
                     require(candidate.same(RakApiProfiles.active(context)));
+                    require(SecureStorage.prefs(context).edit().putInt("legal_revision",LegalScreen.REVISION).commit());
                     require(RakApiVehicle.device(candidate).equals(SecureStorage.prefs(context).getString("cloud_device","")));
                     JSONObject speed = session.state().getJSONObject("fields").getJSONObject("speed");
                     require(speed.getDouble("value") == Double.parseDouble(args.getString("speed")));
@@ -91,6 +92,14 @@ public final class RakApiProbe extends Instrumentation {
                 try (RakApiSession second = RakApiSession.connect(context, RakApiProfiles.active(context))) {
                     require(second.state().getJSONObject("fields").has("speed"));
                 }
+                WidgetTransport widgets=new WidgetTransport(context,RakApiVehicle.device(candidate));
+                WidgetTransport.Snapshot widget=widgets.get(10000);
+                require(Double.parseDouble(RakApiVehicle.value("speed",widget.fields.getJSONObject("speed")))==Double.parseDouble(args.getString("speed")));
+                require(RakApiVehicle.permittedCommand(widget.capabilities,"start")&&!RakApiVehicle.permittedCommand(widget.capabilities,"guard_off"));
+                com.google.zxing.common.BitMatrix matrix=new com.google.zxing.qrcode.QRCodeWriter().encode("synthetic-local-qr",com.google.zxing.BarcodeFormat.QR_CODE,240,240);
+                byte[] pixels=new byte[240*240];
+                for(int y=0;y<240;y++)for(int x=0;x<240;x++)pixels[y*240+x]=(byte)(matrix.get(x,y)?0:255);
+                require("synthetic-local-qr".equals(RakQrScanner.decode(pixels,240,240)));
             } else if ("command".equals(mode)) {
                 RakApiIdentity.Profile profile = RakApiProfiles.active(context);
                 local(profile);
