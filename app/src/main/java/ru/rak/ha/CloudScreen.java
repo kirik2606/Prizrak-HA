@@ -50,7 +50,7 @@ final class CloudScreen {
  static final long ACTION_WAIT_MS=20000,BURST_MS=30000,POLL_MS=2000,READ_TIMEOUT_MS=8000,MANUAL_TIMEOUT_MS=15000;
  long burstUntil=0;boolean manualRefresh=false;int refreshRequest=-1;
  static final class PendingAction {
-  final String key,device,entity,baseline;final int session;final long deadline;int request=-1;boolean accepted;
+  final String key,device,entity,baseline;final int session;final long deadline;int request=-1;boolean accepted;String rakBaseline="",rakStatus="";
   PendingAction(String k,String d,String e,String b,int s){key=k;device=d;entity=e;baseline=b;session=s;deadline=SystemClock.elapsedRealtime()+ACTION_WAIT_MS;}
  }
  PendingAction pendingAction;
@@ -68,18 +68,22 @@ final class CloudScreen {
   demoWaitEnd=()->{if(!key.equals(demoWaitingKey))return;demoWaitEnd=null;demoWaitingKey="";if(!a.demo()||!a.resumed||a.gate.locked||!attached||!"cloud".equals(a.page)){queue();return;}DemoSession.online(key);DemoSession.load(this);finishWaitingVisual(key);render();a.banner("Демо · выполнено",label,true);};
   ui.postDelayed(demoWaitEnd,1400);
  }
- final Runnable actionTimeout=()->clearAction();
+ final Runnable actionTimeout=()->{if(rakCommand!=null)rakCommand.close();clearAction();};
  String confirmationEntity(String key){String domain=key.startsWith("guard_")?"binary_sensor":"sensor",sensor=key.startsWith("guard_")?"guard":"rpm";String found=null;for(JSONObject e:entities.values()){if(!belongs(e))continue;String id=e.optString("entity_id"),uid=e.optString("unique_id");if(id.startsWith(domain+".")&&(uid.endsWith("_"+sensor)||id.endsWith("_"+sensor))){if(found!=null)return "";found=id;}}return found==null?"":found;}
  void beginAction(String key){startWaitingVisual();WidgetCommand.appCommand.set(true);String entity=confirmationEntity(key);JSONObject s=states.get(entity);pendingAction=new PendingAction(key,selected,entity,s==null?"":s.optString("last_changed",""),gen);ui.removeCallbacks(actionTimeout);ui.postDelayed(actionTimeout,ACTION_WAIT_MS);}
  void clearAction(){PendingAction old=pendingAction;pendingAction=null;if(old!=null){finishWaitingVisual(old.key);if(rakCommand==null)WidgetCommand.appCommand.set(false);stopBurst();}if(old!=null&&old.session==gen&&old.request>=0&&"command".equals(requests.get(old.request)))requests.remove(old.request);ui.removeCallbacks(actionTimeout);queue();}
  void endAction(boolean success,String title,String detail){if(pendingAction==null)return;clearAction();if(active)a.banner(title,detail,success);}
- void checkAction(){if(!a.demo()&&!OnlineSettings.direct(p))return;PendingAction action=pendingAction;if(action!=null&&SystemClock.elapsedRealtime()>=action.deadline){clearAction();return;}if(action==null||action.session!=gen||!action.device.equals(selected)||!ready||!"on".equals(stateOf("binary_sensor","connection")))return;
+ void checkAction(){PendingAction action=pendingAction;if(action!=null&&SystemClock.elapsedRealtime()>=action.deadline){clearAction();return;}if(action==null||action.session!=gen||!action.device.equals(selected)||!ready||!"on".equals(stateOf("binary_sensor","connection")))return;
   if(OnlineSettings.direct(p)&&!fieldFresh(action.key.startsWith("guard_")?"guard":"rpm"))return;
-  JSONObject state=states.get(action.entity);if(state==null||action.baseline.isEmpty())return;String changed=state.optString("last_changed","");if(changed.isEmpty()||changed.compareTo(action.baseline)<=0)return;
+  JSONObject state=states.get(action.entity);if(state==null)return;
+  boolean rak=!a.demo()&&!OnlineSettings.direct(p);
+  if(rak){
+   if(!action.accepted||!RakCommandObservation.confirmed(action.key,action.rakBaseline,state.optString("last_changed",""),state.optString("state","")))return;
+  }else{String changed=state.optString("last_changed","");if(action.baseline.isEmpty()||changed.isEmpty()||changed.compareTo(action.baseline)<=0)return;}
   String v=state.optString("state","");boolean target=false;String result="";
   switch(action.key){case "guard_on":target="on".equals(v);result="Команда закрытия выполнена";break;case "guard_off":target="off".equals(v);result="Команда открытия выполнена";break;case "autolaunch_on":case "autolaunch_off":
    try{double rpm=Double.parseDouble(v);if(Double.isNaN(rpm)||Double.isInfinite(rpm)||rpm<0)return;target=action.key.equals("autolaunch_on")?rpm>0:rpm==0;result=action.key.equals("autolaunch_on")?"Двигатель запущен":"Двигатель остановлен";}catch(NumberFormatException ignored){return;}break;}
-  if(target)endAction(true,"Команда выполнена",result);
+  if(target)endAction(true,rak?"Состояние изменилось":"Команда выполнена",rak?RakCommandObservation.label(action.key)+" · по показаниям HA":result);
  }
 
  final Runnable retry=()->connect(), redraw=()->{queued=false;render();};
@@ -152,7 +156,7 @@ final class CloudScreen {
    for(String key:KEYS)if(RakApiVehicle.permittedCommand(caps,RakApiVehicle.action(key))){
     String id="button.rak_v1_"+key;entities.put(id,obj("entity_id",id,"unique_id",id,"device_id",selected,"platform","rak_v1"));states.put(id,obj("entity_id",id,"state","available"));
    }
-   last=received;ready=true;attempt=0;message="RAK HA · показания HA";syncDisplay();serviceOdometer();
+   last=received;ready=true;attempt=0;message="RAK HA · показания HA";syncDisplay();serviceOdometer();checkAction();
    if(permissionsChanged)publishWidget();
    if(full)finishManual(true,null);queue();
   }catch(Exception e){rakFailure("Некорректные данные RAK HA",true,false);}
@@ -168,11 +172,17 @@ final class CloudScreen {
   failed(reason);finishManual(false,reason);
  }
  void rakCommandFinished(RakCommandJob job,String result){
-  if(rakCommand!=job)return;rakCommand=null;clearAction();
-  if(active&&a.resumed&&!a.gate.locked&&!OnlineSettings.direct(p)&&job.access.current()){
-   a.banner("Команда RAK HA",result,false);
-   if(rakLive!=null)rakLive.refresh();
+  if(rakCommand!=job)return;rakCommand=null;
+  PendingAction action=pendingAction;
+  if(action==null||!active||!a.resumed||a.gate.locked||OnlineSettings.direct(p)||!job.access.current()||action.session!=gen||!action.key.equals(job.key)||!action.device.equals(selected)){
+   clearAction();WidgetCommand.appCommand.set(false);queue();return;
   }
+  if(SystemClock.elapsedRealtime()>=action.deadline){clearAction();return;}
+  if(job.mayHaveExecuted&&!"blocked".equals(job.status)){
+   action.accepted=true;action.rakBaseline=job.baseline;action.rakStatus=job.status;
+   // Keep both command buttons locked until a new observed target state or the deadline.
+   checkAction();if(pendingAction!=null&&rakLive!=null)rakLive.refresh();
+  }else{clearAction();}
   queue();
  }
 
@@ -351,10 +361,10 @@ final class CloudScreen {
    android.graphics.drawable.Drawable icon=b.getCompoundDrawables()[1];if(icon!=null)icon.setTint(k<0?MainActivity.MUTED:MainActivity.ACCENT);if(enabled&&k>=0){int tone=MainActivity.ACCENT;android.graphics.drawable.GradientDrawable surface=a.panel(DesignTokens.tint(MainActivity.PANEL,tone,12),DesignTokens.BUTTON);surface.setStroke(a.dp(1),DesignTokens.tint(MainActivity.BORDER,tone,30));b.setBackground(new android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(a.ripple()),surface,null));}
    LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-1,1);lp.setMargins(a.dp(DesignTokens.CARD_MARGIN),a.dp(DesignTokens.CARD_MARGIN),a.dp(DesignTokens.CARD_MARGIN),a.dp(DesignTokens.CARD_MARGIN));row.addView(b,lp);int previous=n==0?animatedEngine:animatedGuard;if((startup==null||startup.disposed)&&previous>=0&&k>=0&&previous!=k&&enabled&&(n!=completionGroup||SystemClock.uptimeMillis()-completionAt>=HoldButton.COMPLETION_MS))MotionUi.state(b);if(n==0)animatedEngine=k;else animatedGuard=k;
    HoldButton tile=(HoldButton)b;if(k<0)tile.configure(false,()->chooseUnknown(group),()->{});else tile.configure(hold,()->invoke(KEYS[k],LABELS[k],false,group,k),()->invoke(KEYS[k],LABELS[k],true,group,k));
-   if(group==waitingGroup){tile.setEnabled(false);tile.setAlpha(1f);tile.setText(waitingLabel(waiting));tile.setTextColor(MainActivity.ACCENT);tile.setContentDescription(waitingLabel(waiting)+(OnlineSettings.direct(p)||a.demo()?" Ожидаем изменения состояния автомобиля":" Ожидаем ответ HA"));GradientDrawable surface=a.panel(DesignTokens.tint(MainActivity.PANEL,MainActivity.ACCENT,12),DesignTokens.BUTTON);surface.setStroke(a.dp(1),MainActivity.ACCENT);tile.setBackground(surface);tile.showCommandWaiting(waitingSince>0?waitingSince:SystemClock.uptimeMillis());}
+   if(group==waitingGroup){tile.setEnabled(false);tile.setAlpha(1f);tile.setText(waitingLabel(waiting));tile.setTextColor(MainActivity.ACCENT);tile.setContentDescription(waitingLabel(waiting)+" Ожидаем изменения состояния автомобиля");GradientDrawable surface=a.panel(DesignTokens.tint(MainActivity.PANEL,MainActivity.ACCENT,12),DesignTokens.BUTTON);surface.setStroke(a.dp(1),MainActivity.ACCENT);tile.setBackground(surface);tile.showCommandWaiting(waitingSince>0?waitingSince:SystemClock.uptimeMillis());}
    else if(waitingGroup<0&&group==completionGroup)tile.showCommandCompletion(completionAt);
   }
-  actions.addView(a.text(waitingGroup>=0?(OnlineSettings.direct(p)||a.demo()?"Ожидаем изменения состояния автомобиля…":"Ожидаем ответ HA…"):hold?"Касание — подтверждение · удержание 1 с — отправка":"Касание — подтверждение команды",12,MainActivity.MUTED));actions.addView(a.text("Не запускайте двигатель в закрытом помещении.",12,MainActivity.MUTED));if(!a.demo()&&!OnlineSettings.direct(p))actions.addView(a.text("Показания получены от HA; физическое состояние автомобиля не подтверждено. Стоп означает отмену автозапуска.",12,MainActivity.MUTED));if(a.demo())DemoSession.controls(a,actions);}
+  actions.addView(a.text(waitingGroup>=0?"Ожидаем изменения состояния автомобиля…":hold?"Касание — подтверждение · удержание 1 с — отправка":"Касание — подтверждение команды",12,MainActivity.MUTED));actions.addView(a.text("Не запускайте двигатель в закрытом помещении.",12,MainActivity.MUTED));if(!a.demo()&&!OnlineSettings.direct(p))actions.addView(a.text("Показания получены от HA; физическое состояние автомобиля не подтверждено. Стоп означает отмену автозапуска.",12,MainActivity.MUTED));if(a.demo())DemoSession.controls(a,actions);}
   if(data.getVisibility()==View.VISIBLE)renderDashboard();renderHeroMetrics();if(startup!=null)startup.rendered();publishWidget();a.consumeWidgetAction();if(a.serviceButton!=null)a.serviceButton.setVisibility(selected.isEmpty()?View.GONE:View.VISIBLE);if(a.scenarioButton!=null)a.scenarioButton.setVisibility(scenarios.available()?View.VISIBLE:View.GONE);if(serviceBanner!=null)serviceBanner.refresh();
  }
  static final String[][] METRICS={

@@ -174,7 +174,7 @@ assert 'if(!commandWaiting&&progress>0)' in hold_button
 assert "if(group==waitingGroup){tile.setEnabled(false);tile.setAlpha(1f)" in cloud
 assert "tile.showCommandWaiting(" in cloud and "tile.showCommandCompletion(completionAt)" in cloud
 assert "pendingAction=null;if(old!=null){finishWaitingVisual(old.key)" in cloud
-assert "final Runnable actionTimeout=()->clearAction();" in cloud
+assert "final Runnable actionTimeout=()->{if(rakCommand!=null)rakCommand.close();clearAction();};" in cloud
 assert "void endAction(boolean success,String title,String detail){if(pendingAction==null)return;clearAction();if(active)a.banner(title,detail,success);}" in cloud
 assert "ui.postDelayed(demoWaitEnd,1400)" in cloud and "void detach(){resetWaitingVisual();" in cloud
 assert "void pause(){resetWaitingVisual();" in cloud
@@ -289,3 +289,7 @@ assert 'if(ready&&!a.demo()&&!OnlineSettings.direct(p))return s;' in cloud
 assert 'RakApiVehicle.textField(key)' in history_client
 assert 'RakApiVehicle.id("serial_no")' in snapshot
 assert '887bac8207b8a9d209a99b98f14d6640425d934a' in workflow
+
+assert 'action.accepted=true;action.rakBaseline=job.baseline' in cloud
+assert 'RakCommandObservation.confirmed' in cloud
+assert 'a.banner("Команда RAK HA",result,false)' not in cloud

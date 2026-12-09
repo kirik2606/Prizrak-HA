@@ -12,6 +12,10 @@ final class RakCommandJob implements AutoCloseable {
     final long expires=SystemClock.elapsedRealtime()+30000;
     volatile boolean cancelled;
     private volatile RakApiSession session;
+    // The pre-execute observation belongs to this authenticated channel, not to the display cache.
+    String baseline="";
+    boolean mayHaveExecuted;
+    String status="not_sent";
     RakCommandJob(CloudScreen c,String key,int expected){
         this.c=c;this.key=key;this.expected=expected;action=RakApiVehicle.action(key);
         access=new RakApiVehicle.Access(c.a,c.selected);
@@ -35,15 +39,17 @@ final class RakCommandJob implements AutoCloseable {
             if(!valid())return;
             RakApiSession.Offer offer=s.prepareConfirmedCommand(action,true);
             if(!valid())return;
-            executing=true;JSONObject result=s.executeConfirmedCommand(offer,true);
+            baseline=RakApiVehicle.observed(fields.optJSONObject(expected<2?"guard":"rpm"));
+            executing=true;mayHaveExecuted=true;status="unknown";
+            JSONObject result=s.executeConfirmedCommand(offer,true);
+            status=result.optString("status","unknown");
             message=RakApiVehicle.result(result);
             if("unknown".equals(result.optString("status"))&&result.has("attempt_id")&&valid()){
-                try{message=RakApiVehicle.result(s.commandStatus(action,result.getString("attempt_id")));}catch(Exception ignored){}
+                try{JSONObject checked=s.commandStatus(action,result.getString("attempt_id"));status=checked.optString("status","unknown");message=RakApiVehicle.result(checked);}catch(Exception ignored){}
             }
         }catch(Exception e){message=executing?"Результат неизвестен · не повторяйте команду":"Команда не отправлена · проверьте подключение";}
         finally{
             session=null;final String result=message;
-            synchronized(WidgetCommand.lock){WidgetCommand.appCommand.set(false);}
             c.ui.post(()->c.rakCommandFinished(this,result));
         }
     }
