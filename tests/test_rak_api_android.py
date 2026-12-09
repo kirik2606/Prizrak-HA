@@ -6,7 +6,7 @@ from pathlib import Path
 import subprocess
 import sys
 import time
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ec
@@ -76,6 +76,33 @@ def main():
     grant = menu(admin, entry, "native_management")
     assert submit(admin, grant, {"allow": True, "confirm": True}, OPTIONS)["reason"] == "native_management_granted"
     run("scenarios")
+    # Inspect the actual disabled HA automation created from Android's stop spec.
+    # User OR must be separate from the mandatory server-side AND; no autonomous
+    # grant or actual trigger is issued by this disposable test.
+    seed = run("native_stop_seed")
+    scenario_id = seed["scenario_id"]
+    assert str(UUID(scenario_id)) == scenario_id
+    path = "/api/config/automation/config/rak_ha_" + scenario_id
+    native = expect("GET", path, 200, token=admin)
+    assert native["actions"][0]["data"]["operation"] == "stop"
+    mandatory, user_conditions = native["conditions"]
+    assert mandatory["condition"] == "and" and user_conditions["condition"] == "or"
+    rpm, lock, guard, speed = mandatory["conditions"]
+    assert rpm["condition"] == "numeric_state" and rpm["above"] == 0
+    assert rpm["entity_id"] == "sensor.synthetic_a_rpm"
+    assert lock["condition"] == "state" and lock["state"] == "off"
+    assert lock["entity_id"] == "binary_sensor.synthetic_a_central_lock"
+    assert guard["condition"] == "state" and guard["state"] == "on"
+    assert guard["entity_id"] == "binary_sensor.synthetic_a_guard"
+    assert speed["condition"] == "template" and "sensor.synthetic_a_speed" in speed["value_template"]
+    assert "float(default=none) == 0" in speed["value_template"]
+    # Modify only ordinary editable fields through the actual HA admin path.
+    # Android must re-read the server's edit without maintaining its own rules.
+    native["alias"] = "Synthetic HA edit"
+    native["triggers"][0]["at"] = "13:45:00"
+    native.pop("initial_state", None)
+    expect("POST", path, 200, token=admin, body=native)
+    run("native_stop_edited", scenario_id=scenario_id)
     assert ws_call(admin, type="rak_ha_foundation_lab/press_counts")["result"] == counts
     phones = menu(admin, entry, "phones")
     phone = submit(admin, phones, {"client": proof["client_id"]}, OPTIONS)

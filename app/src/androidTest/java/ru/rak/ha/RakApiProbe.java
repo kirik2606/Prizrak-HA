@@ -157,6 +157,36 @@ public final class RakApiProbe extends Instrumentation {
                     require(session.scenarios().getJSONArray("scenarios").length() == 0);
                     session.scenarioResults("");
                 }
+            } else if ("native_stop_seed".equals(mode)) {
+                RakApiIdentity.Profile profile=RakApiProfiles.active(context);
+                local(profile);
+                try(RakApiSession session=RakApiSession.connect(context,profile)){
+                    JSONObject spec=new JSONObject().put("name","Synthetic stop rule")
+                        .put("trigger",new JSONObject().put("type","time").put("at","12:34").put("weekdays",new JSONArray().put(0)))
+                        .put("conditions",new JSONObject().put("group","or").put("children",new JSONArray()
+                            .put(new JSONObject().put("field","ignition").put("operator","eq").put("value",false))
+                            .put(new JSONObject().put("field","connection").put("operator","eq").put("value",true))))
+                        .put("action","stop");
+                    JSONObject created=session.createScenario(spec,true);
+                    require(!created.getBoolean("enabled"));
+                    String id=created.getString("scenario_id");
+                    require(session.scenario(id).getBoolean("supported"));
+                    result.putString("scenario_id",id);
+                }
+            } else if ("native_stop_edited".equals(mode)) {
+                RakApiIdentity.Profile profile=RakApiProfiles.active(context);
+                local(profile);
+                try(RakApiSession session=RakApiSession.connect(context,profile)){
+                    String id=RakApiWire.uuid(args.getString("scenario_id"));
+                    JSONObject observed=session.scenario(id);
+                    require(observed.getBoolean("supported")&&!observed.getBoolean("enabled"));
+                    JSONObject spec=observed.getJSONObject("spec");
+                    require("Synthetic HA edit".equals(spec.getString("name")));
+                    require("stop".equals(spec.getString("action"))&&"13:45".equals(spec.getJSONObject("trigger").getString("at")));
+                    require("or".equals(spec.getJSONObject("conditions").getString("group")));
+                    session.deleteScenario(id,true);
+                    require(session.scenarios().getJSONArray("scenarios").length()==0);
+                }
             } else if ("revoked".equals(mode)) {
                 RakApiIdentity.Profile profile = RakApiProfiles.active(context);
                 local(profile);
