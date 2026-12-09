@@ -239,11 +239,20 @@ assert "setInvalidatedByBiometricEnrollment(true)" in bio_key and "setUserAuthen
 assert "PBKDF2WithHmacSHA256" in gate and "app_pin_version" in gate
 assert "SecureStorage.checkAccess(context,SecureStorage.Kind.TECEL)" in tecel_client and "void start()" in tecel_client
 assert "SecureStorage.checkAccess(this,k)" in auth and "systemPending" in auth and "systemPending" in gate
+# Confirmed read-only Tecel archive and shared bounded date selection.
+journal = (java / "VehicleJournal.java").read_text()
+calendar = (java / "HistoryRange.java").read_text()
+assert '"GetEvents2"' in tecel_client and '"search_date_begin"' in tecel_client and '"search_date_end"' in tecel_client
+assert 'VehicleJournal.excluded(kind)' in tecel_client and 'historyResult(j)' in tecel_client and 'cancelHistory' in history
+assert 'HistoryScreen.sensorAllowed(this)' in cloud and 'HistoryCalendar' in history
+assert 'count>7' in calendar and 'last.isAfter(today)' in calendar and '"Поездки"' in history
+assert 'significant_changes_only' not in history_client
+assert 'Команда автозапуска через HA' in journal and 'Начало поездки (по датчикам)' in journal
 # Pure Java feature checks: no credentials, network or vehicle access.
 import subprocess
 import tempfile
 with tempfile.TemporaryDirectory() as output:
-    subprocess.run(["javac", "-d", output, str(java / "HistoryLogic.java"), str(java / "ServicePolicy.java"), str(java / "SecretEnvelope.java"), str(root / "tests/HistoryChecks.java"), str(root / "tests/ServiceChecks.java"), str(root / "tests/SecureStorageChecks.java")], check=True)
-    for check in ("HistoryChecks", "ServiceChecks", "SecureStorageChecks"):
+    subprocess.run(["javac", "-d", output, str(java / "HistoryLogic.java"), str(java / "ServicePolicy.java"), str(java / "SecretEnvelope.java"), str(java / "HistoryRange.java"), str(java / "VehicleJournal.java"), str(root / "tests/JournalChecks.java"), str(root / "tests/HistoryChecks.java"), str(root / "tests/ServiceChecks.java"), str(root / "tests/SecureStorageChecks.java")], check=True)
+    for check in ("HistoryChecks", "ServiceChecks", "SecureStorageChecks", "JournalChecks"):
         subprocess.run(["java", "-cp", output, "ru.rak.ha." + check], check=True)
 print("RAK repository consistency checks passed")

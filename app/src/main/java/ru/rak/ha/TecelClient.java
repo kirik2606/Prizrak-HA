@@ -33,7 +33,7 @@ final class TecelClient {
  void clearHistory(){historyRequest=-1;historyReply=null;if(historyTimeout!=null)ui.removeCallbacks(historyTimeout);historyTimeout=null;}
  void cancelHistory(HistoryReply reply){if(historyReply==reply)historyReply=null;}
  void history(String device,long begin,long end,HistoryReply reply)throws Exception{
-  if(closed||!listed||!handshake||historyBusy()||!restriction(context).isEmpty()||end<=begin||end-begin>8*86400000L)throw new IllegalStateException();
+  if(closed||!listed||!handshake||historyBusy()||!restriction(context).isEmpty()||end<=begin||end-begin>7*86400000L+7200000L)throw new IllegalStateException();
   long id=Long.parseLong(device);boolean found=false;for(int i=0;i<watched.length();i++)if(watched.optLong(i)==id)found=true;if(!found||id<=0||!device.equals(SecureStorage.prefs(context).getString("cloud_device",""))||!OnlineSettings.direct(context))throw new IllegalArgumentException();
   SecureStorage.checkAccess(context,SecureStorage.Kind.TECEL);
   java.time.ZoneId zone=java.time.ZoneId.systemDefault();String from=java.time.Instant.ofEpochMilli(begin).atZone(zone).toOffsetDateTime().toString(),to=java.time.Instant.ofEpochMilli(end-1).atZone(zone).toOffsetDateTime().toString();

@@ -35,7 +35,7 @@ final class HistoryClient {
    for(int j=0;j<group.length();j++){JSONObject s=group.optJSONObject(j);if(s==null||!id.equals(s.optString("entity_id",id)))continue;try{
     long time=Instant.parse(s.optString("last_updated",s.optString("last_changed"))).toEpochMilli();
     if(time>end)continue;JSONObject at=s.optJSONObject("attributes");String unit=at==null?"":at.optString("unit_of_measurement","");
-    list.add(new HistoryLogic.Point(time,s.optString("state","unknown"),unit));
+    list.add(new HistoryLogic.Point(time,s.optString("state","unknown"),unit,time<=start));
    }catch(java.time.format.DateTimeParseException ignored){}}
    list.sort(Comparator.comparingLong(v->v.time));int keep=0;while(keep+1<list.size()&&list.get(keep+1).time<start)keep++;if(keep>0)list.subList(0,keep).clear();
   }return result;
