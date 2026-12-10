@@ -128,7 +128,8 @@ final class CloudScreen {
  void resume(){if(!LegalScreen.accepted(p))return;if(attached){ui.removeCallbacks(serviceTick);ui.post(serviceTick);}if(a.demo()){active=true;DemoSession.load(this);queue();return;}long now=SystemClock.elapsedRealtime();boolean reload=interruptedStartup||pausedAt>=0&&now-pausedAt>=RESUME_COVER_IDLE_MS;pausedAt=-1;interruptedStartup=false;if(reload&&!hasDisplayCache())showStartup();boolean wasActive=active;active=true;if(wasActive)checkRoute();else routeKey=networkKey();startRouteMonitor();ui.removeCallbacks(networkWatch);ui.post(networkWatch);if(rakLive==null&&!blocked)connect();}
  void pause(){resetWaitingVisual();pairing.cancel();scenarios.close();closeHistory();ui.removeCallbacks(serviceTick);if(serviceScreen!=null){serviceScreen.close();serviceScreen=null;}if(serviceBanner!=null)serviceBanner.hide();cancelMetricHolds();if(pausedAt<0)pausedAt=SystemClock.elapsedRealtime();if(startup!=null&&!startup.disposed&&!startup.closing)interruptedStartup=true;stopStartup();if(hero!=null)hero.cancelMotion();if(data!=null)MotionUi.reset(data);active=false;stopRouteMonitor();clearAction();stopBurst();finishManual(false,null);ui.removeCallbacks(networkWatch);ui.removeCallbacks(retry);disconnect("Соединение приостановлено");}
  Network activeNetwork(){try{ConnectivityManager manager=(ConnectivityManager)a.getSystemService(Context.CONNECTIVITY_SERVICE);return manager.getActiveNetwork();}catch(Exception e){return null;}}
- final Runnable routeChanged=()->{if(active&&a.resumed)checkRoute();};
+ final Runnable routeChanged=this::onRouteChanged;
+ void onRouteChanged(){if(active&&a.resumed)checkRoute();}
  void scheduleRouteCheck(){if(!active)return;ui.removeCallbacks(routeChanged);ui.postDelayed(routeChanged,400);}
  void startRouteMonitor(){
   if(routeMonitorRegistered||a.demo()||OnlineSettings.direct(p))return;
