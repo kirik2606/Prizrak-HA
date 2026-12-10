@@ -104,7 +104,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create v5.1.0 RAK-HA-v5.1.0.apk RAK-HA-v5.1.0-licenses.md RAK-HA-v5.1.0-sbom.json --title 'RAK HA v5.1.0' --notes 'RAK HA 5.1.0: Android 17 (SDK 37), разрешение локальной сети, новые настройки Home Assistant и QR-подтверждение, адаптация системных отступов. Integration 2.0.0 без изменений.' --target "$GITHUB_SHA" --latest
+          gh release create v5.1.0 RAK-HA-v5.1.0.apk RAK-HA-v5.1.0-licenses.md RAK-HA-v5.1.0-sbom.json --title 'RAK HA v5.1.0' --notes 'RAK HA 5.1.0: Android 17 (SDK 37), разрешение локальной сети, новые настройки Home Assistant и QR-подтверждение, адаптация системных отступов. Integration 2.0.0 без изменений.' --target "$GITHUB_SHA" --prerelease --latest=false
   safety-and-lint:
     needs: release-needed
     runs-on: ubuntu-latest
