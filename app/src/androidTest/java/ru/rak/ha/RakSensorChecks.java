@@ -12,7 +12,7 @@ final class RakSensorChecks {
             .put("ha_observed_at","2026-01-01T10:00:00Z").put("vehicle_measured_at",JSONObject.NULL);
     }
     static void server(android.content.Context c,String version)throws Exception{
-        boolean expanded="1.0.2".equals(version);
+        boolean expanded=!"1.0.0".equals(version)&&!"1.0.1".equals(version);
         try(RakApiSession s=RakApiSession.connect(c,RakApiProfiles.active(c))){
             JSONObject state=s.state().getJSONObject("fields"),location=s.location().getJSONObject("fields");
             require(state.length()==(expanded?34:21)&&location.length()==7);
