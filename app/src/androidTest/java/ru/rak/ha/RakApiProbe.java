@@ -460,7 +460,18 @@ public final class RakApiProbe extends Instrumentation {
             finish(Activity.RESULT_OK, result);
         } catch (Throwable failure) {
             // No arguments, invitations, URLs, credentials or response payloads in output.
-            result.putString("probe", failure.getClass().getSimpleName());
+            String failureCode = failure.getClass().getSimpleName();
+            // Report only a synthetic assertion's source line, never its message or arguments.
+            if (failure instanceof AssertionError) {
+                for (StackTraceElement frame : failure.getStackTrace()) {
+                    if (RakApiProbe.class.getName().equals(frame.getClassName())
+                            && !"require".equals(frame.getMethodName())) {
+                        failureCode += "_L" + frame.getLineNumber();
+                        break;
+                    }
+                }
+            }
+            result.putString("probe", failureCode);
             finish(Activity.RESULT_CANCELED, result);
         }
     }
