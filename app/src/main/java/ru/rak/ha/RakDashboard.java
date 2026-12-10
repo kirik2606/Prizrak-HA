@@ -4,7 +4,6 @@ import android.os.SystemClock;
 import org.json.JSONObject;
 import java.io.IOException;
 import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.Iterator;
 
 /** One foreground live feed. Each renewed channel is authenticated and starts with a new snapshot. */
 final class RakDashboard implements AutoCloseable {
@@ -23,11 +22,18 @@ final class RakDashboard implements AutoCloseable {
         long received=System.currentTimeMillis();
         c.ui.post(()->{if(current()&&c.rakLive==this&&c.active)c.rakSnapshot(cp,st,lo,external,received,full);});
     }
-    private JSONObject subscribe(RakApiSession s,String scope)throws Exception{
-        check();JSONObject snap=s.subscribe(scope);
-        if(!"snapshot".equals(snap.opt("kind"))||!scope.equals(snap.opt("scope"))||!(snap.opt("sequence") instanceof Integer)||snap.getInt("sequence")!=0)
-            throw new java.security.GeneralSecurityException("Invalid subscription snapshot");
-        return RakApiVehicle.fields(snap);
+    // Only the read-only dashboard can reconnect after a temporary HTTP failure.
+    // Authorization, incompatible API, TLS and rate-limit failures remain blocked.
+    static boolean blocksAutomaticReconnect(Exception e){
+        if(e instanceof java.security.GeneralSecurityException||SecureStorage.needsAuth(e))return true;
+        if(e instanceof RakApiTransport.Refused)return ((RakApiTransport.Refused)e).forbidden;
+        if(e instanceof RakApiTransport.ConnectFailure){
+            RakApiTransport.Failure kind=((RakApiTransport.ConnectFailure)e).kind;
+            if(kind==RakApiTransport.Failure.NETWORK||kind==RakApiTransport.Failure.CLOSED)return false;
+            RakConnectionLog.Diagnostic diagnostic=RakConnectionLog.diagnostic(e);
+            return kind!=RakApiTransport.Failure.ENDPOINT||diagnostic==null||diagnostic.http!=503;
+        }
+        return false;
     }
     private void run(){
         try{
@@ -35,61 +41,20 @@ final class RakDashboard implements AutoCloseable {
                 refresh.set(false);
                 try(RakApiSession s=access.connect()){
                     session=s;check();
-                    long until=SystemClock.elapsedRealtime()+180000;
+                    long until=SystemClock.elapsedRealtime()+780000;
                     JSONObject caps=s.capabilities();
-                    boolean stateAllowed=RakApiVehicle.available(caps,"vehicle_data_available");
-                    boolean locationAllowed=RakApiVehicle.available(caps,"location_available");
-                    boolean events=RakApiVehicle.available(caps,"events_available");
-                    JSONObject state=stateAllowed?RakApiVehicle.fields(s.state()):new JSONObject();
-                    JSONObject location=locationAllowed?RakApiVehicle.fields(s.location()):new JSONObject();
-                    post(caps,state,location,s.external(),true);
-                    int requests=3;
-                    boolean locationNext=false;
-                    while(current()&&!refresh.getAndSet(false)&&requests<42&&SystemClock.elapsedRealtime()<until){
-                        if(!events||(!stateAllowed&&!locationAllowed)){
-                            for(int i=0;i<20&&current()&&!refresh.get();i++)Thread.sleep(250);
-                            check();if(refresh.get())break;
-                            JSONObject next=s.capabilities();requests++;
-                            if(!next.toString().equals(caps.toString())){
-                                post(next,RakApiVehicle.available(next,"vehicle_data_available")?state:new JSONObject(),
-                                        RakApiVehicle.available(next,"location_available")?location:new JSONObject(),s.external(),false);
-                                break;
-                            }
-                            state=stateAllowed?RakApiVehicle.fields(s.state()):new JSONObject();
-                            location=locationAllowed?RakApiVehicle.fields(s.location()):new JSONObject();requests+=2;
-                            post(caps,state,location,s.external(),true);
-                            continue;
-                        }
-                        boolean useLocation=locationAllowed&&(!stateAllowed||locationNext);
-                        locationNext=!locationNext;
-                        String scope=useLocation?"location":"state";
-                        JSONObject fields=subscribe(s,scope);requests++;
-                        if(useLocation)location=fields;else state=fields;
-                        post(caps,state,location,s.external(),false);
-                        int sequence=0;
-                        long rotate=SystemClock.elapsedRealtime()+12000;
-                        while(current()&&!refresh.get()&&requests<42&&SystemClock.elapsedRealtime()<until&&SystemClock.elapsedRealtime()<rotate){
-                            check();JSONObject update=s.events();requests++;
-                            String kind=update.optString("kind");
-                            if(!scope.equals(update.opt("scope"))||!(update.opt("sequence") instanceof Integer))throw new java.security.GeneralSecurityException("Invalid event scope");
-                            int next=update.getInt("sequence");
-                            if("delta".equals(kind)&&next==sequence+1){
-                                JSONObject patch=RakApiVehicle.fields(update);
-                                for(Iterator<String> keys=patch.keys();keys.hasNext();){String key=keys.next();fields.put(key,patch.get(key));}
-                                sequence=next;
-                                post(caps,state,location,s.external(),false);
-                            }else if(!"idle".equals(kind)||next!=sequence)throw new java.security.GeneralSecurityException("Invalid event sequence");
-                            if("idle".equals(kind))post(caps,state,location,s.external(),false);
-                            Thread.sleep(150);
-                        }
-                        check();s.unsubscribe();requests++;
-                        // Refresh rights regularly, not only on channel renewal.
-                        JSONObject nextCaps=s.capabilities();requests++;
-                        if(!nextCaps.toString().equals(caps.toString())){
-                            post(nextCaps,RakApiVehicle.available(nextCaps,"vehicle_data_available")?state:new JSONObject(),
-                                    RakApiVehicle.available(nextCaps,"location_available")?location:new JSONObject(),s.external(),false);
-                            break;
-                        }
+                    int requests=1;
+                    while(current()&&requests<51&&SystemClock.elapsedRealtime()<until){
+                        check();
+                        boolean stateAllowed=RakApiVehicle.available(caps,"vehicle_data_available");
+                        boolean locationAllowed=RakApiVehicle.available(caps,"location_available");
+                        JSONObject state=stateAllowed?RakApiVehicle.fields(s.state()):new JSONObject();
+                        JSONObject location=locationAllowed?RakApiVehicle.fields(s.location()):new JSONObject();
+                        requests+=(stateAllowed?1:0)+(locationAllowed?1:0);
+                        post(caps,state,location,s.external(),true);
+                        for(int n=0;n<20&&current()&&!refresh.get();n++)Thread.sleep(250);
+                        check();refresh.set(false);
+                        caps=s.capabilities();requests++;
                     }
                     if(current())s.finish();
                 }finally{session=null;}
@@ -97,8 +62,7 @@ final class RakDashboard implements AutoCloseable {
         }catch(Exception e){
             if(!current())return;
             boolean denied=e instanceof RakApiTransport.Refused&&((RakApiTransport.Refused)e).forbidden;
-            boolean security=e instanceof java.security.GeneralSecurityException
-                    ||e instanceof RakApiTransport.ConnectFailure&&((RakApiTransport.ConnectFailure)e).kind!=RakApiTransport.Failure.NETWORK;
+            boolean security=blocksAutomaticReconnect(e);
             String message=SecureStorage.needsAuth(e)||e instanceof SecureStorage.MigrationRequired?SecureStorage.error(e):
                     denied?"Доступ RAK HA отклонён · проверьте разрешение в HA":
                     RakConnectionLog.explanation(e,security?"Не удалось подтвердить защищённое соединение RAK HA":"Нет связи с RAK HA");

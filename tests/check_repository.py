@@ -268,7 +268,7 @@ with tempfile.TemporaryDirectory() as output:
 print("RAK repository consistency checks passed")
 
 # Compile in one producer job; emulators and publication consume same-run artifacts.
-for job, end in (("build", "safety-and-lint"), ("android-api-v1", "signed-upgrade"), ("signed-upgrade", "visual-smoke"), ("visual-smoke", None)):
+for job, end in (("build", "safety-and-lint"), ("android-api-v2", "signed-upgrade"), ("signed-upgrade", "visual-smoke"), ("visual-smoke", None)):
     body = workflow.split("\n  " + job + ":\n", 1)[1]
     if end:
         body = body.split("\n  " + end + ":\n", 1)[0]
@@ -278,7 +278,7 @@ for job, end in (("build", "safety-and-lint"), ("android-api-v1", "signed-upgrad
 assert "needs: [release-needed, safety-and-lint]" in workflow
 
 # Full release gates are mandatory; no skipped-job workaround or cross-run APK reuse.
-assert "needs: [release-needed, history-secrets, safety-and-lint, android-api-v1, signed-upgrade]" in workflow
+assert "needs: [release-needed, history-secrets, safety-and-lint, android-api-v2, signed-upgrade]" in workflow
 assert "needs: [release-needed, safety-and-lint, history-secrets]" in workflow
 assert "needs.release-needed.outputs.publish == 'true' || needs.release-needed.outputs.scope == 'full'" in workflow
 assert "python3 tests/test_ci_scope.py" in workflow
@@ -288,7 +288,7 @@ assert 'sensor_visibility:' in cloud and 'hiddenRakSensor(e)' in cloud
 assert 'if(ready&&!a.demo()&&!OnlineSettings.direct(p))return s;' in cloud
 assert 'RakApiVehicle.textField(key)' in history_client
 assert 'RakApiVehicle.id("serial_no")' in snapshot
-assert '4f50eac31076a713ac899e884cdf49498bcfd575' in workflow
+assert 'b674605f80b82f39d9d4a29dd659cd5e20c7a61f' in workflow
 
 assert 'action.accepted=true;action.rakBaseline=job.baseline' in cloud
 assert 'RakCommandObservation.confirmed' in cloud
@@ -311,9 +311,9 @@ for action in ("start", "stop", "guard_on", "guard_off", "notify"):
 assert "fresh(s,current)" in scenario_ui and "requireUnchanged" in scenario_ui
 assert "warning.equals(fresh.warning" in scenario_ui
 assert "scenario.create_dynamic" not in dynamic and "call_service" not in dynamic
-for obsolete in ("1.0.0", "1.0.1", "1.0.2", "1.0.3", "1.0.4", "1.0.5"):
+for obsolete in ("1.0.0", "1.0.1", "1.0.2", "1.0.3", "1.0.4", "1.0.5", "1.0.6"):
     assert "server: '" + obsolete + "'" not in workflow
-assert workflow.count("server: '1.0.6'") == 2
+assert workflow.count("server: '2.0.0'") == 2
 
 # 4.7.4: offline export, route isolation and secret-free diagnostics.
 connection_log=(java/"RakConnectionLog.java").read_text()
@@ -325,4 +325,13 @@ assert "ACTION_CREATE_DOCUMENT" in main and "RakConnectionLog.write" in main
 assert "Скачать логи" in pair_settings and "Очистить логи" in pair_settings
 assert "RakApiSession.connectAt" in profiles and "session.capabilities()" in profiles
 assert "5000,15000,30000,60000,120000" in cloud
-assert "4f50eac31076a713ac899e884cdf49498bcfd575" in workflow
+assert "b674605f80b82f39d9d4a29dd659cd5e20c7a61f" in workflow
+
+# 5.0 HTTPS transport gate: no legacy mobile wire, no trust-all or automatic HTTP retry.
+transport=(java/"RakApiTransport.java").read_text()
+wire=(java/"RakApiWire.java").read_text()
+identity=(java/"RakApiIdentity.java").read_text()
+assert "/api/rak_ha/v2/" in wire and "/api/rak_ha/v1/" not in wire
+assert "SSLEngine" not in transport and "newWebSocket" not in transport and "X-RAK-Session" in transport
+assert "retryOnConnectionFailure(false)" in transport and "followRedirects(false)" in transport
+assert 'json.getInt("pairing_version") != 2' in identity

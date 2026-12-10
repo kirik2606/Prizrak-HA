@@ -29,9 +29,9 @@ jobs:
             exit 0
           fi
           tags="$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[].tag_name')"
-          if grep -Fxq 'v4.7.4' <<< "$tags"; then
+          if grep -Fxq 'v5.0.0' <<< "$tags"; then
             echo "publish=false" >> "$GITHUB_OUTPUT"
-            echo "Release v4.7.4 already exists; no signing or publication will be performed."
+            echo "Release v5.0.0 already exists; no signing or publication will be performed."
           elif [ "$GITHUB_EVENT_NAME" = 'workflow_dispatch' ]; then
             echo 'publish=true' >> "$GITHUB_OUTPUT"
           else
@@ -56,10 +56,10 @@ jobs:
         id: scope
         env:
           RAK_PUBLISH: ${{ steps.release.outputs.publish }}
-          RAK_UPGRADE_PR: ${{ github.repository == 'kirik2606/RAK-HA' && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == 'kirik2606/RAK-HA' && github.event.pull_request.head.ref == 'release/4.7.4' && github.event.pull_request.base.ref == 'main' }}
+          RAK_UPGRADE_PR: ${{ github.repository == 'kirik2606/RAK-HA' && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == 'kirik2606/RAK-HA' && github.event.pull_request.head.ref == 'release/5.0.0' && github.event.pull_request.base.ref == 'main' }}
         run: python3 tests/ci_scope.py
   build:
-    needs: [release-needed, history-secrets, safety-and-lint, android-api-v1, signed-upgrade]
+    needs: [release-needed, history-secrets, safety-and-lint, android-api-v2, signed-upgrade]
     if: github.repository == 'kirik2606/RAK-HA' && github.ref == 'refs/heads/main' && needs.release-needed.outputs.publish == 'true'
     permissions:
       contents: write
@@ -79,7 +79,7 @@ jobs:
           cd "$RUNNER_TEMP/rak-build/release"
           sha256sum --check SHA256SUMS
           test "$(cat source-sha)" = "$GITHUB_SHA"
-          cp RAK-HA-v4.7.4-licenses.md RAK-HA-v4.7.4-sbom.json "$GITHUB_WORKSPACE/"
+          cp RAK-HA-v5.0.0-licenses.md RAK-HA-v5.0.0-sbom.json "$GITHUB_WORKSPACE/"
           if [ ! -d "$ANDROID_HOME/build-tools/35.0.0" ]; then
             "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'build-tools;35.0.0'
           fi
@@ -95,15 +95,15 @@ jobs:
           printf '%s' "${SIGNING_SECRET#*:}" | base64 --decode > "$ks"
           unset SIGNING_SECRET
           "$ANDROID_HOME/build-tools/35.0.0/zipalign" -f -p 4 "$RUNNER_TEMP/rak-build/release/candidate.apk" "$RUNNER_TEMP/rak-aligned.apk"
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" sign --ks "$ks" --ks-type PKCS12 --ks-key-alias prizrak --ks-pass env:SIGNING_PW --key-pass env:SIGNING_PW --out RAK-HA-v4.7.4.apk "$RUNNER_TEMP/rak-aligned.apk"
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" sign --ks "$ks" --ks-type PKCS12 --ks-key-alias prizrak --ks-pass env:SIGNING_PW --key-pass env:SIGNING_PW --out RAK-HA-v5.0.0.apk "$RUNNER_TEMP/rak-aligned.apk"
           unset SIGNING_PW
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs RAK-HA-v4.7.4.apk | tee "$RUNNER_TEMP/rak-cert.txt"
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs RAK-HA-v5.0.0.apk | tee "$RUNNER_TEMP/rak-cert.txt"
           grep -qi '0dc7a026cbf77b4f229e4c8c3eb811d2df7fc4e97e7e809f413b1baf6186d3ef' "$RUNNER_TEMP/rak-cert.txt"
       - name: Publish signed APK to GitHub Releases
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create v4.7.4 RAK-HA-v4.7.4.apk RAK-HA-v4.7.4-licenses.md RAK-HA-v4.7.4-sbom.json --title 'RAK HA v4.7.4' --notes 'RAK HA 4.7.4: диагностика локального и внешнего соединений, приватный JSON-журнал, проверка и сохранение адресов, индикация QR, адаптивное переподключение. Сопряжение и динамические сценарии сохранены.' --target "$GITHUB_SHA" --latest
+          gh release create v5.0.0 RAK-HA-v5.0.0.apk RAK-HA-v5.0.0-licenses.md RAK-HA-v5.0.0-sbom.json --title 'RAK HA v5.0.0' --notes 'RAK HA 5.0.0: HTTPS JSON API v2, Integration 2.0.0, QR v2, миграция ключей и адресов, приоритет локального HTTPS, диагностика и динамические сценарии.' --target "$GITHUB_SHA" --latest
   safety-and-lint:
     needs: release-needed
     runs-on: ubuntu-latest
@@ -127,6 +127,7 @@ jobs:
           bash tests/test_gradle_ci.sh
           python3 tests/test_ci_scope.py
           python3 tests/check_repository.py
+          python3 tests/synthetic_press_log.py
           mkdir -p "$RUNNER_TEMP/rak-tests"
           javac -d "$RUNNER_TEMP/rak-tests" app/src/main/java/ru/rak/ha/{VehicleSafety,SmsAddress,SmsDisplay,PinPolicy,UpdatePolicy,SmsSenderName,LinkStatus}.java tests/SafetyChecks.java
           java -cp "$RUNNER_TEMP/rak-tests" ru.rak.ha.SafetyChecks
@@ -180,7 +181,7 @@ jobs:
           report = root / "app/build/generated/dependencyNotices/assets/DEPENDENCY_NOTICES.md"
           bom = json.loads((root / "app/build/reports/rak/sbom.json").read_text())
           assert bom["bomFormat"] == "CycloneDX" and bom["components"]
-          assert bom["metadata"]["component"]["version"] == "4.7.4"
+          assert bom["metadata"]["component"]["version"] == "5.0.0"
           assert "REVIEW REQUIRED" not in report.read_text()
           with zipfile.ZipFile("app/build/outputs/apk/release/app-release-unsigned.apk") as apk:
               assert apk.read("assets/DEPENDENCY_NOTICES.md") == report.read_bytes()
@@ -188,8 +189,8 @@ jobs:
                   assert apk.read("assets/" + name) == (root / name).read_bytes()
           print("Verified dependency notices in APK and SBOM:", len(bom["components"]), "components")
           PY
-          cp app/build/generated/dependencyNotices/assets/DEPENDENCY_NOTICES.md RAK-HA-v4.7.4-licenses.md
-          cp app/build/reports/rak/sbom.json RAK-HA-v4.7.4-sbom.json
+          cp app/build/generated/dependencyNotices/assets/DEPENDENCY_NOTICES.md RAK-HA-v5.0.0-licenses.md
+          cp app/build/reports/rak/sbom.json RAK-HA-v5.0.0-sbom.json
       - name: Audit resolved dependencies against OSV (advisory)
         continue-on-error: true
         run: python3 tests/audit_dependencies.py app/build/reports/rak/sbom.json
@@ -199,9 +200,9 @@ jobs:
           out="$RUNNER_TEMP/rak-build/release"
           mkdir -p "$out"
           cp app/build/outputs/apk/release/app-release-unsigned.apk "$out/candidate.apk"
-          cp RAK-HA-v4.7.4-licenses.md RAK-HA-v4.7.4-sbom.json "$out/"
+          cp RAK-HA-v5.0.0-licenses.md RAK-HA-v5.0.0-sbom.json "$out/"
           printf '%s\n' "$GITHUB_SHA" > "$out/source-sha"
-          (cd "$out"; sha256sum candidate.apk RAK-HA-v4.7.4-licenses.md RAK-HA-v4.7.4-sbom.json source-sha > SHA256SUMS)
+          (cd "$out"; sha256sum candidate.apk RAK-HA-v5.0.0-licenses.md RAK-HA-v5.0.0-sbom.json source-sha > SHA256SUMS)
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: rak-release-unsigned-${{ github.run_id }}
@@ -219,9 +220,9 @@ jobs:
           cp app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk "$debug/app-debug-androidTest.apk"
           # The generated leaf key is only a disposable loopback fixture key,
           # not an app identity or the permanent release signing key.
-          cp "$RUNNER_TEMP/rak-route/leaf.pem" "$RUNNER_TEMP/rak-route/leaf.key" "$debug/"
+          cp "$RUNNER_TEMP/rak-route/leaf.pem" "$RUNNER_TEMP/rak-route/leaf.key" "$RUNNER_TEMP/rak-route/ca.pem" "$debug/"
           printf '%s\n' "$GITHUB_SHA" > "$debug/source-sha"
-          (cd "$debug"; sha256sum app-debug.apk app-debug-androidTest.apk leaf.pem leaf.key source-sha > SHA256SUMS)
+          (cd "$debug"; sha256sum app-debug.apk app-debug-androidTest.apk leaf.pem leaf.key ca.pem source-sha > SHA256SUMS)
       - name: Package signed-upgrade inputs only when required
         if: needs.release-needed.outputs.upgrade == 'true'
         run: |
@@ -231,8 +232,8 @@ jobs:
           mapfile -t probes < <(find app/build/outputs/apk/androidTest/release -name '*.apk' -type f)
           test "${#probes[@]}" -eq 1
           cp "${probes[0]}" "$upgrade/probe-unsigned.apk"
-          curl --fail --location --silent --show-error --output "$upgrade/previous.apk" 'https://github.com/kirik2606/RAK-HA/releases/download/v4.7.3/RAK-HA-v4.7.3.apk'
-          echo "b9521e8e9a6fc3e49627e55091e5bef99aa852a6bba6b9929c3418ed62293b08  $upgrade/previous.apk" | sha256sum --check
+          curl --fail --location --silent --show-error --output "$upgrade/previous.apk" 'https://github.com/kirik2606/RAK-HA/releases/download/v4.7.4/RAK-HA-v4.7.4.apk'
+          echo "b8b2dcd550ffd19e5070582e0d4ed18e21e0fd2bcce3c0ccfb33e774bc7008b1  $upgrade/previous.apk" | sha256sum --check
           printf '%s\n' "$GITHUB_SHA" > "$upgrade/source-sha"
           (cd "$upgrade"; sha256sum probe-unsigned.apk previous.apk source-sha > SHA256SUMS)
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
@@ -339,11 +340,11 @@ jobs:
           dependency-graph: generate-and-submit
           dependency-graph-include-configurations: 'releaseRuntimeClasspath'
 
-  android-api-v1:
+  android-api-v2:
     # Integration checks use debug/test APKs and no release secrets.
     needs: [release-needed, safety-and-lint]
     if: needs.release-needed.outputs.publish == 'true' || needs.release-needed.outputs.scope == 'full'
-    name: android-api-v1 (API ${{ matrix.api }}, Integration ${{ matrix.server }})
+    name: android-api-v2 (API ${{ matrix.api }}, Integration ${{ matrix.server }})
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
@@ -353,11 +354,11 @@ jobs:
       matrix:
         include:
           - api: 29
-            server: '1.0.6'
-            revision: 4f50eac31076a713ac899e884cdf49498bcfd575
+            server: '2.0.0'
+            revision: b674605f80b82f39d9d4a29dd659cd5e20c7a61f
           - api: 35
-            server: '1.0.6'
-            revision: 4f50eac31076a713ac899e884cdf49498bcfd575
+            server: '2.0.0'
+            revision: b674605f80b82f39d9d4a29dd659cd5e20c7a61f
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -384,7 +385,7 @@ jobs:
           mkdir -p "$GITHUB_WORKSPACE/app/build/outputs/apk/debug" "$GITHUB_WORKSPACE/app/build/outputs/apk/androidTest/debug" "$RUNNER_TEMP/rak-route"
           cp app-debug.apk "$GITHUB_WORKSPACE/app/build/outputs/apk/debug/"
           cp app-debug-androidTest.apk "$GITHUB_WORKSPACE/app/build/outputs/apk/androidTest/debug/"
-          cp leaf.pem leaf.key "$RUNNER_TEMP/rak-route/"
+          cp leaf.pem leaf.key ca.pem "$RUNNER_TEMP/rak-route/"
           chmod 600 "$RUNNER_TEMP/rak-route/leaf.key"
       - name: Install host test dependencies
         run: python -m pip install -r isolated-integration/research/lab/requirements.txt cryptography==46.0.3
@@ -397,11 +398,16 @@ jobs:
         run: |
           set -eu
           config_dir="$(mktemp -d)"
-          printf 'frontend:\nhttp:\n  server_host: 127.0.0.1\nrecorder:\n  commit_interval: 1\nautomation: !include automations.yaml\n' > "$config_dir/configuration.yaml"
+          printf 'frontend:\nhttp:\n  server_host: 127.0.0.1\n  use_x_forwarded_for: true\n  trusted_proxies:\n    - 127.0.0.2\nrecorder:\n  commit_interval: 1\nautomation: !include automations.yaml\n' > "$config_dir/configuration.yaml"
           printf '[]\n' > "$config_dir/automations.yaml"
           mkdir -p "$config_dir/custom_components"
           cp -R isolated-integration/custom_components/rak_ha "$config_dir/custom_components/"
           cp -R isolated-integration/research/foundation/fixture "$config_dir/custom_components/prizrak"
+          # Overlay only the disposable synthetic source, never the pinned RAK HA Integration.
+          cp tests/android_synthetic_button.py "$config_dir/custom_components/prizrak/button.py"
+          cp tests/synthetic_press_log.py "$config_dir/custom_components/prizrak/synthetic_press_log.py"
+          touch "$config_dir/rak-synthetic-presses.log"
+          echo "RAK_SYNTHETIC_PRESS_LOG=$config_dir/rak-synthetic-presses.log" >> "$GITHUB_ENV"
           docker run -d --name rak-ha-foundation-lab --network host -v "$config_dir:/config" ghcr.io/home-assistant/home-assistant:2026.12.0
       - uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
         with:
@@ -425,7 +431,7 @@ jobs:
       (needs.release-needed.outputs.publish == 'true' ||
        (github.event_name == 'pull_request' &&
         github.event.pull_request.head.repo.full_name == 'kirik2606/RAK-HA' &&
-        github.event.pull_request.head.ref == 'release/4.7.4' &&
+        github.event.pull_request.head.ref == 'release/5.0.0' &&
         github.event.pull_request.base.ref == 'main'))
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -452,7 +458,7 @@ jobs:
             (cd "$RUNNER_TEMP/rak-build/$kind"; sha256sum --check SHA256SUMS; test "$(cat source-sha)" = "$GITHUB_SHA")
           done
           cp "$RUNNER_TEMP/rak-build/upgrade/previous.apk" "$RUNNER_TEMP/rak-previous.apk"
-          echo "b9521e8e9a6fc3e49627e55091e5bef99aa852a6bba6b9929c3418ed62293b08  $RUNNER_TEMP/rak-previous.apk" | sha256sum --check
+          echo "b8b2dcd550ffd19e5070582e0d4ed18e21e0fd2bcce3c0ccfb33e774bc7008b1  $RUNNER_TEMP/rak-previous.apk" | sha256sum --check
           if [ ! -d "$ANDROID_HOME/build-tools/35.0.0" ]; then
             "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'build-tools;35.0.0'
           fi

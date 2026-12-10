@@ -13,6 +13,10 @@ cleanup() {
   fi
   if (( status != 0 )); then
     echo "Isolated Android API tests failed (exit $status)"
+    # Inspect only state/resource counters; no environment, credentials, or HA payloads.
+    docker inspect --format 'HA state: {{.State.Status}}, exit={{.State.ExitCode}}, OOM={{.State.OOMKilled}}, restarts={{.RestartCount}}' rak-ha-foundation-lab || true
+    docker stats --no-stream --format 'HA resource usage: {{.MemUsage}}; CPU {{.CPUPerc}}' rak-ha-foundation-lab || true
+    free -m || true
     adb logcat -b crash -d -v threadtime || true
     if [[ -f "$RUNNER_TEMP/rak-route/fixture.log" ]]; then
       tail -n 40 "$RUNNER_TEMP/rak-route/fixture.log"
@@ -26,17 +30,17 @@ trap cleanup EXIT
 bash tests/test_visual_smoke.sh
 adb shell am force-stop ru.rak.ha
 adb shell pm clear ru.rak.ha | grep -Fxq Success
-adb reverse tcp:8123 tcp:8123
-adb reverse tcp:8443 tcp:8443
-adb reverse tcp:8444 tcp:8444
+# The emulator reaches the disposable HTTPS fixtures through its 10.0.2.2 host alias.
+# Only the supplemental changed-address check uses adb reverse; the primary local route
+# must be reached by the actual non-loopback Integration IPv4 address.
+rm -f "$RUNNER_TEMP/rak-route/local-origin" "$RUNNER_TEMP/rak-route/alternate-port"
 python -u tests/android_route_fixture.py "$RUNNER_TEMP/rak-route" >"$RUNNER_TEMP/rak-route/fixture.log" 2>&1 &
 route_pid=$!
-# Readiness is finite; only probe the local HTTP rejection listener to avoid
-# creating an extra inner TLS connection or consuming a server admission slot.
+# Readiness checks only the disposable TLS status fixture (no HA admission).
 ready=0
 for attempt in $(seq 1 30); do
   kill -0 "$route_pid"
-  if [[ "$(curl --noproxy '*' --silent --max-time 1 --output /dev/null --write-out '%{http_code}' http://127.0.0.1:8444/)" == 503 ]]; then
+  if [[ "$(curl --noproxy '*' --silent --cacert "$RUNNER_TEMP/rak-route/ca.pem" --max-time 1 --output /dev/null --write-out '%{http_code}' https://127.0.0.1:18444/)" == 503 ]]; then
     ready=1
     break
   fi
@@ -44,4 +48,4 @@ for attempt in $(seq 1 30); do
 done
 [[ "$ready" == 1 ]]
 echo 'Disposable route fixture ready'
-RAK_ISOLATED_ANDROID=1 timeout --signal=TERM --kill-after=15s 12m python -u tests/test_rak_api_android.py isolated-integration
+RAK_ISOLATED_ANDROID=1 timeout --signal=TERM --kill-after=15s 15m python -u tests/test_rak_api_android.py isolated-integration

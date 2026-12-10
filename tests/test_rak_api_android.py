@@ -1,4 +1,4 @@
-"""Actual RAK HA Android v1 client against a disposable, loopback-only HA fixture."""
+"""Actual Android HTTPS API v2 client against disposable HA and a real LAN IPv4 listener."""
 import base64
 import json
 import os
@@ -7,6 +7,13 @@ import subprocess
 import sys
 import time
 from uuid import UUID, uuid4
+from urllib.parse import urlsplit
+from ipaddress import ip_address
+import socket
+import ssl
+from urllib.error import URLError
+from synthetic_press_log import read_press_counts
+from http.client import HTTPSConnection
 
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ec
@@ -16,10 +23,17 @@ if os.environ.get("GITHUB_ACTIONS") != "true" or os.environ.get("RAK_ISOLATED_AN
 root = Path(sys.argv[1]).resolve()
 sys.path.insert(0, str(root / "research" / "foundation"))
 from test_foundation import (await_startup, create_owner, start, submit, loaded,
-                             selection, menu, OPTIONS, expect, ws_call)
+                             selection, menu, OPTIONS, expect)
 
+
+local_origin = None
+alternate_origin = None
+unavailable_origin = None
+changed_ip_origin = None
 
 def run(mode, **args):
+    if local_origin:
+        args.update(local_origin=local_origin, alternate_origin=alternate_origin, unavailable_origin=unavailable_origin, changed_ip_origin=changed_ip_origin)
     command = ["adb", "shell", "am", "instrument", "-w", "-e", "isolated", "1", "-e", "mode", mode]
     for key, value in args.items():
         command.extend(["-e", key, str(value)])
@@ -41,9 +55,63 @@ def encoded(qr):
     return base64.urlsafe_b64encode(json.dumps(qr, separators=(",", ":")).encode()).decode().rstrip("=")
 
 
+def verify_external_proxy(folder, server_id):
+    # Independent host-side TLS and server identity check, never disclose the session.
+    conn = HTTPSConnection('127.0.0.1', 18443, timeout=40,
+                           context=ssl.create_default_context(cafile=str(folder / 'ca.pem')))
+    try:
+        conn.request('POST', '/api/rak_ha/v2/session', '{}', {'Content-Type': 'application/json'})
+        response = conn.getresponse()
+        status = response.status
+        data = json.loads(response.read())
+        assert status == 201 and data['api_version'] == 2, ('external session', status)
+        headers = {'Content-Type': 'application/json', 'X-RAK-Session': data['session']}
+        conn.request('POST', '/api/rak_ha/v2/server.info', json.dumps({'id': 1, 'op': 'server.info'}), headers)
+        response = conn.getresponse()
+        status = response.status
+        data = json.loads(response.read())
+        assert status == 200 and data['ok'] and data['result']['server_id'] == server_id, ('external identity', status)
+        conn.request('POST', '/api/rak_ha/v2/session.close', json.dumps({'id': 2, 'op': 'session.close'}), headers)
+        response = conn.getresponse()
+        assert response.status == 200, ('external close', response.status)
+        response.read()
+        print('PASS: independent external TLS proxy identity and close', flush=True)
+    finally:
+        conn.close()
+
+
+def assert_press_counts(expected, stage):
+    # Read the independent append-only synthetic ledger on the runner. Do not
+    # reset, rebaseline, or accept a lower counter after HA process recovery.
+    actual = read_press_counts(os.environ["RAK_SYNTHETIC_PRESS_LOG"])
+    if actual != expected:
+        raise AssertionError(f"Unexpected synthetic command count at {stage}: expected={expected!r}, observed={actual!r}")
+    print("PASS: durable synthetic command counter " + stage, flush=True)
+
+
+def await_ha_ready(admin):
+    # Wait only for authenticated read-only readiness after a pause or UI probe.
+    # No Android command, scenario mutation, or failed test is repeated.
+    deadline = time.monotonic() + 30
+    while True:
+        try:
+            config = expect("GET", "/api/config", 200, token=admin)
+            assert config["version"] == "2026.12.0"
+            if config.get("state") in (None, "RUNNING"):
+                return
+        except (URLError, TimeoutError, ConnectionError):
+            pass
+        if time.monotonic() >= deadline:
+            raise AssertionError("Disposable HA did not become ready")
+        time.sleep(1)
+
+
 def main():
+    global local_origin, alternate_origin, unavailable_origin, changed_ip_origin
     server = os.environ["RAK_SERVER_VERSION"]
-    assert server == "1.0.6"
+    assert server == "2.0.0"
+    # Ledger must be newly created and empty before any synthetic operation.
+    assert_press_counts({}, "initial")
     # await_startup explicitly refuses an already-onboarded HA.
     await_startup()
     admin = create_owner()["access_token"]
@@ -54,17 +122,39 @@ def main():
     choices = selection(flow)
     selected = next(row for row in choices if row["label"] == "synthetic-a")
     assert len(choices) == 2
-    assert submit(admin, flow, {"vehicle": selected["value"], "local_url": "http://127.0.0.1:8123",
-                                "external_url": ""})["type"] == "create_entry"
+    assert submit(admin, flow, {"vehicle": selected["value"], "external_url": ""})["type"] == "create_entry"
     entry = loaded(admin, "rak_ha")[0]["entry_id"]
     pair = menu(admin, entry, "pair")
     permissions = ["vehicle_read", "vehicle_history", "vehicle_location", "vehicle_events", "command_start",
                    "scenario_read", "scenario_create", "scenario_delete", "scenario_control"]
     form = pair
     qr = json.loads(next(f for f in form["data_schema"] if f["name"] == "qr")["selector"]["qr_code"]["data"])
+    assert qr["pairing_version"] == 2 and qr["external_url"] == ""
+    local_origin = qr["local_url"]
+    origin = urlsplit(local_origin)
+    host = ip_address(origin.hostname)
+    assert origin.scheme == "https" and origin.port and host.version == 4 and host.is_private and not host.is_loopback and not host.is_link_local
+    # The Android emulator must actually reach the listener at this non-loopback IPv4.
+    # The alternate route is a TCP passthrough on the same host/IP, with a different port.
+    folder = Path(os.environ["RUNNER_TEMP"]) / "rak-route"
+    (folder / "local-origin").write_text(local_origin)
+    for _ in range(30):
+        if (folder / "alternate-port").is_file():
+            break
+        time.sleep(1)
+    alternate_origin = f"https://{host}:{int((folder / 'alternate-port').read_text())}"
+    with socket.socket() as sock:
+        sock.bind((str(host), 0))
+        unavailable_origin = f"https://{host}:{sock.getsockname()[1]}"
+    print("Confirmed non-loopback IPv4 fixture selected (no adb reverse on local listener)", flush=True)
+    # Supplemental IP change to the listener's certified loopback SAN. Primary real IPv4 test remains mandatory.
+    subprocess.run(['adb', 'reverse', 'tcp:18451', f'tcp:{origin.port}'], check=True, capture_output=True)
+    changed_ip_origin = 'https://127.0.0.1:18451'
+    verify_external_proxy(folder, qr['server_id'])
     wrong = ec.generate_private_key(ec.SECP256R1()).public_key().public_bytes(
         serialization.Encoding.DER, serialization.PublicFormat.SubjectPublicKeyInfo)
     run("diagnostics")
+    run("reject_old_qr", qr=encoded({**qr, "pairing_version": 1}))
     run("wrong_pin", qr=encoded({**qr, "server_public_key": base64.urlsafe_b64encode(wrong).decode().rstrip("=")}))
     run("wrong_server", qr=encoded({**qr, "server_id": str(uuid4())}))
     proof = run("pair", qr=encoded(qr))
@@ -76,22 +166,33 @@ def main():
     run("read", speed=0)
     run("sensor_contract")
     run("schema_mode")
+    # Separate the earlier pairing/read suite from the gateway per-peer 24/minute admission window.
+    time.sleep(61)
+    await_ha_ready(admin)
+    migration_qr = json.loads(next(f for f in menu(admin, entry, "pair")["data_schema"] if f["name"] == "qr")["selector"]["qr_code"]["data"])
+    run("migrate_profile", qr=encoded(migration_qr))
     run("routes_prepare")
-    # Simulate the local route disappearing while the WSS origin remains reachable.
-    subprocess.run(["adb", "reverse", "--remove", "tcp:8123"], check=True)
-    try:
-        run("routes_external")
-    finally:
-        subprocess.run(["adb", "reverse", "tcp:8123", "tcp:8123"], check=True)
+    run("routes_external")
     run("routes_restore")
     # Address checks now validate both origins. Separate the remaining suite from route admission.
     time.sleep(61)
+    await_ha_ready(admin)
     run("presentation")
-    assert ws_call(admin, type="rak_ha_foundation_lab/press_counts")["result"] == {}
+    assert_press_counts({}, "presentation")
+    await_ha_ready(admin)
     run("command")
-    counts = ws_call(admin, type="rak_ha_foundation_lab/press_counts")["result"]
-    assert counts == {"synthetic-a:autolaunch_on": 1}
+    assert_press_counts({"synthetic-a:autolaunch_on": 1}, "command")
+    # HA accepts the second explicit synthetic command, but the external proxy loses its successful response.
+    (folder / "uncertain-mode").touch()
+    try:
+        run("uncertain_command")
+    finally:
+        (folder / "uncertain-mode").unlink(missing_ok=True)
+    assert (folder / "uncertain-attempts").read_text() == "1", "POST was retried"
+    counts = {"synthetic-a:autolaunch_on": 2}
+    assert_press_counts(counts, "uncertain_command")
     run("scenarios")
+    assert_press_counts(counts, "scenarios")
     # Inspect the actual disabled HA automation created from Android's stop spec.
     # User OR must be separate from the mandatory server-side AND; no autonomous
     # grant or actual trigger is issued by this disposable test.
@@ -122,31 +223,36 @@ def main():
     native.pop("initial_state", None)
     expect("POST", path, 200, token=admin, body=native)
     run("native_stop_edited", scenario_id=scenario_id)
-    assert ws_call(admin, type="rak_ha_foundation_lab/press_counts")["result"] == counts
+    assert_press_counts(counts, "native_stop_edited")
     phones = menu(admin, entry, "phones")
     phone = submit(admin, phones, {"client": proof["client_id"]}, OPTIONS)
     restricted = [p for p in permissions if p not in ("vehicle_location", "vehicle_events")]
     assert submit(admin, phone, {"permissions": restricted, "revoke": False, "confirm": True}, OPTIONS)["reason"] == "phone_saved"
     run("restricted_presentation")
-    assert ws_call(admin, type="rak_ha_foundation_lab/press_counts")["result"] == counts
-    # The unmodified HA gateway permits only 30 connection starts per 60 seconds.
+    assert_press_counts(counts, "restricted_presentation")
+    # The unmodified HA gateway permits only 24 connection starts per peer per 60 seconds.
     # The preceding suite already consumes most of that budget. Separate the
     # additional dynamic suite by a complete admission window; no retries, no
     # server patch, no change to the client or the assertions.
     subprocess.run(["adb", "shell", "am", "force-stop", "ru.rak.ha"], check=True)
     print("Isolated dynamic suite: separate gateway admission window", flush=True)
     time.sleep(61)
+    await_ha_ready(admin)
+    assert_press_counts(counts, "before_dynamic")
     run("dynamic_restricted")
+    assert_press_counts(counts, "dynamic_restricted")
     phone = submit(admin, menu(admin, entry, "phones"), {"client": proof["client_id"]}, OPTIONS)
     full = permissions + ["command_guard_on", "command_guard_off", "command_stop"]
     assert submit(admin, phone, {"permissions": full, "revoke": False, "confirm": True}, OPTIONS)["reason"] == "phone_saved"
     run("dynamic_wire")
+    assert_press_counts(counts, "dynamic_wire")
     run("dynamic_ui")
-    assert ws_call(admin, type="rak_ha_foundation_lab/press_counts")["result"] == counts
+    assert_press_counts(counts, "dynamic_ui")
     phones = menu(admin, entry, "phones")
     phone = submit(admin, phones, {"client": proof["client_id"]}, OPTIONS)
     assert submit(admin, phone, {"permissions": [], "revoke": True, "confirm": True}, OPTIONS)["reason"] == "phone_saved"
     run("revoked")
+    assert_press_counts(counts, "revoked")
 
 
 if __name__ == "__main__":

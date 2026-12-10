@@ -44,10 +44,10 @@ final class RakPairingScreen {
     }
     ProgressBar progress(){ProgressBar p=new ProgressBar(a(),null,android.R.attr.progressBarStyleHorizontal);p.setIndeterminate(true);p.setVisibility(android.view.View.GONE);a().root.addView(p,new LinearLayout.LayoutParams(-1,a().dp(4)));return p;}
     void show(){
-        MainActivity a=a();a.base("cloud_settings","Home Assistant","RAK HA Integration · API v1");
+        MainActivity a=a();a.base("cloud_settings","Home Assistant","RAK HA Integration 2.0.0 · HTTPS API v2");
         a.settingsBack(()->OnlineSettings.show(a));
         int intro=a.root.getChildCount();
-        a.root.addView(a.text("Создайте приглашение QR в RAK HA Integration. Сопряжение требует подтверждения администратора HA. Приложение не использует долгосрочный токен.",14,MainActivity.MUTED));
+        a.root.addView(a.text("Создайте приглашение QR v2 в RAK HA Integration 2.0.0. Для существующей пары обновите адрес, не удаляя ключ телефона. Сопряжение требует подтверждения администратора HA. Приложение не использует долгосрочный токен.",14,MainActivity.MUTED));
         if(SecureStorage.present(c.p,SecureStorage.Kind.HA))a.root.addView(a.text("Старое подключение сохранено до успешного подтверждения нового. Оно не используется для запросов.",14,MainActivity.WARN));
         a.wrapCard(intro,"Подключение",R.drawable.ic_guard_status);
         int vehicle=a.root.getChildCount();
@@ -56,8 +56,8 @@ final class RakPairingScreen {
         a.wrapCard(vehicle,"Автомобиль",R.drawable.ic_nav_car);
         if(RakApiProfiles.configured(c.p)){
             int start=a.root.getChildCount();
-            a.root.addView(a.text("Сопряжение сохранено",16,MainActivity.TEXT));
-            EditText local=c.field("Локальный адрес","http://192.168.1.100:8123","",InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_URI);
+            a.root.addView(a.text("Сопряжение сохранено · при смене IP или порта укажите новый HTTPS-адрес",16,MainActivity.TEXT));
+            EditText local=c.field("Локальный адрес","https://192.168.1.100:PORT","",InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_URI);
             EditText external=c.field("Внешний HTTPS-адрес","https://ha.example.org","",InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_URI);
             Button save=a.button("Проверить и сохранить адреса",true);a.root.addView(save);save.setEnabled(false);local.setEnabled(false);external.setEnabled(false);
             work(save,g->{RakApiIdentity.Profile p=RakApiProfiles.active(a);if(p==null)throw new IllegalStateException();c.ui.post(()->{if(current(g)){local.setText(p.local);external.setText(p.external);local.setEnabled(true);external.setEnabled(true);}});},()->save.setEnabled(true));
@@ -99,7 +99,7 @@ final class RakPairingScreen {
             EditText qr=new EditText(a);qr.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_MULTI_LINE|InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
             qr.setHint("Содержимое QR-приглашения");qr.setSaveEnabled(false);qr.setImportantForAutofill(android.view.View.IMPORTANT_FOR_AUTOFILL_NO);
             qr.setImeOptions(android.view.inputmethod.EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING);qr.setMaxLines(5);a.styleField(qr);a.root.addView(qr);
-            Button pair=a.button("Подключить по приглашению",true);a.root.addView(pair);
+            Button pair=a.button("Подключить / обновить адрес по QR",true);a.root.addView(pair);
             qrPair=pair;qrInput=qr;
             pair.setOnClickListener(v->{if(busy.get()||!OnlineSettings.canSwitch(a))return;String raw=qr.getText().toString();qr.setText("");begin(pair,raw);});
             a.wrapCard(start,"Новое сопряжение",R.drawable.ic_lock);
@@ -151,6 +151,11 @@ final class RakPairingScreen {
         if(qrStatus!=null)qrStatus.setText("Приглашение проверено · защищённое соединение…");
         work(button,g->{
             if(!current(g)){invitation.discard();return;}
+            if(RakApiProfiles.updateFromInvitation(a,invitation,()->current(g))){
+                code="";
+                c.ui.post(()->{if(current(g)){c.resetSource();if(a.resumed)c.resume();}});
+                return;
+            }
             RakApiIdentity.Pending candidate=RakApiIdentity.pair(a,invitation,()->c.ui.post(()->{if(current(g)&&qrStatus!=null)qrStatus.setText("Защищённое соединение установлено · сопряжение…");}));
             boolean saved=false;
             try{if(!current(g))return;RakApiProfiles.savePending(a,candidate);saved=true;code=candidate.code;}

@@ -8,16 +8,18 @@ import java.security.spec.ECGenParameterSpec;
 public final class RakApiWireChecks {
     private interface Checked { void run() throws Exception; }
     private static void require(boolean value) {
-        if (!value) throw new AssertionError("RAK API v1 check failed");
+        if (!value) throw new AssertionError("RAK HTTPS API v2 check failed");
     }
     private static void reject(Checked work) throws Exception {
         try { work.run(); } catch (IllegalArgumentException | java.security.GeneralSecurityException expected) { return; }
         throw new AssertionError("Accepted invalid input");
     }
     public static void main(String[] args) throws Exception {
-        require(RakApiWire.websocket("http://192.168.1.1:8123/", false).equals("ws://192.168.1.1:8123/api/rak_ha/v1/connect"));
-        require(RakApiWire.websocket("https://example.test", true).equals("wss://example.test/api/rak_ha/v1/connect"));
-        require(RakApiWire.origin("http://[::1]:8123", false).equals("http://[::1]:8123"));
+        require(RakApiWire.endpoint("https://192.168.1.1:49152/",false,"server.info").equals("https://192.168.1.1:49152/api/rak_ha/v2/server.info"));
+        require(RakApiWire.endpoint("https://example.test",true,"session").equals("https://example.test/api/rak_ha/v2/session"));
+        require(RakApiWire.origin("https://[::1]:49152",false).equals("https://[::1]:49152"));
+        reject(()->RakApiWire.endpoint("https://example.test",true,"../session"));
+        reject(()->RakApiWire.origin("http://192.168.1.1:8123",false));
         for (String value : new String[]{"http://user:pass@host", "http://host/path", "http://host?q=x",
                 "http://host#fragment", "http://host:", "http://host:0", "http://host:65536",
                 "http://127.1", "http://2130706433", "http://0177.0.0.1", "http://0x7f000001",
@@ -51,6 +53,6 @@ public final class RakApiWireChecks {
         reject(() -> RakApiWire.responseSize(0));
         reject(() -> RakApiWire.responseSize(65537));
         reject(() -> RakApiWire.responseSize(-1));
-        System.out.println("RAK API v1 wire checks passed");
+        System.out.println("RAK HTTPS API v2 wire checks passed");
     }
 }

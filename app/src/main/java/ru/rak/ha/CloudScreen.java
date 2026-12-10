@@ -128,7 +128,7 @@ final class CloudScreen {
  void resume(){if(!LegalScreen.accepted(p))return;if(attached){ui.removeCallbacks(serviceTick);ui.post(serviceTick);}if(a.demo()){active=true;DemoSession.load(this);queue();return;}long now=SystemClock.elapsedRealtime();boolean reload=interruptedStartup||pausedAt>=0&&now-pausedAt>=RESUME_COVER_IDLE_MS;pausedAt=-1;interruptedStartup=false;if(reload&&!hasDisplayCache())showStartup();active=true;routeKey=networkKey();ui.removeCallbacks(networkWatch);ui.post(networkWatch);if(rakLive==null&&!blocked)connect();}
  void pause(){resetWaitingVisual();pairing.cancel();scenarios.close();closeHistory();ui.removeCallbacks(serviceTick);if(serviceScreen!=null){serviceScreen.close();serviceScreen=null;}if(serviceBanner!=null)serviceBanner.hide();cancelMetricHolds();if(pausedAt<0)pausedAt=SystemClock.elapsedRealtime();if(startup!=null&&!startup.disposed&&!startup.closing)interruptedStartup=true;stopStartup();if(hero!=null)hero.cancelMotion();if(data!=null)MotionUi.reset(data);active=false;clearAction();stopBurst();finishManual(false,null);ui.removeCallbacks(networkWatch);ui.removeCallbacks(retry);disconnect("Соединение приостановлено");}
  Network activeNetwork(){try{ConnectivityManager manager=(ConnectivityManager)a.getSystemService(Context.CONNECTIVITY_SERVICE);return manager.getActiveNetwork();}catch(Exception e){return null;}}
- String networkKey(){Network n=activeNetwork();return (n==null?"none":n.toString())+"|"+(OnlineSettings.direct(p)?"tecel":"rak-v1");}
+ String networkKey(){Network n=activeNetwork();return (n==null?"none":n.toString())+"|"+(OnlineSettings.direct(p)?"tecel":"rak-https");}
  void checkRoute(){if(a.demo())return;String next=networkKey();if(next.equals(routeKey))return;routeKey=next;attempt=0;ui.removeCallbacks(retry);disconnect("Сеть изменилась · переподключение");if(!blocked)connect();}
  void close(){pause();}
  void disconnect(String m){closeHistory();scenarios.close();if(a.vehicleMapDialog!=null)a.vehicleMapDialog.dismiss();clearAction();gen++;refreshRequest=-1;if(rakLive!=null){rakLive.close();rakLive=null;}if(rakCommand!=null)rakCommand.close();rakCaps=new JSONObject();if(tecel!=null){tecel.close();tecel=null;}ready=false;requests.clear();message=m;queue();}
@@ -323,7 +323,7 @@ final class CloudScreen {
  void cancelMetricHolds(){if(carMetricHold!=null)carMetricHold.cancel();if(heroMetricHold!=null)heroMetricHold.cancel();}
 
  String stateOf(String domain,String key){
-  // API v1 uses exact logical field IDs. Suffix matching can confuse speed with gnss_speed,
+  // HTTPS API uses exact logical field IDs. Suffix matching can confuse speed with gnss_speed,
   // or temperature with engine_temperature, even when the other field is unavailable.
   if(!a.demo()&&!OnlineSettings.direct(p)){
    try{String id=RakApiVehicle.id(key);if(!id.startsWith(domain+"."))return "";JSONObject e=entities.get(id),s=states.get(id);return e!=null&&belongs(e)&&s!=null?s.optString("state",""):"";}catch(IllegalArgumentException absent){return "";}

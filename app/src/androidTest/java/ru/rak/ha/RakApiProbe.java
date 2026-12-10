@@ -12,7 +12,8 @@ import java.time.Instant;
 /** Disposable emulator only. Calls the actual application classes, never a vehicle. */
 public final class RakApiProbe extends Instrumentation {
     private Bundle args;
-    private static final String LOOPBACK = "http://127.0.0.1:8123";
+    private String localOrigin, alternateOrigin, unavailableOrigin;
+    private static final String EXTERNAL="https://10.0.2.2:18443", HTTP_ERROR="https://10.0.2.2:18444";
     @Override public void onCreate(Bundle arguments) {
         super.onCreate(arguments);
         args = arguments;
@@ -50,27 +51,26 @@ public final class RakApiProbe extends Instrumentation {
 
     private static void checkedRoute(JSONArray events, String route) throws Exception {
         require(routeStarted(events, route));
-        // Both fixture origins are numeric loopback addresses, so no DNS lookup is needed.
+        // Both routes use numeric IPv4; local is a real non-loopback interface.
         require(event(events, route, "DNS", "SKIPPED"));
         require(event(events, route, "TCP", "OK"));
-        require(event(events, route, "WEBSOCKET", "OK"));
-        require(event(events, route, "INNER_TLS", "OK"));
-        require(event(events, route, "SERVER_KEY", "OK"));
+        require(event(events, route, "TLS", "OK"));
+        require(event(events, route, "SESSION", "OK"));
+        if("local".equals(route))require(event(events, route, "SERVER_KEY", "OK"));
         require(event(events, route, "SERVER_INFO", "OK"));
         require(event(events, route, "AUTH_CHALLENGE", "OK"));
         require(event(events, route, "AUTH_PROVE", "OK"));
         require(event(events, route, "CAPABILITIES", "OK"));
-        require(event(events, route, "OUTER_TLS", "external".equals(route) ? "OK" : "SKIPPED"));
     }
 
-    private static void local(RakApiIdentity.Profile profile) {
-        require(profile != null && LOOPBACK.equals(profile.local) && profile.external.isEmpty());
+    private void local(RakApiIdentity.Profile profile) {
+        require(profile != null && localOrigin.equals(profile.local) && profile.external.isEmpty());
     }
 
     private RakApiIdentity.Invitation invitation() throws Exception {
         RakApiIdentity.Invitation qr = RakApiIdentity.Invitation.parse(
                 new String(RakApiWire.decode(args.getString("qr"), 8192), StandardCharsets.UTF_8));
-        require(LOOPBACK.equals(qr.local) && qr.external.isEmpty());
+        require(localOrigin.equals(qr.local) && qr.external.isEmpty());
         return qr;
     }
 
@@ -182,6 +182,7 @@ public final class RakApiProbe extends Instrumentation {
         try {
             Context context = getTargetContext();
             String mode = args.getString("mode");
+            localOrigin=args.getString("local_origin");alternateOrigin=args.getString("alternate_origin");unavailableOrigin=args.getString("unavailable_origin");
             require("1".equals(args.getString("isolated")));
             if ("offline_visual".equals(mode)) {
                 new RakOfflineVisualProbe(this,context).run();
@@ -192,6 +193,9 @@ public final class RakApiProbe extends Instrumentation {
                 RakSensorChecks.run();
             } else if ("sensor_contract".equals(mode)) {
                 RakSensorChecks.server(context);
+            } else if ("reject_old_qr".equals(mode)) {
+                boolean rejected=false;try{invitation();}catch(IllegalArgumentException expected){rejected=true;}
+                require(rejected&&!RakApiProfiles.configured(SecureStorage.prefs(context)));
             } else if ("wrong_pin".equals(mode) || "wrong_server".equals(mode)) {
                 RakConnectionLog.clear(context);
                 boolean rejected = false;
@@ -273,19 +277,35 @@ public final class RakApiProbe extends Instrumentation {
                 require(dense.equals(RakQrScanner.decode(landscape,960,720)));
                 require(java.util.Arrays.equals(RakQrScanner.fit(400,700,1080,1920),new int[]{394,700}));
                 require(java.util.Arrays.equals(RakQrScanner.fit(700,400,1920,1080),new int[]{700,394}));
+            } else if ("migrate_profile".equals(mode)) {
+                RakApiIdentity.Profile old=RakApiProfiles.active(context);
+                local(old);
+                // Emulate the encrypted representation written by 4.7.4, not a new identity.
+                JSONObject stored=old.json();stored.remove("profile_version");
+                stored.put("local_url","http://127.0.0.1:8123");
+                android.content.SharedPreferences.Editor ed=SecureStorage.prefs(context).edit();
+                SecureStorage.write(context,ed,SecureStorage.Kind.RAK_PAIR,stored.toString().getBytes(StandardCharsets.UTF_8));
+                require(ed.commit());
+                RakApiIdentity.Profile migrated=RakApiProfiles.active(context);
+                require(migrated.local.isEmpty()&&old.alias.equals(migrated.alias)&&old.clientId.equals(migrated.clientId));
+                require(RakApiProfiles.updateFromInvitation(context,invitation(),()->true));
+                require(old.same(RakApiProfiles.active(context)));
+                try(RakApiSession session=RakApiSession.connect(context,old)){
+                    require(session.state().getJSONObject("fields").has("speed"));
+                }
             } else if ("routes_prepare".equals(mode)) {
                 RakApiIdentity.Profile original=RakApiProfiles.active(context);
                 local(original);
-                String external="https://127.0.0.1:8443";
+                String external=EXTERNAL;
                 RakConnectionLog.clear(context);
-                RakApiIdentity.Profile both=RakApiProfiles.editAddresses(context,LOOPBACK,external);
+                RakApiIdentity.Profile both=RakApiProfiles.editAddresses(context,localOrigin,external);
                 require(both.same(RakApiProfiles.active(context))&&original.alias.equals(both.alias));
                 JSONArray events = diagnosticEvents(context);
                 checkedRoute(events, "local");
                 checkedRoute(events, "external");
                 // Even unchanged addresses must be checked, not silently accepted.
                 RakConnectionLog.clear(context);
-                require(both.same(RakApiProfiles.editAddresses(context, LOOPBACK, external)));
+                require(both.same(RakApiProfiles.editAddresses(context, localOrigin, external)));
                 events = diagnosticEvents(context);
                 checkedRoute(events, "local");
                 checkedRoute(events, "external");
@@ -293,41 +313,45 @@ public final class RakApiProbe extends Instrumentation {
                 try(RakApiSession session=RakApiSession.connect(context,both)){
                     require(!session.external()&&session.state().getJSONObject("fields").has("speed"));
                 }
+                // A failed external address must not commit; the local route is still checked.
                 RakConnectionLog.clear(context);
                 boolean refused=false;
-                try { RakApiProfiles.editAddresses(context,"http://127.0.0.1:8444",external); }
-                catch(RakApiProfiles.AddressFailure failure){refused=failure.result.contains("HTTP 503")&&failure.result.contains("Внешний: проверен");}
+                try{RakApiProfiles.editAddresses(context,localOrigin,HTTP_ERROR);}
+                catch(RakApiProfiles.AddressFailure failure){refused=failure.result.contains("HTTP 503")&&failure.result.contains("Локальный: проверен");}
                 require(refused&&both.same(RakApiProfiles.active(context)));
-                events = diagnosticEvents(context);
-                require(event(events, "local", "WEBSOCKET", "HTTP_STATUS"));
-                checkedRoute(events, "external");
-                require(!event(events, "local", "FALLBACK", "NETWORK_FALLBACK"));
-                // A manual local check must not use the saved external route.
+                events=diagnosticEvents(context);
+                require(event(events,"external","SESSION","HTTP_STATUS"));
+                checkedRoute(events,"local");
+                require(!event(events,"local","FALLBACK","NETWORK_FALLBACK"));
                 RakConnectionLog.clear(context);
                 refused=false;
-                try { RakApiProfiles.checkAddress(context,both,"http://127.0.0.1:8444",false); }
+                try{RakApiProfiles.checkAddress(context,both,HTTP_ERROR,true);}
                 catch(RakApiTransport.ConnectFailure failure){
-                    RakConnectionLog.Diagnostic d=RakConnectionLog.diagnostic(failure);
-                    refused=failure.kind==RakApiTransport.Failure.ENDPOINT && d!=null
-                            && d.stage==RakConnectionLog.Stage.WEBSOCKET && d.http==503;
+                    RakConnectionLog.Diagnostic diag=RakConnectionLog.diagnostic(failure);
+                    refused=failure.kind==RakApiTransport.Failure.ENDPOINT&&diag!=null&&diag.http==503;
                 }
-                require(refused && !routeStarted(diagnosticEvents(context), "external"));
-                require(both.same(RakApiProfiles.active(context)));
+                require(refused&&!routeStarted(diagnosticEvents(context),"local"));
                 RakConnectionLog.clear(context);
                 RakApiProfiles.checkAddress(context,both,external,true);
-                events=diagnosticEvents(context);
-                checkedRoute(events, "external");
-                require(!routeStarted(events, "local") && both.same(RakApiProfiles.active(context)));
+                checkedRoute(diagnosticEvents(context),"external");
+                require(!routeStarted(diagnosticEvents(context),"local")&&both.same(RakApiProfiles.active(context)));
+                // A valid external CA certificate is not a valid locally pinned server key.
                 RakConnectionLog.clear(context);
                 refused=false;
-                try(RakApiSession ignored=RakApiSession.connect(context,both.withAddresses("http://127.0.0.1:8444",external))){}
-                catch(RakApiTransport.ConnectFailure failure){refused=failure.kind==RakApiTransport.Failure.ENDPOINT;}
-                require(refused); // Never fall back on HTTP/API rejection even with a working external route.
-                events=diagnosticEvents(context);
-                require(event(events,"local","FALLBACK","DENIED") && !routeStarted(events,"external"));
+                try(RakApiSession ignored=RakApiSession.connect(context,both.withAddresses(HTTP_ERROR,external))){}
+                catch(RakApiTransport.ConnectFailure failure){refused=failure.kind==RakApiTransport.Failure.SECURITY_OR_PROTOCOL;}
+                require(refused&&event(diagnosticEvents(context),"local","FALLBACK","DENIED")&&!routeStarted(diagnosticEvents(context),"external"));
+                // Save a real alternative port, prove the same server and restore original address.
+                RakApiIdentity.Profile alternate=RakApiProfiles.editAddresses(context,alternateOrigin,external);
+                require(alternateOrigin.equals(alternate.local)&&both.alias.equals(alternate.alias)&&both.clientId.equals(alternate.clientId));
+                require(both.same(RakApiProfiles.editAddresses(context,localOrigin,external)));
+                String changedIp=args.getString("changed_ip_origin");
+                RakApiIdentity.Profile moved=RakApiProfiles.editAddresses(context,changedIp,external);
+                require(changedIp.equals(moved.local)&&both.alias.equals(moved.alias)&&both.clientId.equals(moved.clientId));
+                require(both.same(RakApiProfiles.editAddresses(context,localOrigin,external)));
                 // Sign a different transcript with the real Keystore key. A valid DER signature
                 // for the wrong connection nonce must never authorize this channel.
-                try(RakApiTransport channel=RakApiTransport.open(LOOPBACK,false,both.serverId,both.spki)){
+                try(RakApiTransport channel=RakApiTransport.open(localOrigin,false,both.serverId,both.spki)){
                     JSONObject challenge=channel.request("auth.challenge",new JSONObject().put("client_id",both.clientId));
                     String connection=RakApiWire.nonce(challenge.getString("connection_id"));
                     byte[] wrong=new byte[32];new java.security.SecureRandom().nextBytes(wrong);
@@ -341,8 +365,8 @@ public final class RakApiProbe extends Instrumentation {
             } else if ("routes_external".equals(mode)) {
                 RakConnectionLog.clear(context);
                 RakApiIdentity.Profile both=RakApiProfiles.active(context);
-                require(LOOPBACK.equals(both.local)&&"https://127.0.0.1:8443".equals(both.external));
-                try(RakApiSession session=RakApiSession.connect(context,both)){
+                require(localOrigin.equals(both.local)&&EXTERNAL.equals(both.external));
+                try(RakApiSession session=RakApiSession.connect(context,both.withAddresses(unavailableOrigin,both.external))){
                     require(session.external()&&session.state().getJSONObject("fields").has("speed"));
                     require(session.subscribe("state").getJSONObject("fields").has("speed"));
                 }
@@ -355,7 +379,7 @@ public final class RakApiProbe extends Instrumentation {
                 try(RakApiSession session=RakApiSession.connect(context,both)){
                     require(!session.external()&&session.state().getJSONObject("fields").has("speed"));
                 }
-                local(RakApiProfiles.editAddresses(context,LOOPBACK,""));
+                local(RakApiProfiles.editAddresses(context,localOrigin,""));
             } else if ("presentation".equals(mode) || "restricted_presentation".equals(mode)) {
                 new RakPresentationProbe(this,context).run("restricted_presentation".equals(mode));
             } else if ("command".equals(mode)) {
@@ -381,6 +405,20 @@ public final class RakApiProbe extends Instrumentation {
                         catch (IllegalStateException expected) { refused = true; }
                         require(refused);
                     }
+                }
+            } else if ("uncertain_command".equals(mode)) {
+                RakApiIdentity.Profile profile=RakApiProfiles.active(context);
+                local(profile);
+                try(RakApiSession session=RakApiSession.connect(context,profile.withAddresses("",EXTERNAL))){
+                    require(session.external());
+                    RakApiSession.Offer offer=session.prepareConfirmedCommand("start",true);
+                    boolean uncertain=false;
+                    try{session.executeConfirmedCommand(offer,true);}
+                    catch(RakApiTransport.ConnectFailure failure){uncertain=failure.kind==RakApiTransport.Failure.ENDPOINT;}
+                    require(uncertain);
+                    boolean refused=false;
+                    try{session.executeConfirmedCommand(offer,true);}catch(IllegalStateException expected){refused=true;}
+                    require(refused);
                 }
             } else if ("dynamic_restricted".equals(mode)) {
                 RakDynamicScenarioChecks.restricted(context);
@@ -460,7 +498,7 @@ public final class RakApiProbe extends Instrumentation {
                 local(profile);
                 boolean refused = false;
                 try (RakApiSession ignored = RakApiSession.connect(context,
-                        profile.withAddresses(LOOPBACK,"https://127.0.0.1:8443"))) { }
+                        profile.withAddresses(localOrigin,EXTERNAL))) { }
                 catch (RakApiTransport.Refused failure) { refused = failure.forbidden; }
                 require(refused);
                 authDenied(diagnosticEvents(context));
@@ -480,6 +518,22 @@ public final class RakApiProbe extends Instrumentation {
                         break;
                     }
                 }
+            }
+            RakConnectionLog.Diagnostic diagnostic=RakConnectionLog.diagnostic(failure);
+            if(diagnostic!=null)failureCode+="_"+diagnostic.stage.name()+"_"+diagnostic.error.name()+"_HTTP"+diagnostic.http;
+            if(failure instanceof RakApiProfiles.AddressFailure){
+                try{
+                    JSONArray events=diagnosticEvents(getTargetContext());
+                    StringBuilder safe=new StringBuilder();
+                    for(int i=0;i<events.length();i++){
+                        JSONObject e=events.getJSONObject(i);
+                        if(!"FAILED".equals(e.optString("code"))&&!"FORBIDDEN".equals(e.optString("code"))&&e.optInt("http_status")<400)continue;
+                        String route=e.getString("route");
+                        if(!"local".equals(route)&&!"external".equals(route))continue;
+                        safe.append(route).append("_").append(RakConnectionLog.Stage.valueOf(e.getString("stage")).name()).append("_").append(RakConnectionLog.ErrorClass.valueOf(e.getString("exception_code")).name()).append("_").append(e.optString("exception_class","Unknown")).append("_HTTP").append(e.optInt("http_status")).append("_MS").append(e.optLong("stage_ms")).append(";");
+                    }
+                    if(safe.length()>0)failureCode+="_"+safe;
+                }catch(Exception ignored){}
             }
             result.putString("probe", failureCode);
             finish(Activity.RESULT_CANCELED, result);

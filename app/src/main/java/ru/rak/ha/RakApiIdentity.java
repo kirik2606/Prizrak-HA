@@ -21,6 +21,7 @@ import java.util.UUID;
 
 /** Device signing identity; never exports or silently replaces a paired private key. */
 final class RakApiIdentity {
+    // Persistent namespace intentionally unchanged to retain installed device keys.
     private static final String PREFIX = "rak_api_v1_sign_";
 
     private RakApiIdentity() {}
@@ -28,27 +29,34 @@ final class RakApiIdentity {
     static final class Profile {
         final String serverId, spki, local, external, clientId, alias;
 
-        Profile(String serverId, String spki, String local, String external, String clientId, String alias) throws Exception {
+        Profile(String serverId,String spki,String local,String external,String clientId,String alias)throws Exception{
+            this(serverId,spki,local,external,clientId,alias,false);
+        }
+        private Profile(String serverId, String spki, String local, String external, String clientId, String alias,boolean stored) throws Exception {
             this.serverId = RakApiWire.uuid(serverId);
             RakApiWire.spki(spki);
             this.spki = spki;
             this.local = local.isEmpty() ? "" : RakApiWire.origin(local, false);
             this.external = external.isEmpty() ? "" : RakApiWire.origin(external, true);
-            if (this.local.isEmpty() && this.external.isEmpty()) throw new IllegalArgumentException("No RAK HA address");
+            if (!stored && this.local.isEmpty() && this.external.isEmpty()) throw new IllegalArgumentException("No RAK HA address");
             this.clientId = RakApiWire.uuid(clientId);
             checkAlias(alias);
             this.alias = alias;
         }
 
         JSONObject json() throws Exception {
-            return new JSONObject().put("server_id", serverId).put("server_public_key", spki)
+            return new JSONObject().put("profile_version",2).put("server_id", serverId).put("server_public_key", spki)
                     .put("local_url", local).put("external_url", external).put("client_id", clientId).put("key_alias", alias);
         }
 
         static Profile parse(JSONObject json) throws Exception {
-            if (json.length() != 6) throw new IllegalArgumentException("Invalid RAK HA profile");
-            return new Profile(string(json, "server_id"), string(json, "server_public_key"),
-                    string(json, "local_url"), string(json, "external_url"), string(json, "client_id"), string(json, "key_alias"));
+            boolean migrated=json.length()==6&&!json.has("profile_version");
+            if(!migrated&&(json.length()!=7||!(json.opt("profile_version") instanceof Integer)||json.getInt("profile_version")!=2))throw new IllegalArgumentException("Invalid RAK HA profile");
+            // Migrate only the stored address representation, not the device key or server grant.
+            // An obsolete HTTP origin cannot be used for any network request.
+            String local=string(json,"local_url"),external=string(json,"external_url");
+            if(migrated)local="";
+            return new Profile(string(json,"server_id"),string(json,"server_public_key"),local,external,string(json,"client_id"),string(json,"key_alias"),true);
         }
 
         Profile withAddresses(String local, String external) throws Exception {
@@ -70,13 +78,15 @@ final class RakApiIdentity {
 
         private Invitation(JSONObject json) throws Exception {
             if (json.length() != 8 || !(json.opt("pairing_version") instanceof Integer)
-                    || json.getInt("pairing_version") != 1) throw new IllegalArgumentException("Unsupported QR version");
+                    || json.getInt("pairing_version") != 2) throw new IllegalArgumentException("Unsupported QR version");
             serverId = RakApiWire.uuid(string(json, "server_id"));
             spki = string(json, "server_public_key");
             RakApiWire.spki(spki);
-            local = RakApiWire.origin(string(json, "local_url"), false);
+            String localCandidate=string(json,"local_url");
+            local=localCandidate.isEmpty()?"":RakApiWire.qrLocalOrigin(localCandidate);
             String candidate = string(json, "external_url");
             external = candidate.isEmpty() ? "" : RakApiWire.origin(candidate, true);
+            if(local.isEmpty()&&external.isEmpty())throw new IllegalArgumentException("No HTTPS origin");
             invitationId = RakApiWire.uuid(string(json, "invitation_id"));
             expires = OffsetDateTime.parse(string(json, "expires_at")).toInstant();
             if (!expires.isAfter(Instant.now())) throw new IllegalArgumentException("QR expired");
