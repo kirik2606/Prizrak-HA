@@ -43,6 +43,11 @@ if [[ "$(adb shell getprop ro.build.version.sdk | tr -d '\r')" -ge 37 ]]; then
     echo "PASS: $mode"
   done
 fi
+# Start HA only after the emulator and offline probes are ready. HA 2026.12
+# stages YAML HTTP settings as a five-minute trial until explicitly promoted.
+[[ -n "${RAK_HA_CONFIG_DIR:-}" && -f "$RAK_HA_CONFIG_DIR/configuration.yaml" ]]
+docker run -d --name rak-ha-foundation-lab --network host \
+  -v "$RAK_HA_CONFIG_DIR:/config" ghcr.io/home-assistant/home-assistant:2026.12.0
 # The emulator reaches the disposable HTTPS fixtures through its 10.0.2.2 host alias.
 # Only the supplemental changed-address check uses adb reverse; the primary local route
 # must be reached by the actual non-loopback Integration IPv4 address.

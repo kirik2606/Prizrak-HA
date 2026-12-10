@@ -161,7 +161,15 @@ final class RakApiTransport implements AutoCloseable {
         for(Throwable item=cause;item!=null;item=item.getCause()){
             if(item instanceof SSLException||item instanceof ProtocolException||item instanceof CertificateException)return false;
             if(item instanceof UnknownHostException||item instanceof ConnectException||
-                item instanceof NoRouteToHostException||item instanceof SocketTimeoutException||item instanceof SocketException)network=true;
+                item instanceof NoRouteToHostException||item instanceof SocketTimeoutException)network=true;
+            // A generic SocketException is not proof of network unavailability.
+            // Only explicit route/connect errno may justify switching HTTPS origins.
+            if(item instanceof android.system.ErrnoException){
+                int errno=((android.system.ErrnoException)item).errno;
+                if(errno==android.system.OsConstants.ENETUNREACH||errno==android.system.OsConstants.EHOSTUNREACH||
+                   errno==android.system.OsConstants.ENETDOWN||errno==android.system.OsConstants.ECONNREFUSED||
+                   errno==android.system.OsConstants.ETIMEDOUT)network=true;
+            }
             if(item==item.getCause())break;
         }
         return network;

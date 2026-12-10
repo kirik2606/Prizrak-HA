@@ -23,7 +23,7 @@ if os.environ.get("GITHUB_ACTIONS") != "true" or os.environ.get("RAK_ISOLATED_AN
 root = Path(sys.argv[1]).resolve()
 sys.path.insert(0, str(root / "research" / "foundation"))
 from test_foundation import (await_startup, create_owner, start, submit, loaded,
-                             selection, menu, OPTIONS, expect)
+                             selection, menu, OPTIONS, expect, ws_call)
 
 
 local_origin = None
@@ -63,8 +63,10 @@ def verify_external_proxy(folder, server_id):
         conn.request('POST', '/api/rak_ha/v2/session', '{}', {'Content-Type': 'application/json'})
         response = conn.getresponse()
         status = response.status
-        data = json.loads(response.read())
-        assert status == 201 and data['api_version'] == 2, ('external session', status)
+        raw = response.read()
+        assert status == 201, ("external session", status)
+        data = json.loads(raw)
+        assert data["api_version"] == 2
         headers = {'Content-Type': 'application/json', 'X-RAK-Session': data['session']}
         conn.request('POST', '/api/rak_ha/v2/server.info', json.dumps({'id': 1, 'op': 'server.info'}), headers)
         response = conn.getresponse()
@@ -78,6 +80,30 @@ def verify_external_proxy(folder, server_id):
         print('PASS: independent external TLS proxy identity and close', flush=True)
     finally:
         conn.close()
+
+
+def confirm_http_configuration(admin):
+    # HA 2026.12 migrates YAML HTTP settings into a pending trial. If the
+    # already-verified reverse proxy is not confirmed, HA restarts after
+    # five minutes and restores defaults (plain HTTP 400 on forwarded traffic).
+    response = ws_call(admin, type="http/config")
+    assert response["success"], "HTTP config query failed"
+    config = response["result"]
+    def correct(settings):
+        return (settings is not None
+                and settings.get("server_host") == ["127.0.0.1"]
+                and settings.get("server_port") == 8123
+                and settings.get("use_x_forwarded_for") is True
+                and settings.get("trusted_proxies") == ["127.0.0.2/32"])
+    if config["active_config_type"] == "pending":
+        assert correct(config["pending"]), "Unexpected pending test proxy configuration"
+        assert ws_call(admin, type="http/config/promote")["success"], "HTTP promotion failed"
+    response = ws_call(admin, type="http/config")
+    assert response["success"]
+    config = response["result"]
+    assert config["active_config_type"] == "stable" and correct(config["stable"])
+    assert config["pending"] is None and config["revert_at"] is None
+    print("PASS: verified HTTP proxy settings promoted; auto-revert disabled", flush=True)
 
 
 def assert_press_counts(expected, stage):
@@ -160,6 +186,8 @@ def main():
     # Supplemental IP change to the listener's certified loopback SAN. Primary real IPv4 test remains mandatory.
     subprocess.run(['adb', 'reverse', 'tcp:18451', f'tcp:{origin.port}'], check=True, capture_output=True)
     changed_ip_origin = 'https://127.0.0.1:18451'
+    verify_external_proxy(folder, qr['server_id'])
+    confirm_http_configuration(admin)
     verify_external_proxy(folder, qr['server_id'])
     wrong = ec.generate_private_key(ec.SECP256R1()).public_key().public_bytes(
         serialization.Encoding.DER, serialization.PublicFormat.SubjectPublicKeyInfo)

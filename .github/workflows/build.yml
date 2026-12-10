@@ -401,7 +401,7 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
-      - name: Start isolated HA 2026.12.0 and synthetic source
+      - name: Stage isolated HA 2026.12.0 and synthetic source
         run: |
           set -eu
           config_dir="$(mktemp -d)"
@@ -415,7 +415,8 @@ jobs:
           cp tests/synthetic_press_log.py "$config_dir/custom_components/prizrak/synthetic_press_log.py"
           touch "$config_dir/rak-synthetic-presses.log"
           echo "RAK_SYNTHETIC_PRESS_LOG=$config_dir/rak-synthetic-presses.log" >> "$GITHUB_ENV"
-          docker run -d --name rak-ha-foundation-lab --network host -v "$config_dir:/config" ghcr.io/home-assistant/home-assistant:2026.12.0
+          echo "RAK_HA_CONFIG_DIR=$config_dir" >> "$GITHUB_ENV"
+          docker pull ghcr.io/home-assistant/home-assistant:2026.12.0
       - name: Prepare pinned SDK tools and system image (retry downloads)
         run: bash tests/prepare_android_emulator.sh "${{ matrix.api }}" "${{ matrix.api == 29 && 'default' || 'google_apis' }}"
       - uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
