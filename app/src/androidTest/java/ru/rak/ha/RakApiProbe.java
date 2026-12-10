@@ -13,7 +13,7 @@ import java.time.Instant;
 public final class RakApiProbe extends Instrumentation {
     private Bundle args;
     private String localOrigin, alternateOrigin, unavailableOrigin;
-    private static final String EXTERNAL="https://127.0.0.1:18443", HTTP_ERROR="https://127.0.0.1:18444";
+    private static final String EXTERNAL="https://10.0.2.2:18443", HTTP_ERROR="https://10.0.2.2:18444";
     @Override public void onCreate(Bundle arguments) {
         super.onCreate(arguments);
         args = arguments;
