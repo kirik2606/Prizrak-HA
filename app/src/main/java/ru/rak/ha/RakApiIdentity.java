@@ -45,16 +45,17 @@ final class RakApiIdentity {
         }
 
         JSONObject json() throws Exception {
-            return new JSONObject().put("server_id", serverId).put("server_public_key", spki)
+            return new JSONObject().put("profile_version",2).put("server_id", serverId).put("server_public_key", spki)
                     .put("local_url", local).put("external_url", external).put("client_id", clientId).put("key_alias", alias);
         }
 
         static Profile parse(JSONObject json) throws Exception {
-            if (json.length() != 6) throw new IllegalArgumentException("Invalid RAK HA profile");
+            boolean migrated=json.length()==6&&!json.has("profile_version");
+            if(!migrated&&(json.length()!=7||!(json.opt("profile_version") instanceof Integer)||json.getInt("profile_version")!=2))throw new IllegalArgumentException("Invalid RAK HA profile");
             // Migrate only the stored address representation, not the device key or server grant.
             // An obsolete HTTP origin cannot be used for any network request.
             String local=string(json,"local_url"),external=string(json,"external_url");
-            if(local.startsWith("http://"))local="";
+            if(migrated)local="";
             return new Profile(string(json,"server_id"),string(json,"server_public_key"),local,external,string(json,"client_id"),string(json,"key_alias"),true);
         }
 

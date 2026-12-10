@@ -99,7 +99,7 @@ final class RakPairingScreen {
             EditText qr=new EditText(a);qr.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_MULTI_LINE|InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
             qr.setHint("Содержимое QR-приглашения");qr.setSaveEnabled(false);qr.setImportantForAutofill(android.view.View.IMPORTANT_FOR_AUTOFILL_NO);
             qr.setImeOptions(android.view.inputmethod.EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING);qr.setMaxLines(5);a.styleField(qr);a.root.addView(qr);
-            Button pair=a.button("Подключить по приглашению",true);a.root.addView(pair);
+            Button pair=a.button("Подключить / обновить адрес по QR",true);a.root.addView(pair);
             qrPair=pair;qrInput=qr;
             pair.setOnClickListener(v->{if(busy.get()||!OnlineSettings.canSwitch(a))return;String raw=qr.getText().toString();qr.setText("");begin(pair,raw);});
             a.wrapCard(start,"Новое сопряжение",R.drawable.ic_lock);
@@ -151,6 +151,11 @@ final class RakPairingScreen {
         if(qrStatus!=null)qrStatus.setText("Приглашение проверено · защищённое соединение…");
         work(button,g->{
             if(!current(g)){invitation.discard();return;}
+            if(RakApiProfiles.updateFromInvitation(a,invitation,()->current(g))){
+                code="";
+                c.ui.post(()->{if(current(g)){c.resetSource();if(a.resumed)c.resume();}});
+                return;
+            }
             RakApiIdentity.Pending candidate=RakApiIdentity.pair(a,invitation,()->c.ui.post(()->{if(current(g)&&qrStatus!=null)qrStatus.setText("Защищённое соединение установлено · сопряжение…");}));
             boolean saved=false;
             try{if(!current(g))return;RakApiProfiles.savePending(a,candidate);saved=true;code=candidate.code;}

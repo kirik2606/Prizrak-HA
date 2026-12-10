@@ -124,8 +124,7 @@ final class RakApiTransport implements AutoCloseable {
             Failure kind=e instanceof ConnectFailure?((ConnectFailure)e).kind:
                     t!=null&&!t.tcpConnected&&!t.tlsStarted&&!t.localRejected&&t.token==null&&preconnectNetwork(e)
                     ?Failure.NETWORK:Failure.SECURITY_OR_PROTOCOL;
-            if(t!=null)t.close();
-            ConnectFailure safe=new ConnectFailure(kind);trace.attach(safe);throw safe;
+            ConnectFailure safe=new ConnectFailure(kind);trace.attach(safe);if(t!=null)t.close();throw safe;
         }
     }
     static RakApiTransport openPreferred(String local,String external,String serverId,String spki)throws Exception{
@@ -172,7 +171,7 @@ final class RakApiTransport implements AutoCloseable {
         try(Response response=call.execute()){
             if(!cleanup){trace.begin(stage);trace.http(response.code());}
             if(response.code()!=status){
-                if(response.code()==403)throw new Refused(true);
+                if(response.code()==403&&session!=null)throw new Refused(true);
                 throw new ConnectFailure(Failure.ENDPOINT);
             }
             ResponseBody payload=response.body();

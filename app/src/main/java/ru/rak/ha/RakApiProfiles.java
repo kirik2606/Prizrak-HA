@@ -106,6 +106,18 @@ final class RakApiProfiles {
         return candidate;
     }
 
+    // QR v2 is also an address discovery mechanism for a previously approved identity.
+    // The invitation is not consumed and no new key is created when both identities match.
+    static synchronized boolean updateFromInvitation(Context context,RakApiIdentity.Invitation invitation,
+                                                      java.util.function.BooleanSupplier valid)throws Exception{
+        RakApiIdentity.Profile old=read(context,ACTIVE);
+        if(old==null||!old.serverId.equals(invitation.serverId))return false;
+        if(!old.spki.equals(invitation.spki))throw new GeneralSecurityException("Server key changed");
+        try{
+            editAddresses(context,invitation.local,invitation.external,valid);
+            return true;
+        }finally{invitation.discard();}
+    }
     static void checkAddress(Context context,RakApiIdentity.Profile profile,String origin,boolean external)throws Exception {
         if(profile==null||origin==null||origin.isEmpty())throw new IllegalArgumentException("Address missing");
         try(RakApiSession session=RakApiSession.connectAt(context,profile,origin,external)){session.capabilities();session.finish();}

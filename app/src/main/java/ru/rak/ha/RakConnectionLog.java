@@ -54,12 +54,15 @@ final class RakConnectionLog {
     static ErrorClass classify(Throwable e) {
         if(e==null)return ErrorClass.NONE;
         for(Throwable t=e;t!=null;t=t.getCause()){
+            if(t instanceof java.security.cert.CertificateException||t instanceof javax.net.ssl.SSLPeerUnverifiedException)return ErrorClass.CERTIFICATE;
+            if(t==t.getCause())break;
+        }
+        for(Throwable t=e;t!=null;t=t.getCause()){
             if(t instanceof java.net.UnknownHostException)return ErrorClass.DNS;
             if(t instanceof java.net.ConnectException)return ErrorClass.TCP;
             if(t instanceof java.net.NoRouteToHostException)return ErrorClass.NO_ROUTE;
             if(t instanceof java.net.SocketTimeoutException || t instanceof java.util.concurrent.TimeoutException)return ErrorClass.TIMEOUT;
             if(t instanceof javax.net.ssl.SSLException)return ErrorClass.TLS;
-            if(t instanceof java.security.cert.CertificateException)return ErrorClass.CERTIFICATE;
             if(t instanceof java.security.GeneralSecurityException||t instanceof SecurityException)return ErrorClass.SECURITY;
             if(t instanceof java.net.ProtocolException)return ErrorClass.PROTOCOL;
             if(t instanceof InterruptedException)return ErrorClass.INTERRUPTED;
@@ -98,7 +101,7 @@ final class RakConnectionLog {
                 case PAIR_BEGIN:case PAIR_PROVE:label="Не удалось выполнить сопряжение";break;
                 default:label="Не удалось подключиться к RAK HA";
             }
-            return error==ErrorClass.TIMEOUT?label+" · тайм-аут":label;
+            return error==ErrorClass.TIMEOUT?label+" · тайм-аут":error==ErrorClass.CERTIFICATE?label+" · сертификат отклонён":label;
         }
     }
     static Diagnostic diagnostic(Throwable e){for(Throwable t=e;t!=null;t=t.getCause()){for(Throwable x:t.getSuppressed())if(x instanceof Diagnostic)return (Diagnostic)x;if(t==t.getCause())break;}return null;}
