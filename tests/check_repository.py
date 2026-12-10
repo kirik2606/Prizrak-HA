@@ -296,3 +296,19 @@ assert 'a.banner("Команда RAK HA",result,false)' not in cloud
 
 assert 'addSpacedButton(a(),body,b)' in scenario_ui
 assert 'RakScenarioScreen.addSpacedButton(a,p,b)' in (java / 'RakScenarioEditor.java').read_text()
+
+# 1.0.4 dynamic catalog: primitive rendering only and explicit operation boundaries.
+schema = (java / "RakScenarioSchema.java").read_text()
+dynamic = (java / "RakDynamicScenarioEditor.java").read_text()
+api_session = (java / "RakApiSession.java").read_text()
+assert 'scenario_schema_version' in schema and 'if(!caps.has("scenario_schema_version"))return LEGACY' in schema
+assert 'RakDynamicScenarioEditor' in scenario_ui and 'legacyForm()' in scenario_ui
+for operation in ("schema", "create_dynamic", "get_dynamic", "copy_dynamic", "enable_dynamic"):
+    assert '"scenario.' + operation + '"' in api_session
+for action in ("start", "stop", "guard_on", "guard_off", "notify"):
+    assert '"' + action + '"' not in dynamic
+assert "fresh(s,current)" in scenario_ui and "requireUnchanged" in scenario_ui
+assert "warning.equals(fresh.warning" in scenario_ui
+assert "scenario.create_dynamic" not in dynamic and "call_service" not in dynamic
+for pin in ("1d17b0d6d128794a404c3bf2a52192df861ed591", "90b400e1dd9323e737dd7beaee80e64a1cf17a7e", "887bac8207b8a9d209a99b98f14d6640425d934a", "55a08accf592d85ddf173853625cd6b7f215cf37", "ee5c681fa6ee629c68d3a5b2b4f2540f0ac4a219"):
+    assert pin in workflow

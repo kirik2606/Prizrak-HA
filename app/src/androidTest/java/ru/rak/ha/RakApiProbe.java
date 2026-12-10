@@ -185,6 +185,16 @@ public final class RakApiProbe extends Instrumentation {
                         require(refused);
                     }
                 }
+            } else if ("dynamic_restricted".equals(mode)) {
+                RakDynamicScenarioChecks.restricted(context);
+            } else if ("dynamic_wire".equals(mode)) {
+                RakDynamicScenarioChecks.wire(context);
+            } else if ("dynamic_ui".equals(mode)) {
+                RakDynamicScenarioChecks.ui(this,context);
+            } else if ("schema_mode".equals(mode)) {
+                try(RakApiSession s=RakApiSession.connect(context,RakApiProfiles.active(context))){
+                    require(RakScenarioSchema.mode(s.capabilities())==("1.0.4".equals(args.getString("server"))?RakScenarioSchema.DYNAMIC:RakScenarioSchema.LEGACY));
+                }
             } else if ("scenarios".equals(mode)) {
                 RakApiIdentity.Profile profile = RakApiProfiles.active(context);
                 local(profile);

@@ -133,6 +133,22 @@ final class RakApiSession implements AutoCloseable {
         return call("command.status", new JSONObject().put("action", action(action)).put("attempt_id", RakApiWire.uuid(attemptId)));
     }
 
+    RakScenarioSchema scenarioSchema() throws Exception { return new RakScenarioSchema(call("scenario.schema", null)); }
+    JSONObject scenarioDynamic(String id) throws Exception {
+        return call("scenario.get_dynamic", new JSONObject().put("scenario_id", RakApiWire.uuid(id)));
+    }
+    JSONObject createDynamic(JSONObject spec, RakScenarioSchema schema, boolean confirmed) throws Exception {
+        requireConfirmation(confirmed);schema.validate(spec,true);
+        return call("scenario.create_dynamic",new JSONObject().put("spec",spec));
+    }
+    JSONObject copyDynamic(String id,String name,RakScenarioSchema schema,boolean confirmed) throws Exception {
+        requireConfirmation(confirmed);schema.validateValue(schema.name,name,new JSONObject(),true);
+        return call("scenario.copy_dynamic",new JSONObject().put("scenario_id",RakApiWire.uuid(id)).put("name",name));
+    }
+    JSONObject enableDynamic(String id,boolean confirmed) throws Exception {
+        requireConfirmation(confirmed);
+        return call("scenario.enable_dynamic",new JSONObject().put("scenario_id",RakApiWire.uuid(id)));
+    }
     JSONObject scenarios() throws Exception { return call("scenario.list", null); }
     JSONObject scenario(String id) throws Exception {
         return call("scenario.get", new JSONObject().put("scenario_id", RakApiWire.uuid(id)));
