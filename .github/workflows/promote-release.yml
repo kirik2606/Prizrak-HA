@@ -1,0 +1,60 @@
+name: Promote approved RAK HA release
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Approved APK version (without v)"
+        required: true
+        type: string
+      commit:
+        description: "Full tested main commit SHA (40 hex)"
+        required: true
+        type: string
+      apk_sha256:
+        description: "SHA-256 of the manually tested signed APK (64 hex)"
+        required: true
+        type: string
+permissions:
+  contents: read
+concurrency:
+  group: rak-ci-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  promote:
+    if: >-
+      github.repository == 'kirik2606/RAK-HA' &&
+      github.ref == 'refs/heads/main' &&
+      github.event_name == 'workflow_dispatch' &&
+      github.actor == 'kirik2606' &&
+      github.triggering_actor == 'kirik2606'
+    permissions:
+      contents: write
+      actions: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Check approval, candidate workflow, exact APK and permanent certificate
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RAK_TRIGGERING_ACTOR: ${{ github.triggering_actor }}
+        run: |
+          set -euo pipefail
+          if [ ! -d "$ANDROID_HOME/build-tools/35.0.0" ]; then
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'build-tools;35.0.0'
+          fi
+          python3 tests/release_policy.py promote
+  refuse-unapproved:
+    if: >-
+      github.repository != 'kirik2606/RAK-HA' ||
+      github.ref != 'refs/heads/main' ||
+      github.event_name != 'workflow_dispatch' ||
+      github.actor != 'kirik2606' ||
+      github.triggering_actor != 'kirik2606'
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          echo 'Only the repository owner may manually approve an exact candidate on main.'
+          exit 1

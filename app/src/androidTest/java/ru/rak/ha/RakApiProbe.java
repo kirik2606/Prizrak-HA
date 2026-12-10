@@ -13,7 +13,7 @@ import java.time.Instant;
 public final class RakApiProbe extends Instrumentation {
     private Bundle args;
     private String localOrigin, alternateOrigin, unavailableOrigin;
-    private static final String EXTERNAL="https://127.0.0.1:18443", HTTP_ERROR="https://127.0.0.1:18444";
+    private static final String EXTERNAL="https://10.0.2.2:18443", HTTP_ERROR="https://10.0.2.2:18444";
     @Override public void onCreate(Bundle arguments) {
         super.onCreate(arguments);
         args = arguments;
@@ -530,7 +530,7 @@ public final class RakApiProbe extends Instrumentation {
                         if(!"FAILED".equals(e.optString("code"))&&!"FORBIDDEN".equals(e.optString("code"))&&e.optInt("http_status")<400)continue;
                         String route=e.getString("route");
                         if(!"local".equals(route)&&!"external".equals(route))continue;
-                        safe.append(route).append("_").append(RakConnectionLog.Stage.valueOf(e.getString("stage")).name()).append("_").append(RakConnectionLog.ErrorClass.valueOf(e.getString("exception_code")).name()).append("_").append(e.optInt("http_status")).append(";");
+                        safe.append(route).append("_").append(RakConnectionLog.Stage.valueOf(e.getString("stage")).name()).append("_").append(RakConnectionLog.ErrorClass.valueOf(e.getString("exception_code")).name()).append("_").append(e.optString("exception_class","Unknown")).append("_HTTP").append(e.optInt("http_status")).append("_MS").append(e.optLong("stage_ms")).append(";");
                     }
                     if(safe.length()>0)failureCode+="_"+safe;
                 }catch(Exception ignored){}

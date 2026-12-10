@@ -29,7 +29,7 @@ jobs:
             exit 0
           fi
           tags="$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[].tag_name')"
-          if grep -Fxq 'v5.0.0' <<< "$tags"; then
+          if grep -Fxq 'v5.0.0' <<< "$tags" || grep -Fxq "v5.0.0-rc-$GITHUB_SHA" <<< "$tags"; then
             echo "publish=false" >> "$GITHUB_OUTPUT"
             echo "Release v5.0.0 already exists; no signing or publication will be performed."
           elif [ "$GITHUB_EVENT_NAME" = 'workflow_dispatch' ]; then
@@ -73,12 +73,17 @@ jobs:
         with:
           name: rak-release-unsigned-${{ github.run_id }}
           path: ${{ runner.temp }}/rak-build/release
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: rak-upgrade-inputs-${{ github.run_id }}
+          path: ${{ runner.temp }}/rak-build/upgrade
       - name: Verify the exact tested unsigned APK and notices
         run: |
           set -euo pipefail
           cd "$RUNNER_TEMP/rak-build/release"
           sha256sum --check SHA256SUMS
           test "$(cat source-sha)" = "$GITHUB_SHA"
+          (cd "$RUNNER_TEMP/rak-build/upgrade"; sha256sum --check SHA256SUMS; test "$(cat source-sha)" = "$GITHUB_SHA")
           cp RAK-HA-v5.0.0-licenses.md RAK-HA-v5.0.0-sbom.json "$GITHUB_WORKSPACE/"
           if [ ! -d "$ANDROID_HOME/build-tools/35.0.0" ]; then
             "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'build-tools;35.0.0'
@@ -99,11 +104,11 @@ jobs:
           unset SIGNING_PW
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs RAK-HA-v5.0.0.apk | tee "$RUNNER_TEMP/rak-cert.txt"
           grep -qi '0dc7a026cbf77b4f229e4c8c3eb811d2df7fc4e97e7e809f413b1baf6186d3ef' "$RUNNER_TEMP/rak-cert.txt"
-      - name: Publish signed APK to GitHub Releases
+      - name: Publish immutable manual-test pre-release (never stable)
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create v5.0.0 RAK-HA-v5.0.0.apk RAK-HA-v5.0.0-licenses.md RAK-HA-v5.0.0-sbom.json --title 'RAK HA v5.0.0' --notes 'RAK HA 5.0.0: HTTPS JSON API v2, Integration 2.0.0, QR v2, миграция ключей и адресов, приоритет локального HTTPS, диагностика и динамические сценарии.' --target "$GITHUB_SHA" --latest
+          python3 tests/release_policy.py candidate --version 5.0.0 --previous "$RUNNER_TEMP/rak-build/upgrade/previous.apk"
   safety-and-lint:
     needs: release-needed
     runs-on: ubuntu-latest
@@ -127,6 +132,8 @@ jobs:
           bash tests/test_gradle_ci.sh
           python3 tests/test_ci_scope.py
           python3 tests/check_repository.py
+          python3 tests/synthetic_press_log.py
+          python3 tests/test_release_policy.py
           mkdir -p "$RUNNER_TEMP/rak-tests"
           javac -d "$RUNNER_TEMP/rak-tests" app/src/main/java/ru/rak/ha/{VehicleSafety,SmsAddress,SmsDisplay,PinPolicy,UpdatePolicy,SmsSenderName,LinkStatus}.java tests/SafetyChecks.java
           java -cp "$RUNNER_TEMP/rak-tests" ru.rak.ha.SafetyChecks
@@ -402,6 +409,11 @@ jobs:
           mkdir -p "$config_dir/custom_components"
           cp -R isolated-integration/custom_components/rak_ha "$config_dir/custom_components/"
           cp -R isolated-integration/research/foundation/fixture "$config_dir/custom_components/prizrak"
+          # Overlay only the disposable synthetic source, never the pinned RAK HA Integration.
+          cp tests/android_synthetic_button.py "$config_dir/custom_components/prizrak/button.py"
+          cp tests/synthetic_press_log.py "$config_dir/custom_components/prizrak/synthetic_press_log.py"
+          touch "$config_dir/rak-synthetic-presses.log"
+          echo "RAK_SYNTHETIC_PRESS_LOG=$config_dir/rak-synthetic-presses.log" >> "$GITHUB_ENV"
           docker run -d --name rak-ha-foundation-lab --network host -v "$config_dir:/config" ghcr.io/home-assistant/home-assistant:2026.12.0
       - uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
         with:

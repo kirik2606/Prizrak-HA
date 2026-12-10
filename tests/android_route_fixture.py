@@ -46,6 +46,11 @@ class Proxy(BaseHTTPRequestHandler):
             else:
                 self.send_response(response.status)
             print('proxy status', response.status, flush=True)
+            # The disposable HTTP/1.0 frontend closes after each response. Declare
+            # that explicitly so a client cannot reuse a socket already being closed.
+            # Keep each POST one-shot; no retry or TLS relaxation is involved.
+            self.send_header("Connection", "close")
+            self.close_connection = True
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(data)))
             self.end_headers()

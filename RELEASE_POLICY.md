@@ -1,11 +1,23 @@
-# Release policy
+# Правила выпусков RAK HA после 5.0.0
 
-The existing v5.0.0 release is exempt. Starting with the next release, including patch releases, the following process is mandatory.
+Действует для всех следующих версий, включая исправления и патчи. Уже выпущенная v5.0.0 — исключение; не менять её тег, APK, подпись, историю или статус. Согласие на реализацию не означает согласие на стабильную публикацию.
 
-1. Pass all required CI checks without weakening tests or security.
-2. Publish a GitHub pre-release via CI with the signed APK and a ZIP containing that APK, for manual download and installation. Preserve the official signing identity and upgrade compatibility.
-3. Wait for explicit approval from the repository owner after manual testing. Silence or successful CI is not approval.
-4. If changes are needed, repeat CI and publish a new pre-release. Approval must identify the exact tested commit and APK SHA-256; changes invalidate approval.
-5. Publish the stable release only through the normal CI workflow, after approval and all required checks. Promote the exact approved APK, verifying its digest and signing identity.
+## 1. Кандидат
 
-CI implementation requirement: enforce a fail-closed owner approval gate before stable publication for versions after 5.0.0. Do not bypass it with manual releases. Keep release permissions restricted and verify that the approval applies to the exact candidate. Until this gate is implemented and validated, do not publish subsequent stable releases.
+- Поддерживать только актуальную опубликованную стабильную RAK HA Integration, проверять её тег/контракт/SHA; заменять pin, не добавлять прошлые серверные конфигурации. Старый Android не обязан подключаться к новой Integration. Подписанное обновление с предыдущего официального APK проверяет установку и сохранение данных/ключей; это не обратная совместимость протокола.
+- Обновить versionName/versionCode, CHANGELOG, релизный workflow, точный previous APK URL/SHA256 и тест обновления. Проверять официальный latest stable, а не случайный старый APK. Версию не повышать для одних правил, CI или документации.
+- Все обязательные CI-гейты, включая историю секретов, dependency review на PR, safety/Lint, Integration API29/35 и signed-upgrade API29/35, должны пройти на точном коде. Local — настоящий не-loopback IPv4; external — HTTPS с доверенным CA. Сохранять TLS, авторизацию, запрет повтора POST/команд, реальные серверные разрешения, проверку счётчика синтетических команд, миграцию и диагностику. Реальные автомобили не использовать. Серверный репозиторий не менять без отдельного поручения.
+- Если CI упал, сначала изучить журнал, локализовать причину, внести обоснованное исправление и проверку. Не делать слепых rerun, не отключать обязательные тесты, не снижать защиту. Исправление нестабильного fixture допустимо при сохранении проверяемой гарантии; независимый append-only синтетический журнал не сбрасывать. Не создавать почасовые проверки/фоновые задачи без просьбы владельца.
+- После слияния в main штатный Build Android APK выпускает только GitHub pre-release с уникальным тегом `v<version>-rc-<полный SHA main>`, подписанным APK, ZIP с тем же APK, лицензиями, SBOM и JSON-манифестом кандидата (commit, run, attempt, предыдущий стабильный APK и SHA-256 всех файлов). Не заменять уже опубликованный кандидат. Приложение получает только stable через releases/latest; prerelease не предлагается автоматически.
+
+## 2. Ручная проверка владельцем
+
+Предоставить владельцу ссылки на pre-release, APK/ZIP, точный commit, SHA-256 APK и CI. Дождаться явного подтверждения именно этого кандидата после установки/проверки на телефоне. Молчание, «продолжай разработку», успешный CI или прежнее согласование не являются одобрением стабильного выпуска. Автоматизация/агент не может одобрить кандидата за владельца.
+
+Владелец вручную запускает Actions → **Promote approved RAK HA release** → Run workflow (ветка main) и вводит version, commit, apk_sha256 проверенного кандидата. Это действие является явным подтверждением. При изменении main, APK, версии, предыдущего стабильного релиза или контрольной суммы требуется новый кандидат и новое подтверждение. Исправления после ручной проверки не заменяют одобренный APK.
+
+## 3. Стабильная публикация
+
+Только workflow promote-release.yml, вручную инициированный kirik2606 из main. Он проверяет exact main SHA, тег/статус prerelease, успешный исходный CI и все обязательные jobs, манифест, точный SHA-256 APK/ZIP/лицензий/SBOM, соответствие ZIP и APK, предыдущий stable, постоянную подпись. Затем публикует стабильный тег `v<version>` на том же коммите с теми же файлами, без компиляции и повторной подписи. Никаких ручных gh release create/edit, обхода gate, создания stable из другого бинарника или замены существующего релиза. При любом несоответствии — отказ без stable. После подтверждения фактического GitHub Release сообщить владельцу ссылку на APK; до этого не называть его опубликованным.
+
+Если workflow/права не позволяют выполнить условия, выпуск блокируется. Правила не запрещают разработку и CI до ручного подтверждения, только stable-публикацию.

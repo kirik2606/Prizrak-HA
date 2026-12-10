@@ -335,3 +335,16 @@ assert "/api/rak_ha/v2/" in wire and "/api/rak_ha/v1/" not in wire
 assert "SSLEngine" not in transport and "newWebSocket" not in transport and "X-RAK-Session" in transport
 assert "retryOnConnectionFailure(false)" in transport and "followRedirects(false)" in transport
 assert 'json.getInt("pairing_version") != 2' in identity
+
+# The owner approval path is mandatory for every new stable release.
+promotion = (root / ".github/workflows/promote-release.yml").read_text()
+policy = (root / "tests/release_policy.py").read_text()
+assert "tests/release_policy.py candidate" in workflow
+assert "gh release create" not in workflow
+assert "tests/test_release_policy.py" in workflow
+assert "workflow_dispatch:" in promotion and "apk_sha256:" in promotion and "commit:" in promotion
+assert "github.actor == 'kirik2606'" in promotion and "github.triggering_actor == 'kirik2606'" in promotion
+assert "PRIZRAK_SIGNING" not in promotion and "assembleRelease" not in promotion
+assert "tests/release_policy.py promote" in promotion
+assert '"--prerelease", "--latest=false"' in policy
+assert '"--latest"' in policy and 'validate_approval' in policy and 'validate_jobs' in policy

@@ -13,6 +13,10 @@ cleanup() {
   fi
   if (( status != 0 )); then
     echo "Isolated Android API tests failed (exit $status)"
+    # Inspect only state/resource counters; no environment, credentials, or HA payloads.
+    docker inspect --format 'HA state: {{.State.Status}}, exit={{.State.ExitCode}}, OOM={{.State.OOMKilled}}, restarts={{.RestartCount}}' rak-ha-foundation-lab || true
+    docker stats --no-stream --format 'HA resource usage: {{.MemUsage}}; CPU {{.CPUPerc}}' rak-ha-foundation-lab || true
+    free -m || true
     adb logcat -b crash -d -v threadtime || true
     if [[ -f "$RUNNER_TEMP/rak-route/fixture.log" ]]; then
       tail -n 40 "$RUNNER_TEMP/rak-route/fixture.log"
@@ -26,11 +30,9 @@ trap cleanup EXIT
 bash tests/test_visual_smoke.sh
 adb shell am force-stop ru.rak.ha
 adb shell pm clear ru.rak.ha | grep -Fxq Success
-# Only the disposable external proxy and HTTP-status fixtures use adb reverse.
-# The local Integration listener must be reached by its actual IPv4 address.
-for port in 18443 18444 18445 18446 18447 18448 18449; do
-  adb reverse tcp:$port tcp:$port
-done
+# The emulator reaches the disposable HTTPS fixtures through its 10.0.2.2 host alias.
+# Only the supplemental changed-address check uses adb reverse; the primary local route
+# must be reached by the actual non-loopback Integration IPv4 address.
 rm -f "$RUNNER_TEMP/rak-route/local-origin" "$RUNNER_TEMP/rak-route/alternate-port"
 python -u tests/android_route_fixture.py "$RUNNER_TEMP/rak-route" >"$RUNNER_TEMP/rak-route/fixture.log" 2>&1 &
 route_pid=$!
