@@ -29,9 +29,9 @@ jobs:
             exit 0
           fi
           tags="$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[].tag_name')"
-          if grep -Fxq 'v5.0.0' <<< "$tags"; then
+          if grep -Fxq 'v5.1.0' <<< "$tags"; then
             echo "publish=false" >> "$GITHUB_OUTPUT"
-            echo "Release v5.0.0 already exists; no signing or publication will be performed."
+            echo "Release v5.1.0 already exists; no signing or publication will be performed."
           elif [ "$GITHUB_EVENT_NAME" = 'workflow_dispatch' ]; then
             echo 'publish=true' >> "$GITHUB_OUTPUT"
           else
@@ -56,7 +56,7 @@ jobs:
         id: scope
         env:
           RAK_PUBLISH: ${{ steps.release.outputs.publish }}
-          RAK_UPGRADE_PR: ${{ github.repository == 'kirik2606/RAK-HA' && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == 'kirik2606/RAK-HA' && github.event.pull_request.head.ref == 'release/5.0.0' && github.event.pull_request.base.ref == 'main' }}
+          RAK_UPGRADE_PR: ${{ github.repository == 'kirik2606/RAK-HA' && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == 'kirik2606/RAK-HA' && github.event.pull_request.head.ref == 'release/5.1.0' && github.event.pull_request.base.ref == 'main' }}
         run: python3 tests/ci_scope.py
   build:
     needs: [release-needed, history-secrets, safety-and-lint, android-api-v2, signed-upgrade]
@@ -79,9 +79,9 @@ jobs:
           cd "$RUNNER_TEMP/rak-build/release"
           sha256sum --check SHA256SUMS
           test "$(cat source-sha)" = "$GITHUB_SHA"
-          cp RAK-HA-v5.0.0-licenses.md RAK-HA-v5.0.0-sbom.json "$GITHUB_WORKSPACE/"
-          if [ ! -d "$ANDROID_HOME/build-tools/35.0.0" ]; then
-            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'build-tools;35.0.0'
+          cp RAK-HA-v5.1.0-licenses.md RAK-HA-v5.1.0-sbom.json "$GITHUB_WORKSPACE/"
+          if [ ! -d "$ANDROID_HOME/build-tools/36.0.0" ]; then
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'build-tools;36.0.0'
           fi
       - name: Sign release APK with permanent key
         env:
@@ -94,16 +94,16 @@ jobs:
           export SIGNING_PW="${SIGNING_SECRET%%:*}"
           printf '%s' "${SIGNING_SECRET#*:}" | base64 --decode > "$ks"
           unset SIGNING_SECRET
-          "$ANDROID_HOME/build-tools/35.0.0/zipalign" -f -p 4 "$RUNNER_TEMP/rak-build/release/candidate.apk" "$RUNNER_TEMP/rak-aligned.apk"
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" sign --ks "$ks" --ks-type PKCS12 --ks-key-alias prizrak --ks-pass env:SIGNING_PW --key-pass env:SIGNING_PW --out RAK-HA-v5.0.0.apk "$RUNNER_TEMP/rak-aligned.apk"
+          "$ANDROID_HOME/build-tools/36.0.0/zipalign" -f -p 4 "$RUNNER_TEMP/rak-build/release/candidate.apk" "$RUNNER_TEMP/rak-aligned.apk"
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" sign --ks "$ks" --ks-type PKCS12 --ks-key-alias prizrak --ks-pass env:SIGNING_PW --key-pass env:SIGNING_PW --out RAK-HA-v5.1.0.apk "$RUNNER_TEMP/rak-aligned.apk"
           unset SIGNING_PW
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs RAK-HA-v5.0.0.apk | tee "$RUNNER_TEMP/rak-cert.txt"
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose --print-certs RAK-HA-v5.1.0.apk | tee "$RUNNER_TEMP/rak-cert.txt"
           grep -qi '0dc7a026cbf77b4f229e4c8c3eb811d2df7fc4e97e7e809f413b1baf6186d3ef' "$RUNNER_TEMP/rak-cert.txt"
       - name: Publish signed APK to GitHub Releases
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create v5.0.0 RAK-HA-v5.0.0.apk RAK-HA-v5.0.0-licenses.md RAK-HA-v5.0.0-sbom.json --title 'RAK HA v5.0.0' --notes 'RAK HA 5.0.0: HTTPS JSON API v2, Integration 2.0.0, QR v2, миграция ключей и адресов, приоритет локального HTTPS, диагностика и динамические сценарии.' --target "$GITHUB_SHA" --latest
+          gh release create v5.1.0 RAK-HA-v5.1.0.apk RAK-HA-v5.1.0-licenses.md RAK-HA-v5.1.0-sbom.json --title 'RAK HA v5.1.0' --notes 'RAK HA 5.1.0: Android 17 (SDK 37), разрешение локальной сети, новые настройки Home Assistant и QR-подтверждение, адаптация системных отступов. Integration 2.0.0 без изменений.' --target "$GITHUB_SHA" --latest
   safety-and-lint:
     needs: release-needed
     runs-on: ubuntu-latest
@@ -118,7 +118,7 @@ jobs:
           java-version: '17'
       - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
         with:
-          gradle-version: '8.9'
+          gradle-version: '9.3.1'
           cache-read-only: ${{ github.ref != 'refs/heads/main' }}
           cache-cleanup: on-success
       - name: Offline safety checks
@@ -140,8 +140,8 @@ jobs:
         run: bash tests/prepare_android_route_fixture.sh
       - name: Android static analysis and unsigned release build
         run: |
-          if [ ! -d "$ANDROID_HOME/platforms/android-35" ]; then
-            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-35' 'build-tools;35.0.0'
+          if [ ! -d "$ANDROID_HOME/platforms/android-37" ] || [ ! -d "$ANDROID_HOME/build-tools/36.0.0" ]; then
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-37' 'build-tools;36.0.0'
           fi
           set -euo pipefail
           if [[ "${{ needs.release-needed.outputs.scope }}" != docs ]]; then
@@ -181,7 +181,7 @@ jobs:
           report = root / "app/build/generated/dependencyNotices/assets/DEPENDENCY_NOTICES.md"
           bom = json.loads((root / "app/build/reports/rak/sbom.json").read_text())
           assert bom["bomFormat"] == "CycloneDX" and bom["components"]
-          assert bom["metadata"]["component"]["version"] == "5.0.0"
+          assert bom["metadata"]["component"]["version"] == "5.1.0"
           assert "REVIEW REQUIRED" not in report.read_text()
           with zipfile.ZipFile("app/build/outputs/apk/release/app-release-unsigned.apk") as apk:
               assert apk.read("assets/DEPENDENCY_NOTICES.md") == report.read_bytes()
@@ -189,8 +189,8 @@ jobs:
                   assert apk.read("assets/" + name) == (root / name).read_bytes()
           print("Verified dependency notices in APK and SBOM:", len(bom["components"]), "components")
           PY
-          cp app/build/generated/dependencyNotices/assets/DEPENDENCY_NOTICES.md RAK-HA-v5.0.0-licenses.md
-          cp app/build/reports/rak/sbom.json RAK-HA-v5.0.0-sbom.json
+          cp app/build/generated/dependencyNotices/assets/DEPENDENCY_NOTICES.md RAK-HA-v5.1.0-licenses.md
+          cp app/build/reports/rak/sbom.json RAK-HA-v5.1.0-sbom.json
       - name: Audit resolved dependencies against OSV (advisory)
         continue-on-error: true
         run: python3 tests/audit_dependencies.py app/build/reports/rak/sbom.json
@@ -200,9 +200,9 @@ jobs:
           out="$RUNNER_TEMP/rak-build/release"
           mkdir -p "$out"
           cp app/build/outputs/apk/release/app-release-unsigned.apk "$out/candidate.apk"
-          cp RAK-HA-v5.0.0-licenses.md RAK-HA-v5.0.0-sbom.json "$out/"
+          cp RAK-HA-v5.1.0-licenses.md RAK-HA-v5.1.0-sbom.json "$out/"
           printf '%s\n' "$GITHUB_SHA" > "$out/source-sha"
-          (cd "$out"; sha256sum candidate.apk RAK-HA-v5.0.0-licenses.md RAK-HA-v5.0.0-sbom.json source-sha > SHA256SUMS)
+          (cd "$out"; sha256sum candidate.apk RAK-HA-v5.1.0-licenses.md RAK-HA-v5.1.0-sbom.json source-sha > SHA256SUMS)
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: rak-release-unsigned-${{ github.run_id }}
@@ -232,8 +232,8 @@ jobs:
           mapfile -t probes < <(find app/build/outputs/apk/androidTest/release -name '*.apk' -type f)
           test "${#probes[@]}" -eq 1
           cp "${probes[0]}" "$upgrade/probe-unsigned.apk"
-          curl --fail --location --silent --show-error --output "$upgrade/previous.apk" 'https://github.com/kirik2606/RAK-HA/releases/download/v4.7.4/RAK-HA-v4.7.4.apk'
-          echo "b8b2dcd550ffd19e5070582e0d4ed18e21e0fd2bcce3c0ccfb33e774bc7008b1  $upgrade/previous.apk" | sha256sum --check
+          curl --fail --location --silent --show-error --output "$upgrade/previous.apk" 'https://github.com/kirik2606/RAK-HA/releases/download/v5.0.0/RAK-HA-v5.0.0.apk'
+          echo "dc427309d3f18dc120f204d5a2142a1eba37f13fd50c043318c2474d29b1174e  $upgrade/previous.apk" | sha256sum --check
           printf '%s\n' "$GITHUB_SHA" > "$upgrade/source-sha"
           (cd "$upgrade"; sha256sum probe-unsigned.apk previous.apk source-sha > SHA256SUMS)
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
@@ -330,12 +330,12 @@ jobs:
           java-version: '17'
       - name: Check Android SDK
         run: |
-          if [ ! -d "$ANDROID_HOME/platforms/android-35" ]; then
-            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-35' 'build-tools;35.0.0'
+          if [ ! -d "$ANDROID_HOME/platforms/android-37" ] || [ ! -d "$ANDROID_HOME/build-tools/36.0.0" ]; then
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-37' 'build-tools;36.0.0'
           fi
       - uses: gradle/actions/dependency-submission@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
         with:
-          gradle-version: '8.9'
+          gradle-version: '9.3.1'
           cache-disabled: true
           dependency-graph: generate-and-submit
           dependency-graph-include-configurations: 'releaseRuntimeClasspath'
@@ -357,6 +357,12 @@ jobs:
             server: '2.0.0'
             revision: b674605f80b82f39d9d4a29dd659cd5e20c7a61f
           - api: 35
+            server: '2.0.0'
+            revision: b674605f80b82f39d9d4a29dd659cd5e20c7a61f
+          - api: 36
+            server: '2.0.0'
+            revision: b674605f80b82f39d9d4a29dd659cd5e20c7a61f
+          - api: 37
             server: '2.0.0'
             revision: b674605f80b82f39d9d4a29dd659cd5e20c7a61f
     steps:
@@ -431,14 +437,14 @@ jobs:
       (needs.release-needed.outputs.publish == 'true' ||
        (github.event_name == 'pull_request' &&
         github.event.pull_request.head.repo.full_name == 'kirik2606/RAK-HA' &&
-        github.event.pull_request.head.ref == 'release/5.0.0' &&
+        github.event.pull_request.head.ref == 'release/5.1.0' &&
         github.event.pull_request.base.ref == 'main'))
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        api: [29, 35]
+        api: [29, 35, 36, 37]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -458,9 +464,9 @@ jobs:
             (cd "$RUNNER_TEMP/rak-build/$kind"; sha256sum --check SHA256SUMS; test "$(cat source-sha)" = "$GITHUB_SHA")
           done
           cp "$RUNNER_TEMP/rak-build/upgrade/previous.apk" "$RUNNER_TEMP/rak-previous.apk"
-          echo "b8b2dcd550ffd19e5070582e0d4ed18e21e0fd2bcce3c0ccfb33e774bc7008b1  $RUNNER_TEMP/rak-previous.apk" | sha256sum --check
-          if [ ! -d "$ANDROID_HOME/build-tools/35.0.0" ]; then
-            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'build-tools;35.0.0'
+          echo "dc427309d3f18dc120f204d5a2142a1eba37f13fd50c043318c2474d29b1174e  $RUNNER_TEMP/rak-previous.apk" | sha256sum --check
+          if [ ! -d "$ANDROID_HOME/build-tools/36.0.0" ]; then
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'build-tools;36.0.0'
           fi
       - name: Sign ephemeral APKs without publishing or exporting the key
         env:
@@ -474,7 +480,7 @@ jobs:
           export SIGNING_PW="${SIGNING_SECRET%%:*}"
           printf '%s' "${SIGNING_SECRET#*:}" | base64 --decode > "$ks"
           unset SIGNING_SECRET
-          tools="$ANDROID_HOME/build-tools/35.0.0"
+          tools="$ANDROID_HOME/build-tools/36.0.0"
           sign() {
             "$tools/zipalign" -f -p 4 "$1" "$RUNNER_TEMP/rak-aligned.apk"
             "$tools/apksigner" sign --ks "$ks" --ks-type PKCS12 --ks-key-alias prizrak --ks-pass env:SIGNING_PW --key-pass env:SIGNING_PW --out "$2" "$RUNNER_TEMP/rak-aligned.apk"
@@ -513,7 +519,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        api: [29, 35]
+        api: [29, 35, 36, 37]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:

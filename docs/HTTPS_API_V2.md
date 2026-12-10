@@ -4,6 +4,7 @@
 
 ## Маршруты и доверие
 
+- На Android 17 (target SDK 37+) прямой локальный маршрут требует ACCESS_LOCAL_NETWORK. Отказ фиксируется как LAN_PERMISSION/DENIED до сессии; внешнее подключение возможно по прежним правилам fallback. Ни сканирование сети, ни ослабление TLS не используются.
 - Local: QR v2 предоставляет HTTPS IPv4:port standalone listener; порт не фиксируется. OkHttp с route-scoped X509TrustManager, сравнение DER SPKI P-256, срок/самоподпись, штатный hostname/IP SAN, TLS 1.3.
 - External: HTTPS origin существующего HA reverse proxy, системные CA и hostname, затем server.info (api_version 2 и server_id). Если TLS завершён на прокси, HTTP hop к HA находится внутри доверенной зоны; для сквозного шифрования использовать HTTPS upstream с проверкой сертификата.
 - Предпочитать local. Переход на external разрешён только при DNS/TCP/route timeout до установления TCP/TLS и создания session, без перехода при HTTP/TLS/API/auth отказах.

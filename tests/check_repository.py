@@ -313,7 +313,7 @@ assert "warning.equals(fresh.warning" in scenario_ui
 assert "scenario.create_dynamic" not in dynamic and "call_service" not in dynamic
 for obsolete in ("1.0.0", "1.0.1", "1.0.2", "1.0.3", "1.0.4", "1.0.5", "1.0.6"):
     assert "server: '" + obsolete + "'" not in workflow
-assert workflow.count("server: '2.0.0'") == 2
+assert workflow.count("server: '2.0.0'") == 4
 
 # 4.7.4: offline export, route isolation and secret-free diagnostics.
 connection_log=(java/"RakConnectionLog.java").read_text()
@@ -335,3 +335,19 @@ assert "/api/rak_ha/v2/" in wire and "/api/rak_ha/v1/" not in wire
 assert "SSLEngine" not in transport and "newWebSocket" not in transport and "X-RAK-Session" in transport
 assert "retryOnConnectionFailure(false)" in transport and "followRedirects(false)" in transport
 assert 'json.getInt("pairing_version") != 2' in identity
+
+
+# 5.1: LAN permission is checked before a session; no server or security downgrade.
+assert "compileSdk 37" in gradle and "targetSdk 37" in gradle and "minSdk 29" in gradle
+assert "android.permission.ACCESS_LOCAL_NETWORK" in (app/"src/main/AndroidManifest.xml").read_text()
+assert "RakLanPermission.REQUEST" in main and "requestPermissions" in pair_settings
+assert "trace.localPermissionMissing()" in transport and "trace.begin(LAN_PERMISSION)" in transport
+assert "local_network_permission" in connection_log and "LAN_PERMISSION" in connection_log
+assert "setCentered()" in pair_settings and "showApprovalDialog()" in pair_settings
+assert "UiInsets.apply(getWindow(),bannerHost,true)" in main
+assert "UiInsets.apply(a.getWindow(),scroll,true)" in gate
+
+assert "registerDefaultNetworkCallback" in cloud and "unregisterNetworkCallback" in cloud
+assert "onLinkPropertiesChanged" in cloud and "onCapabilitiesChanged" in cloud
+assert "ACCESS_FINE_LOCATION" not in (app/"src/main/AndroidManifest.xml").read_text()
+assert "ACCESS_COARSE_LOCATION" not in (app/"src/main/AndroidManifest.xml").read_text()

@@ -37,7 +37,7 @@ final class CloudScreen {
  final LinkedHashMap<String,JSONObject> devices=new LinkedHashMap<>(), entities=new LinkedHashMap<>(), states=new LinkedHashMap<>();
  final HashMap<Integer,String> requests=new HashMap<>();
  RakDashboard rakLive; RakCommandJob rakCommand; JSONObject rakCaps=new JSONObject(); TecelClient tecel;final TecelClient.AuthCache tecelAuth=TecelClient.SHARED_AUTH;final HashMap<String,JSONObject> tecelRaw=new HashMap<>();final HashMap<String,Long> tecelSeen=new HashMap<>();final HashMap<String,HashMap<String,Long>> tecelFields=new HashMap<>();String freshnessSignature="";long tecelClock;int seq,gen,attempt; boolean active,ready,attached,blocked,all,queued,tecelRateLimited;
- String selected,message="Не подключено"; long last; String routeKey=""; boolean backupRoute;
+ String selected,message="Не подключено"; long last; String routeKey=""; boolean backupRoute; boolean routeMonitorRegistered; ConnectivityManager.NetworkCallback routeCallback;
  LinearLayout actions,data,vehicleStatus,heroCar,heroMetrics; SwipeCard hero; TextView heroDots,primaryTab,allTab; boolean metricsPage=false; TextView name,status,doorSummary; VehicleDiagram diagram; String actionSignature="";int animatedEngine=-2,animatedGuard=-2; 
  static final long RESUME_COVER_IDLE_MS=30000;
  boolean startupSeen,interruptedStartup;long pausedAt=-1;StartupCover startup;
@@ -125,11 +125,56 @@ final class CloudScreen {
  void switchHero(){if(hero!=null)hero.setPage(metricsPage?1:0);updateHeroDots();}
  void updateHeroDots(){if(heroDots==null)return;heroDots.setText(metricsPage?"•  ━  Датчики":"━  •  Автомобиль");heroDots.setContentDescription((metricsPage?"Датчики":"Автомобиль")+" · следующая карточка, свайп в любую сторону");}
  void detach(){resetWaitingVisual();pairing.cancel();scenarios.close();closeHistory();closeService();cancelMetricHolds();heroLayoutKey="";heroCards.clear();heroIcons.clear();heroValues.clear();heroLabels.clear();heroAge=null;stopStartup();displayedMetrics.clear();if(hero!=null)hero.cancelMotion();if(data!=null)MotionUi.reset(data);finishManual(false,null);attached=false;ui.removeCallbacks(redraw);queued=false;data=null;actions=null;vehicleStatus=null;diagram=null;doorSummary=null;heroCar=null;heroMetrics=null;hero=null;heroDots=null;primaryTab=null;allTab=null;actionSignature="";}
- void resume(){if(!LegalScreen.accepted(p))return;if(attached){ui.removeCallbacks(serviceTick);ui.post(serviceTick);}if(a.demo()){active=true;DemoSession.load(this);queue();return;}long now=SystemClock.elapsedRealtime();boolean reload=interruptedStartup||pausedAt>=0&&now-pausedAt>=RESUME_COVER_IDLE_MS;pausedAt=-1;interruptedStartup=false;if(reload&&!hasDisplayCache())showStartup();active=true;routeKey=networkKey();ui.removeCallbacks(networkWatch);ui.post(networkWatch);if(rakLive==null&&!blocked)connect();}
- void pause(){resetWaitingVisual();pairing.cancel();scenarios.close();closeHistory();ui.removeCallbacks(serviceTick);if(serviceScreen!=null){serviceScreen.close();serviceScreen=null;}if(serviceBanner!=null)serviceBanner.hide();cancelMetricHolds();if(pausedAt<0)pausedAt=SystemClock.elapsedRealtime();if(startup!=null&&!startup.disposed&&!startup.closing)interruptedStartup=true;stopStartup();if(hero!=null)hero.cancelMotion();if(data!=null)MotionUi.reset(data);active=false;clearAction();stopBurst();finishManual(false,null);ui.removeCallbacks(networkWatch);ui.removeCallbacks(retry);disconnect("Соединение приостановлено");}
+ void resume(){if(!LegalScreen.accepted(p))return;if(attached){ui.removeCallbacks(serviceTick);ui.post(serviceTick);}if(a.demo()){active=true;DemoSession.load(this);queue();return;}long now=SystemClock.elapsedRealtime();boolean reload=interruptedStartup||pausedAt>=0&&now-pausedAt>=RESUME_COVER_IDLE_MS;pausedAt=-1;interruptedStartup=false;if(reload&&!hasDisplayCache())showStartup();boolean wasActive=active;active=true;if(wasActive)checkRoute();else routeKey=networkKey();startRouteMonitor();ui.removeCallbacks(networkWatch);ui.post(networkWatch);if(rakLive==null&&!blocked)connect();}
+ void pause(){resetWaitingVisual();pairing.cancel();scenarios.close();closeHistory();ui.removeCallbacks(serviceTick);if(serviceScreen!=null){serviceScreen.close();serviceScreen=null;}if(serviceBanner!=null)serviceBanner.hide();cancelMetricHolds();if(pausedAt<0)pausedAt=SystemClock.elapsedRealtime();if(startup!=null&&!startup.disposed&&!startup.closing)interruptedStartup=true;stopStartup();if(hero!=null)hero.cancelMotion();if(data!=null)MotionUi.reset(data);active=false;stopRouteMonitor();clearAction();stopBurst();finishManual(false,null);ui.removeCallbacks(networkWatch);ui.removeCallbacks(retry);disconnect("Соединение приостановлено");}
  Network activeNetwork(){try{ConnectivityManager manager=(ConnectivityManager)a.getSystemService(Context.CONNECTIVITY_SERVICE);return manager.getActiveNetwork();}catch(Exception e){return null;}}
- String networkKey(){Network n=activeNetwork();return (n==null?"none":n.toString())+"|"+(OnlineSettings.direct(p)?"tecel":"rak-https");}
- void checkRoute(){if(a.demo())return;String next=networkKey();if(next.equals(routeKey))return;routeKey=next;attempt=0;ui.removeCallbacks(retry);disconnect("Сеть изменилась · переподключение");if(!blocked)connect();}
+ final Runnable routeChanged=()->{if(active&&a.resumed)checkRoute();};
+ void scheduleRouteCheck(){if(!active)return;ui.removeCallbacks(routeChanged);ui.postDelayed(routeChanged,400);}
+ void startRouteMonitor(){
+  if(routeMonitorRegistered||a.demo()||OnlineSettings.direct(p))return;
+  ConnectivityManager manager=(ConnectivityManager)a.getSystemService(Context.CONNECTIVITY_SERVICE);
+  if(manager==null)return;
+  ConnectivityManager.NetworkCallback callback=new ConnectivityManager.NetworkCallback(){
+   @Override public void onAvailable(Network n){scheduleRouteCheck();}
+   @Override public void onLost(Network n){scheduleRouteCheck();}
+   @Override public void onCapabilitiesChanged(Network n,NetworkCapabilities caps){scheduleRouteCheck();}
+   @Override public void onLinkPropertiesChanged(Network n,android.net.LinkProperties links){scheduleRouteCheck();}
+  };
+  try{manager.registerDefaultNetworkCallback(callback,ui);routeCallback=callback;routeMonitorRegistered=true;}catch(RuntimeException ignored){}
+ }
+ void stopRouteMonitor(){
+  ui.removeCallbacks(routeChanged);
+  ConnectivityManager.NetworkCallback old=routeCallback;routeCallback=null;routeMonitorRegistered=false;
+  if(old!=null)try{((ConnectivityManager)a.getSystemService(Context.CONNECTIVITY_SERVICE)).unregisterNetworkCallback(old);}catch(RuntimeException ignored){}
+ }
+ String networkKey(){
+  Network n=activeNetwork();String key=n==null?"none":n.toString();
+  if(OnlineSettings.direct(p))return key+"|tecel";
+  // Compare only in memory. Never request Wi-Fi identity, location or log network addresses.
+  if(n!=null)try{
+   ConnectivityManager cm=(ConnectivityManager)a.getSystemService(Context.CONNECTIVITY_SERVICE);
+   NetworkCapabilities caps=cm.getNetworkCapabilities(n);
+   if(caps!=null)key+="|"+caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)+"|"+caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)+"|"+caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)+"|"+caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED);
+   android.net.LinkProperties lp=cm.getLinkProperties(n);
+   if(lp!=null){
+    java.util.ArrayList<String> links=new java.util.ArrayList<>();
+    for(android.net.LinkAddress x:lp.getLinkAddresses())if(x.getAddress() instanceof java.net.Inet4Address)links.add(x.toString());
+    for(android.net.RouteInfo x:lp.getRoutes())if(x.isDefaultRoute())links.add(x.toString());
+    java.util.Collections.sort(links);key+="|"+links.toString();
+   }
+  }catch(RuntimeException ignored){}
+  return key+"|rak-https|"+RakLanPermission.missing(a);
+ }
+ void checkRoute(){
+  if(a.demo()||!active)return;
+  String next=networkKey();if(next.equals(routeKey))return;
+  routeKey=next;
+  // Do not bypass security, authorization or server rate-limit failures on a network change.
+  if(blocked)return;
+  attempt=0;ui.removeCallbacks(retry);
+  disconnect(activeNetwork()==null?"Нет сети · ожидание подключения":"Сеть изменилась · переподключение");
+  if(activeNetwork()!=null)connect();
+ }
  void close(){pause();}
  void disconnect(String m){closeHistory();scenarios.close();if(a.vehicleMapDialog!=null)a.vehicleMapDialog.dismiss();clearAction();gen++;refreshRequest=-1;if(rakLive!=null){rakLive.close();rakLive=null;}if(rakCommand!=null)rakCommand.close();rakCaps=new JSONObject();if(tecel!=null){tecel.close();tecel=null;}ready=false;requests.clear();message=m;queue();}
  EditText field(String label,String hint,String value,int type){a.root.addView(a.text(label,15,MainActivity.TEXT));if((type&InputType.TYPE_MASK_VARIATION)==InputType.TYPE_TEXT_VARIATION_PASSWORD){SecretField entry=SecretField.themed(a,hint,false);entry.input.setText(value);a.root.addView(entry);return entry.input;}EditText e=new EditText(a);e.setSingleLine(true);e.setInputType(type);e.setHint(hint);e.setText(value);a.styleField(e);a.root.addView(e);return e;}
@@ -137,9 +182,9 @@ final class CloudScreen {
  final RakScenarioScreen scenarios=new RakScenarioScreen(this);
  void settings(){if(OnlineSettings.direct(p)){OnlineSettings.show(a);return;}pairing.show();}
  void connect(){
-  if(a.demo()||!LegalScreen.accepted(p)||!active||rakLive!=null||tecel!=null||blocked||a.gate==null||a.gate.locked)return;
+  if(a.demo()||!LegalScreen.accepted(p)||!active||rakLive!=null||tecel!=null||blocked||a.gate==null||a.gate.locked||pairing.busy.get())return;
   if(OnlineSettings.direct(p)){connectTecel();return;}
-  if(!RakApiProfiles.configured(p)){message="Подключите RAK HA по QR";queue();return;}
+  if(!RakApiProfiles.configured(p)){message="Подключите RAK HA по QR";queue();return;}if(activeNetwork()==null){message="Нет сети · ожидание подключения";queue();return;}
   try{gen++;ready=false;message="Подключение RAK HA…";rakLive=new RakDashboard(this);rakLive.start();queue();}
   catch(Exception e){rakFailure("Проверьте настройки RAK HA",true,false);}
  }
@@ -348,7 +393,7 @@ final class CloudScreen {
   if(!attached||data==null||actions==null)return;syncDisplay();serviceOdometer();if(history!=null&&!history.valid())closeHistory();if(serviceScreen!=null&&!serviceScreen.valid()){serviceScreen.close();serviceScreen=null;}String alias=a.demo()?"":p.getString(OnlineSettings.direct(p)?"tecel_name":"cloud_name","");name.setText(alias.isEmpty()?display(selected):alias);
   String connection=stateOf("binary_sensor","connection");String carLink="on".equals(connection)?"Автомобиль на связи":"off".equals(connection)?"Автомобиль не на связи":"";
   long shownTime=last>0?last:snapshot.time;String time=shownTime>0?new java.text.SimpleDateFormat("HH:mm",Locale.getDefault()).format(new Date(shownTime)):"";String link=ready?((OnlineSettings.direct(p)&&(!tecelFresh()||cars().isEmpty()))?message:"on".equals(connection)?"На связи":"off".equals(connection)?"Авто офлайн":"Связь не подтверждена"):message;
-  status.setText(a.demo()?"Деморежим · имитация данных":link+(time.isEmpty()?"":" · "+(OnlineSettings.direct(p)?"Tecel ":"HA · получено ")+time)+(ready?(OnlineSettings.direct(p)?" · экспериментально":backupRoute?" · внешний":" · локальный"):"")+(SystemClock.elapsedRealtime()<burstUntil?" · ↻":""));int statusTone=ready&&"on".equals(connection)&&(!OnlineSettings.direct(p)||tecelFresh())?MainActivity.ACCENT:MainActivity.MUTED;status.setTextColor(statusTone);status.setBackground(a.panel(AppPalette.statusSurface(MainActivity.BG,statusTone),DesignTokens.CARD));status.setPadding(a.dp(8),a.dp(4),a.dp(8),a.dp(4));
+  status.setText(a.demo()?"Деморежим · имитация данных":link+(time.isEmpty()?"":" · "+(OnlineSettings.direct(p)?"Tecel ":"HA · получено ")+time)+(ready?(OnlineSettings.direct(p)?" · экспериментально":backupRoute?" · внешний":" · локальный"):"")+(ready&&backupRoute&&!OnlineSettings.direct(p)&&RakLanPermission.missing(a)?" · LAN не разрешена":"")+(SystemClock.elapsedRealtime()<burstUntil?" · ↻":""));int statusTone=ready&&"on".equals(connection)&&(!OnlineSettings.direct(p)||tecelFresh())?MainActivity.ACCENT:MainActivity.MUTED;if(!a.demo()&&!OnlineSettings.direct(p)&&RakLanPermission.missing(a)&&(!ready||backupRoute))statusTone=MainActivity.WARN;status.setTextColor(statusTone);status.setBackground(a.panel(AppPalette.statusSurface(MainActivity.BG,statusTone),DesignTokens.CARD));status.setPadding(a.dp(8),a.dp(4),a.dp(8),a.dp(4));
   boolean direct=OnlineSettings.direct(p)&&!a.demo();boolean connecting=active&&!blocked&&(rakLive!=null||tecel!=null);boolean initialData=direct&&!selected.isEmpty()&&!tecelSeen.containsKey(selected);int dotColor=LinkStatus.color(ready,connecting,initialData,!direct||tecelFresh(),connection);
   GradientDrawable dot=new GradientDrawable();dot.setShape(GradientDrawable.OVAL);dot.setColor(dotColor);dot.setBounds(0,0,a.dp(8),a.dp(8));status.setCompoundDrawables(dot,null,null,null);status.setCompoundDrawablePadding(a.dp(6));status.setContentDescription(LinkStatus.label(dotColor)+" · "+status.getText());
 

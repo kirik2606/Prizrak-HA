@@ -16,7 +16,7 @@ import java.util.UUID;
 /** Private bounded journal. Never accept arbitrary messages, URLs, payloads or exception text. */
 final class RakConnectionLog {
     private static final int LIMIT = 65536;
-    enum Stage { ROUTE, ADDRESS_REQUIRED, URL, LAN_POLICY, DNS, TCP, TLS, HTTP, SESSION, SERVER_KEY, SERVER_INFO, AUTH_CHALLENGE, AUTH_PROVE, CAPABILITIES, PAIR_BEGIN, PAIR_PROVE, FALLBACK }
+    enum Stage { ROUTE, ADDRESS_REQUIRED, URL, LAN_POLICY, LAN_PERMISSION, DNS, TCP, TLS, HTTP, SESSION, SERVER_KEY, SERVER_INFO, AUTH_CHALLENGE, AUTH_PROVE, CAPABILITIES, PAIR_BEGIN, PAIR_PROVE, FALLBACK }
     enum Code { START, OK, SKIPPED, FAILED, DENIED, TIMEOUT, HTTP_STATUS, FORBIDDEN, UNAVAILABLE, NETWORK_FALLBACK }
     enum ErrorClass { NONE, DNS, TCP, NO_ROUTE, TIMEOUT, TLS, CERTIFICATE, SECURITY, PROTOCOL, IO, INVALID, INTERRUPTED, OTHER }
     private static File file(Context c, boolean old) {
@@ -107,6 +107,7 @@ final class RakConnectionLog {
                 case ADDRESS_REQUIRED:label="Укажите новый HTTPS-адрес Integration 2.0.0 или обновите адрес через QR v2";break;
                 case URL:label="Некорректный адрес RAK HA";break;
                 case LAN_POLICY:label="Не подтверждён локальный адрес";break;
+                case LAN_PERMISSION:return RakLanPermission.WARNING;
                 case DNS:label="Не удалось разрешить адрес (DNS)";break;
                 case TCP:label="Не удалось подключиться к серверу (TCP)";break;
                 case TLS:label="Не подтверждён HTTPS-сертификат (TLS)";break;
@@ -133,12 +134,13 @@ final class RakConnectionLog {
         private boolean secure;
         private int httpStatus;private ErrorClass lastError=ErrorClass.NONE;
         Trace(Context c,boolean external){context=c==null?null:c.getApplicationContext();this.external=external;emit(Stage.ROUTE,Code.START,0,null);}
+        boolean localPermissionMissing(){return RakLanPermission.missing(context);}
         synchronized void scheme(boolean value){secure=value;}
         synchronized void begin(Stage value){stage=value;httpStatus=0;lastError=ErrorClass.NONE;stageStart=SystemClock.elapsedRealtime();emit(value,Code.START,0,null);}
         synchronized void ok(){emit(stage,Code.OK,0,null);}
         synchronized void event(Stage value,Code code){emit(value,code,0,null);}
         synchronized void http(int status){httpStatus=status;emit(stage,Code.HTTP_STATUS,status,null);}
-        synchronized void fail(Throwable failure){ErrorClass kind=classify(failure);if(kind!=ErrorClass.IO||lastError==ErrorClass.NONE)lastError=kind;Code code=failure instanceof RakApiTransport.Refused?(((RakApiTransport.Refused)failure).forbidden?Code.FORBIDDEN:Code.UNAVAILABLE):classify(failure)==ErrorClass.TIMEOUT?Code.TIMEOUT:Code.FAILED;emit(stage,code,0,failure);}
+        synchronized void fail(Throwable failure){ErrorClass kind=classify(failure);if(kind!=ErrorClass.IO||lastError==ErrorClass.NONE)lastError=kind;Code code=stage==Stage.LAN_PERMISSION?Code.DENIED:failure instanceof RakApiTransport.Refused?(((RakApiTransport.Refused)failure).forbidden?Code.FORBIDDEN:Code.UNAVAILABLE):classify(failure)==ErrorClass.TIMEOUT?Code.TIMEOUT:Code.FAILED;emit(stage,code,0,failure);}
         synchronized Stage stage(){return stage;}
         synchronized void attach(Throwable e){e.addSuppressed(new Diagnostic(stage,httpStatus,lastError));}
         private void emit(Stage value,Code code,int status,Throwable failure){
@@ -162,7 +164,9 @@ final class RakConnectionLog {
                          .put("cellular",n!=null&&n.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR))
                          .put("vpn",n!=null&&n.hasTransport(NetworkCapabilities.TRANSPORT_VPN))
                          .put("network_available",n!=null)
-                         .put("internet_permission",context.checkSelfPermission(android.Manifest.permission.INTERNET)==PackageManager.PERMISSION_GRANTED);
+                         .put("internet_permission",context.checkSelfPermission(android.Manifest.permission.INTERNET)==PackageManager.PERMISSION_GRANTED)
+                         .put("target_sdk",context.getApplicationInfo().targetSdkVersion)
+                         .put("local_network_permission",!RakLanPermission.missing(context));
                     }catch(Exception ignored){}
                 }
                 append(context,o);

@@ -110,6 +110,9 @@ final class RakApiTransport implements AutoCloseable {
         RakApiTransport t=null;
         try{
             t=new RakApiTransport(origin,external,serverId,spki,trace);
+            if(!external&&trace.localPermissionMissing()){
+                trace.begin(LAN_PERMISSION);throw new ConnectFailure(Failure.NETWORK);
+            }
             t.started=System.nanoTime();trace.begin(SESSION);
             JSONObject created=t.post("session",new JSONObject(),null,201,false);
             if(!(created.opt("api_version") instanceof Integer)||created.getInt("api_version")!=2||
@@ -122,10 +125,12 @@ final class RakApiTransport implements AutoCloseable {
                 !serverId.equals(info.opt("server_id")))throw new ProtocolException("Unexpected API or server identity");
             trace.ok();t.verified=true;return t;
         }catch(Exception e){
-            trace.fail(e);
             Failure kind=e instanceof ConnectFailure?((ConnectFailure)e).kind:
                     t!=null&&!t.tcpConnected&&!t.tlsStarted&&!t.localRejected&&t.token==null&&preconnectNetwork(e)
                     ?Failure.NETWORK:Failure.SECURITY_OR_PROTOCOL;
+            if(!external&&kind==Failure.NETWORK&&trace.localPermissionMissing()&&trace.stage()!=LAN_PERMISSION)
+                trace.begin(LAN_PERMISSION);
+            trace.fail(e);
             ConnectFailure safe=new ConnectFailure(kind);trace.attach(safe);if(t!=null)t.close();throw safe;
         }
     }
@@ -156,7 +161,7 @@ final class RakApiTransport implements AutoCloseable {
         for(Throwable item=cause;item!=null;item=item.getCause()){
             if(item instanceof SSLException||item instanceof ProtocolException||item instanceof CertificateException)return false;
             if(item instanceof UnknownHostException||item instanceof ConnectException||
-                item instanceof NoRouteToHostException||item instanceof SocketTimeoutException)network=true;
+                item instanceof NoRouteToHostException||item instanceof SocketTimeoutException||item instanceof SocketException)network=true;
             if(item==item.getCause())break;
         }
         return network;

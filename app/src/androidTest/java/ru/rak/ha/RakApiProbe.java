@@ -74,6 +74,40 @@ public final class RakApiProbe extends Instrumentation {
         return qr;
     }
 
+    private static boolean textPresent(android.view.View view,String text){
+        if(view instanceof android.widget.TextView&&text.contentEquals(((android.widget.TextView)view).getText()))return true;
+        if(view instanceof android.view.ViewGroup){
+            android.view.ViewGroup group=(android.view.ViewGroup)view;
+            for(int i=0;i<group.getChildCount();i++)if(textPresent(group.getChildAt(i),text))return true;
+        }
+        return false;
+    }
+    private void approvalUi(Context context,String code)throws Exception {
+        require(code!=null&&code.matches("[0-9]{6}")&&RakApiProfiles.awaitingApproval(SecureStorage.prefs(context)));
+        require(SecureStorage.prefs(context).edit().putInt("legal_revision",LegalScreen.REVISION).commit());
+        MainActivity a=(MainActivity)startActivitySync(new android.content.Intent(context,MainActivity.class)
+                .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK));
+        try{
+            runOnMainSync(()->{
+                a.cloud.pause();a.cloud.pairing.show();
+                RakPairingScreen screen=a.cloud.pairing;screen.code=code;screen.showApprovalDialog();
+                require(screen.approvalDialog!=null&&screen.approvalDialog.isShowing());
+                android.view.View decor=screen.approvalDialog.getWindow().getDecorView();
+                require(textPresent(decor,code)&&textPresent(decor,"Проверить подключение")&&textPresent(decor,"Закрыть"));
+                require((screen.approvalDialog.getWindow().getAttributes().flags&android.view.WindowManager.LayoutParams.FLAG_SECURE)!=0);
+                screen.approvalDialog.dismiss();
+                require(RakApiProfiles.awaitingApproval(SecureStorage.prefs(context)));
+            });
+            waitForIdleSync();
+            runOnMainSync(()->{
+                a.cloud.pairing.showApprovalDialog();
+                require(a.cloud.pairing.approvalDialog!=null&&a.cloud.pairing.approvalDialog.isShowing());
+                a.cloud.pairing.approvalDialog.dismiss();
+            });
+            require(RakApiProfiles.awaitingApproval(SecureStorage.prefs(context)));
+        }finally{runOnMainSync(a::finish);waitForIdleSync();}
+    }
+
     private void diagnosticUi(Context context) throws Exception {
         require(!RakApiProfiles.configured(SecureStorage.prefs(context)));
         require(AppUpdates.prefs(context).edit().putBoolean("auto_check",false)
@@ -101,6 +135,22 @@ public final class RakApiProbe extends Instrumentation {
                 require(screen.qrStatus.getText().toString().contains("Недействительное"));
                 require(screen.qrProgress.getVisibility()==android.view.View.GONE);
                 require(!screen.busy.get());
+                // Simulate a changed network signature without touching a real network or vehicle.
+                a.cloud.resume();
+                require(a.cloud.routeMonitorRegistered);
+                int oldGeneration=a.cloud.gen;
+                a.cloud.routeKey="synthetic-obsolete-network";
+                a.cloud.checkRoute();
+                require(a.cloud.gen==oldGeneration+1);
+                require(!a.cloud.routeKey.equals("synthetic-obsolete-network"));
+                oldGeneration=a.cloud.gen;
+                a.cloud.blocked=true;
+                a.cloud.routeKey="synthetic-obsolete-network";
+                a.cloud.checkRoute();
+                require(a.cloud.gen==oldGeneration&&a.cloud.blocked);
+                a.cloud.blocked=false;
+                a.cloud.pause();
+                require(!a.cloud.routeMonitorRegistered);
             });
             // Verify the real ACTION_CREATE_DOCUMENT intent and content-URI writer,
             // without opening external storage or invoking a network request.
@@ -186,6 +236,12 @@ public final class RakApiProbe extends Instrumentation {
             require("1".equals(args.getString("isolated")));
             if ("offline_visual".equals(mode)) {
                 new RakOfflineVisualProbe(this,context).run();
+            } else if ("lan_permission_denied".equals(mode)) {
+                RakDiagnosticChecks.permissionDenied(context);
+            } else if ("lan_permission_granted".equals(mode)) {
+                require(RakLanPermission.required(context)&&!RakLanPermission.missing(context));
+            } else if ("approval_ui".equals(mode)) {
+                approvalUi(context,args.getString("code"));
             } else if ("diagnostics".equals(mode)) {
                 RakDiagnosticChecks.run(context);
                 diagnosticUi(context);

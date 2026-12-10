@@ -13,6 +13,8 @@ import java.util.UUID;
 final class RakDiagnosticChecks {
     static void require(boolean ok){if(!ok)throw new AssertionError("Diagnostic assertion");}
     static void run(Context c)throws Exception {
+        require(!RakLanPermission.required(29,37)&&!RakLanPermission.required(36,37)
+                &&!RakLanPermission.required(37,34)&&RakLanPermission.required(37,37));
         RakConnectionLog.clear(c);
         KeyPairGenerator gen=KeyPairGenerator.getInstance("EC");gen.initialize(new ECGenParameterSpec("secp256r1"));
         String key=RakApiWire.b64(gen.generateKeyPair().getPublic().getEncoded()),id=UUID.randomUUID().toString();
@@ -46,6 +48,49 @@ final class RakDiagnosticChecks {
         concurrentJournal(c);
     }
 
+    static void permissionDenied(Context c)throws Exception {
+        require(RakLanPermission.required(c)&&RakLanPermission.missing(c));
+        RakConnectionLog.clear(c);
+        KeyPairGenerator gen=KeyPairGenerator.getInstance("EC");gen.initialize(new ECGenParameterSpec("secp256r1"));
+        String key=RakApiWire.b64(gen.generateKeyPair().getPublic().getEncoded()),id=UUID.randomUUID().toString();
+        try(RakApiTransport ignored=RakApiTransport.openPreferred(c,"https://192.168.10.1:8443","",id,key)){
+            throw new AssertionError("LAN must be blocked before TCP");
+        }catch(RakApiTransport.ConnectFailure e){
+            require(e.kind==RakApiTransport.Failure.NETWORK);
+            RakConnectionLog.Diagnostic d=RakConnectionLog.diagnostic(e);
+            require(d!=null&&d.stage==RakConnectionLog.Stage.LAN_PERMISSION&&d.explanation().equals(RakLanPermission.WARNING));
+        }
+        JSONArray events=new JSONObject(new String(RakConnectionLog.export(c),StandardCharsets.UTF_8)).getJSONArray("events");
+        boolean denied=false;
+        for(int i=0;i<events.length();i++){
+            JSONObject row=events.getJSONObject(i);
+            String stage=row.getString("stage");
+            require(!"TCP".equals(stage)&&!"SESSION".equals(stage)&&!"external".equals(row.getString("route")));
+            if("ROUTE".equals(stage))require(!row.getBoolean("local_network_permission")&&row.getInt("target_sdk")==37);
+            if("LAN_PERMISSION".equals(stage)&&"DENIED".equals(row.getString("code")))denied=true;
+        }
+        require(denied);
+        // An external attempt is not rejected by the app's local permission guard.
+        int unused;
+        try(ServerSocket s=new ServerSocket(0,1,InetAddress.getByName("127.0.0.1"))){unused=s.getLocalPort();}
+        RakConnectionLog.clear(c);
+        try(RakApiTransport ignored=RakApiTransport.openPreferred(c,"https://192.168.10.1:8443","https://127.0.0.1:"+unused,id,key)){
+            throw new AssertionError("Unused synthetic endpoint");
+        }catch(RakApiTransport.ConnectFailure e){
+            RakConnectionLog.Diagnostic d=RakConnectionLog.diagnostic(e);
+            require(d!=null&&d.stage!=RakConnectionLog.Stage.LAN_PERMISSION);
+        }
+        events=new JSONObject(new String(RakConnectionLog.export(c),StandardCharsets.UTF_8)).getJSONArray("events");
+        boolean fallback=false,external=false;
+        for(int i=0;i<events.length();i++){
+            JSONObject row=events.getJSONObject(i);
+            if("FALLBACK".equals(row.getString("stage"))&&"NETWORK_FALLBACK".equals(row.getString("code")))fallback=true;
+            if("external".equals(row.getString("route"))){external=true;require(!"LAN_PERMISSION".equals(row.getString("stage")));}
+        }
+        require(fallback&&external);
+        RakConnectionLog.clear(c);
+    }
+
     static void concurrentJournal(Context c)throws Exception {
         require(!RakApiProfiles.configured(SecureStorage.prefs(c)));
         java.util.concurrent.ExecutorService pool=java.util.concurrent.Executors.newFixedThreadPool(4);
@@ -65,7 +110,7 @@ final class RakDiagnosticChecks {
         java.util.Set<String> allowed=new java.util.HashSet<>(java.util.Arrays.asList(
             "utc","attempt","route","stage","code","elapsed_ms","stage_ms","exception_code",
             "android_sdk","android_version","app_version","wifi","cellular","vpn",
-            "network_available","internet_permission","exception_class","api_url","http_status"));
+            "network_available","internet_permission","target_sdk","local_network_permission","exception_class","api_url","http_status"));
         require(entries.length()==84);
         for(int i=0;i<entries.length();i++){
             JSONObject row=entries.getJSONObject(i);

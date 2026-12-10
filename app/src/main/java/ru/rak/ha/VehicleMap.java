@@ -59,9 +59,11 @@ final class VehicleMap {
   NavIsland nav=a.navigation;
   if(nav!=null&&!nav.rail&&nav.getWidth()>0&&nav.getHeight()>0){int[] p=new int[2];nav.getLocationOnScreen(p);left=p[0]-origin[0];right=left+nav.getWidth();bottom=p[1]-origin[1]+nav.getHeight();}
   else if(a.wide()&&a.contentHost!=null&&a.contentHost.getWidth()>0){int[] p=new int[2];a.contentHost.getLocationOnScreen(p);left=p[0]-origin[0];right=left+a.contentHost.getWidth();}
-  left=Math.max(0,Math.min(width-1,left));right=Math.max(left+1,Math.min(width,right));top=Math.max(0,Math.min(height-1,top));bottom=Math.max(top+1,Math.min(height,bottom));
+  int safeLeft=overlay.getPaddingLeft(),safeTop=overlay.getPaddingTop();
+  int safeRight=Math.max(safeLeft+1,width-overlay.getPaddingRight()),safeBottom=Math.max(safeTop+1,height-overlay.getPaddingBottom());
+  left=Math.max(safeLeft,Math.min(safeRight-1,left));right=Math.max(left+1,Math.min(safeRight,right));top=Math.max(safeTop,Math.min(safeBottom-1,top));bottom=Math.max(top+1,Math.min(safeBottom,bottom));
   FrameLayout.LayoutParams lp=(FrameLayout.LayoutParams)card.getLayoutParams();
-  if(lp.width!=right-left||lp.height!=bottom-top||lp.leftMargin!=left||lp.topMargin!=top){lp.width=right-left;lp.height=bottom-top;lp.gravity=Gravity.TOP|Gravity.LEFT;lp.leftMargin=left;lp.topMargin=top;card.setLayoutParams(lp);}
+  if(lp.width!=right-left||lp.height!=bottom-top||lp.leftMargin!=left-overlay.getPaddingLeft()||lp.topMargin!=top-overlay.getPaddingTop()){lp.width=right-left;lp.height=bottom-top;lp.gravity=Gravity.TOP|Gravity.LEFT;lp.leftMargin=left-overlay.getPaddingLeft();lp.topMargin=top-overlay.getPaddingTop();card.setLayoutParams(lp);}
   if(card.getVisibility()!=View.VISIBLE)card.setVisibility(View.VISIBLE);
  }
  @SuppressLint("SetJavaScriptEnabled")
@@ -139,7 +141,7 @@ final class VehicleMap {
   });
   try{
    dialog.show();
-   if(window!=null)window.setLayout(-1,-1);
+   if(window!=null){window.setLayout(-1,-1);UiInsets.apply(window,overlay,false);}
    overlay.post(()->{if(!closed[0]&&overlay.getWidth()>0&&overlay.getHeight()>0)position(a,overlay,root);});
    status.postDelayed(timeout,15000);
    web.loadUrl(uri.toString());

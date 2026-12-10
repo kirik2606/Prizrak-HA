@@ -30,6 +30,18 @@ trap cleanup EXIT
 bash tests/test_visual_smoke.sh
 adb shell am force-stop ru.rak.ha
 adb shell pm clear ru.rak.ha | grep -Fxq Success
+if [[ "$(adb shell getprop ro.build.version.sdk | tr -d '\r')" -ge 37 ]]; then
+  adb shell pm revoke ru.rak.ha android.permission.ACCESS_LOCAL_NETWORK
+  for mode in lan_permission_denied lan_permission_granted; do
+    if [[ "$mode" == lan_permission_granted ]]; then
+      adb shell pm grant ru.rak.ha android.permission.ACCESS_LOCAL_NETWORK
+    fi
+    result="$(adb shell am instrument -w -e isolated 1 -e mode "$mode" ru.rak.ha.test/ru.rak.ha.RakApiProbe)"
+    grep -q '^INSTRUMENTATION_RESULT: probe=PASS' <<< "$result"
+    grep -q '^INSTRUMENTATION_CODE: -1' <<< "$result"
+    echo "PASS: $mode"
+  done
+fi
 # The emulator reaches the disposable HTTPS fixtures through its 10.0.2.2 host alias.
 # Only the supplemental changed-address check uses adb reverse; the primary local route
 # must be reached by the actual non-loopback Integration IPv4 address.

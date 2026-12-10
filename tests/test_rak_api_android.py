@@ -158,6 +158,7 @@ def main():
     run("wrong_pin", qr=encoded({**qr, "server_public_key": base64.urlsafe_b64encode(wrong).decode().rstrip("=")}))
     run("wrong_server", qr=encoded({**qr, "server_id": str(uuid4())}))
     proof = run("pair", qr=encoded(qr))
+    run("approval_ui", code=proof["code"])
     run("before_approval")
     assert submit(admin, form, {"code": proof["code"]}, OPTIONS)["reason"] == "pairing_complete"
     phone = submit(admin, menu(admin, entry, "phones"), {"client": proof["client_id"]}, OPTIONS)
