@@ -50,9 +50,16 @@ public final class RakApiProbe extends Instrumentation {
 
     private static void checkedRoute(JSONArray events, String route) throws Exception {
         require(routeStarted(events, route));
-        for (String stage : new String[]{"DNS", "TCP", "WEBSOCKET", "INNER_TLS",
-                "SERVER_KEY", "SERVER_INFO", "AUTH_CHALLENGE", "AUTH_PROVE", "CAPABILITIES"})
-            require(event(events, route, stage, "OK"));
+        // Both fixture origins are numeric loopback addresses, so no DNS lookup is needed.
+        require(event(events, route, "DNS", "SKIPPED"));
+        require(event(events, route, "TCP", "OK"));
+        require(event(events, route, "WEBSOCKET", "OK"));
+        require(event(events, route, "INNER_TLS", "OK"));
+        require(event(events, route, "SERVER_KEY", "OK"));
+        require(event(events, route, "SERVER_INFO", "OK"));
+        require(event(events, route, "AUTH_CHALLENGE", "OK"));
+        require(event(events, route, "AUTH_PROVE", "OK"));
+        require(event(events, route, "CAPABILITIES", "OK"));
         require(event(events, route, "OUTER_TLS", "external".equals(route) ? "OK" : "SKIPPED"));
     }
 

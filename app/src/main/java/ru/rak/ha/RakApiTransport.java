@@ -82,14 +82,17 @@ final class RakApiTransport implements AutoCloseable {
         String url = RakApiWire.websocket(origin, external);
         HttpUrl http = HttpUrl.get(url.replaceFirst("^ws", "http"));
         boolean directHttp = url.startsWith("ws:");
+        boolean literalHost = http.host().contains(":") || http.host().matches("[0-9.]+");
         trace.scheme(!directHttp);trace.ok();
         trace.begin(HTTP_POLICY);
         if(directHttp&&!NetworkSecurityPolicy.getInstance().isCleartextTrafficPermitted(http.host())){trace.event(HTTP_POLICY,DENIED);throw new ConnectFailure(Failure.SECURITY_OR_PROTOCOL);}else trace.event(HTTP_POLICY,directHttp?OK:SKIPPED);
         trace.begin(LAN_POLICY);
-        if (directHttp && (http.host().contains(":") || http.host().matches("[0-9.]+"))
+        if (directHttp && literalHost
                 && !RakApiWire.localAddress(InetAddress.getByName(http.host())))
             throw new ConnectFailure(Failure.SECURITY_OR_PROTOCOL);
         trace.event(LAN_POLICY,directHttp?OK:SKIPPED);
+        // Numeric IP origins do not require DNS, and OkHttp may bypass the DNS callback.
+        if(literalHost)trace.event(DNS,SKIPPED);
 
         OkHttpClient.Builder builder = new OkHttpClient.Builder().proxy(Proxy.NO_PROXY)
                 .cookieJar(CookieJar.NO_COOKIES).followRedirects(false).followSslRedirects(false)
@@ -114,6 +117,7 @@ final class RakApiTransport implements AutoCloseable {
                     @Override public java.net.Socket createSocket(InetAddress h,int p,InetAddress l,int lp)throws IOException{return javax.net.SocketFactory.getDefault().createSocket(h,p,l,lp);}
                 });
         builder.dns(host -> {
+            if(literalHost)return java.util.Collections.singletonList(InetAddress.getByName(host));
             trace.begin(DNS);
             List<InetAddress> addresses;
             try{addresses=Dns.SYSTEM.lookup(host);trace.ok();}catch(UnknownHostException e){trace.fail(e);throw e;}
