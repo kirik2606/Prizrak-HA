@@ -422,7 +422,9 @@ jobs:
           arch: x86_64
           disable-animations: true
           cores: ${{ matrix.api == '37.0' && 4 || 2 }}
-          ram-size: ${{ matrix.api == '37.0' && '4096M' || '' }}
+          ram-size: ${{ matrix.api == '37.0' && '4096M' || '3072M' }}
+          heap-size: 512M
+          disk-size: 6G
           emulator-boot-timeout: ${{ matrix.api == '37.0' && 900 || 600 }}
           emulator-options: ${{ matrix.api == '37.0' && '-no-window -gpu swiftshader -noaudio -no-boot-anim -no-snapshot -no-metrics -feature -Vulkan' || '-no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot' }}
           script: |
@@ -507,7 +509,9 @@ jobs:
           arch: x86_64
           disable-animations: true
           cores: ${{ matrix.api == '37.0' && 4 || 2 }}
-          ram-size: ${{ matrix.api == '37.0' && '4096M' || '' }}
+          ram-size: ${{ matrix.api == '37.0' && '4096M' || '3072M' }}
+          heap-size: 512M
+          disk-size: 6G
           emulator-boot-timeout: ${{ matrix.api == '37.0' && 900 || 600 }}
           emulator-options: ${{ matrix.api == '37.0' && '-no-window -gpu swiftshader -noaudio -no-boot-anim -no-snapshot -no-metrics -feature -Vulkan' || '-no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot' }}
           script: |
@@ -552,7 +556,9 @@ jobs:
           arch: x86_64
           disable-animations: true
           cores: ${{ matrix.api == '37.0' && 4 || 2 }}
-          ram-size: ${{ matrix.api == '37.0' && '4096M' || '' }}
+          ram-size: ${{ matrix.api == '37.0' && '4096M' || '3072M' }}
+          heap-size: 512M
+          disk-size: 6G
           emulator-boot-timeout: ${{ matrix.api == '37.0' && 900 || 600 }}
           emulator-options: ${{ matrix.api == '37.0' && '-no-window -gpu swiftshader -noaudio -no-boot-anim -no-snapshot -no-metrics -feature -Vulkan' || '-no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot' }}
           script: |
