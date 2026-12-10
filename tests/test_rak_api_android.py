@@ -43,7 +43,7 @@ def encoded(qr):
 
 def main():
     server = os.environ["RAK_SERVER_VERSION"]
-    assert server in ("1.0.0", "1.0.1", "1.0.2", "1.0.3", "1.0.4", "1.0.5")
+    assert server in ("1.0.0", "1.0.1", "1.0.2", "1.0.3", "1.0.4", "1.0.5", "1.0.6")
     # await_startup explicitly refuses an already-onboarded HA.
     await_startup()
     admin = create_owner()["access_token"]
@@ -131,7 +131,7 @@ def main():
     assert submit(admin, phone, {"permissions": restricted, "revoke": False, "confirm": True}, OPTIONS)["reason"] == "phone_saved"
     run("restricted_presentation")
     assert ws_call(admin, type="rak_ha_foundation_lab/press_counts")["result"] == counts
-    if server in ("1.0.4", "1.0.5"):
+    if server in ("1.0.4", "1.0.5", "1.0.6"):
         # The unmodified HA gateway permits only 30 connection starts per 60 seconds.
         # The legacy/full suite already consumes most of that budget. Separate the
         # additional dynamic suite by a complete admission window; no retries, no

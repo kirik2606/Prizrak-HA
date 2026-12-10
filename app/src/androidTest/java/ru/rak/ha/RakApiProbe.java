@@ -153,7 +153,9 @@ public final class RakApiProbe extends Instrumentation {
                 require(!staleCallback.get()&&"settings".equals(a.page));
                 CloudScreen c=a.cloud;
                 c.active=true;c.blocked=false;c.attempt=0;
+                long[] expectedDelay={5000,15000,30000,60000,120000,120000};
                 for(int n=1;n<=6;n++){
+                    require(CloudScreen.rakRetryDelay(c.attempt)==expectedDelay[n-1]);
                     c.failed("synthetic network");
                     require(c.attempt==n&&c.ui.hasCallbacks(c.retry));
                 }
