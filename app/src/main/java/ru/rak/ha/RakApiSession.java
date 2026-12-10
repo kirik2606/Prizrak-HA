@@ -28,28 +28,30 @@ final class RakApiSession implements AutoCloseable {
     }
 
     static RakApiSession connect(Context context, RakApiIdentity.Profile profile) throws Exception {
-        RakApiTransport channel = RakApiTransport.openPreferred(profile.local, profile.external, profile.serverId, profile.spki);
+        RakApiTransport channel = RakApiTransport.openPreferred(context,profile.local, profile.external, profile.serverId, profile.spki);
         return authenticate(context, profile, channel);
     }
 
     static RakApiSession connectAt(Context context, RakApiIdentity.Profile profile, String origin, boolean external) throws Exception {
-        return authenticate(context, profile, RakApiTransport.open(origin, external, profile.serverId, profile.spki));
+        return authenticate(context, profile, RakApiTransport.open(context,origin, external, profile.serverId, profile.spki));
     }
 
     private static RakApiSession authenticate(Context context, RakApiIdentity.Profile profile, RakApiTransport channel) throws Exception {
         try {
+            channel.trace.begin(RakConnectionLog.Stage.AUTH_CHALLENGE);
             JSONObject challenge = channel.request("auth.challenge", new JSONObject().put("client_id", profile.clientId));
             if (!profile.serverId.equals(challenge.opt("server_id")) || !profile.clientId.equals(challenge.opt("client_id")))
                 throw new GeneralSecurityException("Authentication identity mismatch");
             String connection = RakApiWire.nonce(RakApiIdentity.string(challenge, "connection_id"));
             String nonce = RakApiWire.nonce(RakApiIdentity.string(challenge, "nonce"));
+            channel.trace.ok();channel.trace.begin(RakConnectionLog.Stage.AUTH_PROVE);
             String proof = RakApiIdentity.sign(context, profile.alias, RakApiWire.transcript(RakApiWire.AUTH_TRANSCRIPT,
                     profile.serverId, profile.clientId, connection, nonce));
             JSONObject result = channel.request("auth.prove", new JSONObject().put("signature", proof));
             if (!Boolean.TRUE.equals(result.opt("authenticated"))) throw new GeneralSecurityException("Authentication refused");
-            return new RakApiSession(channel, profile);
+            channel.trace.ok();return new RakApiSession(channel, profile);
         } catch (Exception failure) {
-            channel.close();
+            channel.trace.fail(failure);channel.close();
             throw failure; // No fallback on auth failure, including pending approval/revocation.
         }
     }
@@ -71,7 +73,7 @@ final class RakApiSession implements AutoCloseable {
         }
     }
 
-    JSONObject capabilities() throws Exception { return call("capabilities", null); }
+    JSONObject capabilities() throws Exception { transport.trace.begin(RakConnectionLog.Stage.CAPABILITIES);try{JSONObject result=call("capabilities",null);transport.trace.ok();return result;}catch(Exception e){transport.trace.fail(e);throw e;} }
     JSONObject state() throws Exception { return call("vehicle.state", null); }
     JSONObject location() throws Exception { return call("vehicle.location", null); }
     JSONObject history(String field, Instant start, Instant end) throws Exception {

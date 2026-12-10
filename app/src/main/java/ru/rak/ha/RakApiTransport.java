@@ -1,6 +1,10 @@
 package ru.rak.ha;
 
 import java.io.IOException;
+import android.content.Context;
+import android.security.NetworkSecurityPolicy;
+import static ru.rak.ha.RakConnectionLog.Stage.*;
+import static ru.rak.ha.RakConnectionLog.Code.*;
 import java.net.ConnectException;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
@@ -63,6 +67,7 @@ final class RakApiTransport implements AutoCloseable {
     private final byte[] pin;
     private final String expectedServer;
     final boolean external;
+    final RakConnectionLog.Trace trace;
     private volatile WebSocket socket;
     private volatile boolean closed, upgraded, connected, tlsStarted, localPolicyRejected, badFrame;
     private volatile ConnectFailure connectFailure;
@@ -70,35 +75,47 @@ final class RakApiTransport implements AutoCloseable {
     private int requestId;
     private long started;
 
-    private RakApiTransport(String origin, boolean external, String serverId, String spki) throws Exception {
+    private RakApiTransport(String origin, boolean external, String serverId, String spki, RakConnectionLog.Trace trace) throws Exception {
+        this.trace=trace;
         this.external = external;
+        trace.begin(URL);
         expectedServer = RakApiWire.uuid(serverId);
         pin = RakApiWire.spki(spki);
         String url = RakApiWire.websocket(origin, external);
         HttpUrl http = HttpUrl.get(url.replaceFirst("^ws", "http"));
         boolean directHttp = url.startsWith("ws:");
+        trace.scheme(!directHttp);trace.ok();
+        trace.begin(HTTP_POLICY);
+        if(directHttp&&!NetworkSecurityPolicy.getInstance().isCleartextTrafficPermitted(http.host()))trace.event(HTTP_POLICY,DENIED);else trace.ok();
+        trace.begin(LAN_POLICY);
         if (directHttp && (http.host().contains(":") || http.host().matches("[0-9.]+"))
                 && !RakApiWire.localAddress(InetAddress.getByName(http.host())))
             throw new ConnectFailure(Failure.SECURITY_OR_PROTOCOL);
+        trace.event(LAN_POLICY,directHttp?OK:SKIPPED);
 
         OkHttpClient.Builder builder = new OkHttpClient.Builder().proxy(Proxy.NO_PROXY)
                 .cookieJar(CookieJar.NO_COOKIES).followRedirects(false).followSslRedirects(false)
                 .retryOnConnectionFailure(false).connectTimeout(3, TimeUnit.SECONDS)
                 .readTimeout(10, TimeUnit.SECONDS).writeTimeout(10, TimeUnit.SECONDS)
                 .eventListener(new EventListener() {
-                    @Override public void secureConnectStart(Call call) { tlsStarted = true; }
+                    @Override public void dnsStart(Call call,String domainName){trace.begin(DNS);}
+                    @Override public void dnsEnd(Call call,String domainName,List<InetAddress> addresses){trace.ok();}
+                    @Override public void connectStart(Call call,InetSocketAddress address,Proxy proxy){trace.begin(TCP);}
+                    @Override public void secureConnectStart(Call call) { tlsStarted = true; trace.ok();trace.begin(OUTER_TLS); }
+                    @Override public void secureConnectEnd(Call call,okhttp3.Handshake handshake){trace.ok();}
+                    @Override public void connectFailed(Call call,InetSocketAddress address,Proxy proxy,okhttp3.Protocol protocol,IOException error){trace.fail(error);}
                     @Override public void connectEnd(Call call, InetSocketAddress address, Proxy proxy, okhttp3.Protocol protocol) {
-                        connected = true;
+                        connected = true;trace.ok();
                     }
-                    @Override public void requestHeadersStart(Call call) { connected = true; }
+                    @Override public void requestHeadersStart(Call call) { connected = true;trace.begin(WEBSOCKET); }
                 });
         if (directHttp) builder.dns(host -> {
             List<InetAddress> addresses = Dns.SYSTEM.lookup(host);
             for (InetAddress address : addresses) if (!RakApiWire.localAddress(address)) {
-                localPolicyRejected = true;
+                localPolicyRejected = true;trace.begin(LAN_POLICY);trace.event(LAN_POLICY,DENIED);
                 throw new UnknownHostException("Not a direct local destination");
             }
-            return addresses;
+            trace.event(LAN_POLICY,OK);return addresses;
         });
         client = builder.build();
         SSLContext context = SSLContext.getInstance("TLSv1.3");
@@ -109,17 +126,23 @@ final class RakApiTransport implements AutoCloseable {
     }
 
     static RakApiTransport open(String origin, boolean external, String serverId, String spki) throws Exception {
-        RakApiTransport transport = new RakApiTransport(origin, external, serverId, spki);
+        return open(null,origin,external,serverId,spki);
+    }
+    static RakApiTransport open(Context context,String origin,boolean external,String serverId,String spki)throws Exception {
+        RakConnectionLog.Trace trace=new RakConnectionLog.Trace(context,external);
+        RakApiTransport transport;
+        try{transport=new RakApiTransport(origin,external,serverId,spki,trace);}catch(Exception e){trace.fail(e);throw e;}
         try {
             transport.connect(RakApiWire.websocket(origin, external));
+            trace.begin(SERVER_INFO);
             JSONObject info = transport.exchange("server.info", null);
             if (!(info.opt("api_version") instanceof Integer) || info.getInt("api_version") != 1
                     || !serverId.equals(info.opt("server_id")))
                 throw new ConnectFailure(Failure.SECURITY_OR_PROTOCOL);
-            transport.verified = true;
+            trace.ok();transport.verified = true;
             return transport;
         } catch (Exception failure) {
-            transport.close();
+            trace.fail(failure);transport.close();
             // The only permitted fallback category comes from an outer pre-connect network failure.
             if (failure instanceof ConnectFailure) throw failure;
             if (failure instanceof InterruptedException) Thread.currentThread().interrupt();
@@ -128,14 +151,18 @@ final class RakApiTransport implements AutoCloseable {
     }
 
     static RakApiTransport openPreferred(String local, String external, String serverId, String spki) throws Exception {
+        return openPreferred(null,local,external,serverId,spki);
+    }
+    static RakApiTransport openPreferred(Context context,String local,String external,String serverId,String spki)throws Exception {
         if (local != null && !local.isEmpty()) {
-            try { return open(local, false, serverId, spki); }
+            try { return open(context,local, false, serverId, spki); }
             catch (ConnectFailure failure) {
                 if (failure.kind != Failure.NETWORK || external == null || external.isEmpty()) throw failure;
+                new RakConnectionLog.Trace(context,false).event(FALLBACK,NETWORK_FALLBACK);
             }
         }
         if (external == null || external.isEmpty()) throw new ConnectFailure(Failure.NETWORK);
-        return open(external, true, serverId, spki);
+        return open(context,external, true, serverId, spki);
     }
 
     private static boolean preconnectNetwork(Throwable cause) {
@@ -153,10 +180,11 @@ final class RakApiTransport implements AutoCloseable {
         started = System.nanoTime();
         socket = client.newWebSocket(new Request.Builder().url(url).build(), new WebSocketListener() {
             @Override public void onOpen(WebSocket ws, Response response) {
-                upgraded = true;
+                trace.http(response.code());trace.ok();upgraded = true;
                 opened.countDown();
             }
             @Override public void onFailure(WebSocket ws, Throwable error, Response response) {
+                if(response!=null)trace.http(response.code());trace.fail(error);
                 Failure kind = response != null ? Failure.ENDPOINT
                         : !upgraded && !connected && !tlsStarted && !localPolicyRejected && preconnectNetwork(error)
                         ? Failure.NETWORK : Failure.SECURITY_OR_PROTOCOL;
@@ -175,13 +203,14 @@ final class RakApiTransport implements AutoCloseable {
         if (closed) { socket.cancel(); throw new ConnectFailure(Failure.CLOSED); }
         if (!opened.await(10, TimeUnit.SECONDS)) throw new ConnectFailure(Failure.SECURITY_OR_PROTOCOL);
         if (!upgraded) throw connectFailure == null ? new ConnectFailure(Failure.SECURITY_OR_PROTOCOL) : connectFailure;
-        engine.beginHandshake();
+        trace.begin(INNER_TLS);engine.beginHandshake();
         long deadline = deadline();
         handshake(deadline);
         if (!"TLSv1.3".equals(engine.getSession().getProtocol())) throw new SSLException("TLS version");
+        trace.ok();trace.begin(SERVER_KEY);
         java.security.cert.Certificate[] chain = engine.getSession().getPeerCertificates();
         if (chain.length != 1 || !(chain[0] instanceof X509Certificate)) throw new SSLException("TLS identity");
-        new PinTrust(pin).checkServerTrusted(new X509Certificate[]{(X509Certificate) chain[0]}, "EC");
+        new PinTrust(pin).checkServerTrusted(new X509Certificate[]{(X509Certificate) chain[0]}, "EC");trace.ok();
     }
 
     private void rejectFrame(WebSocket ws) {

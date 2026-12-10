@@ -110,7 +110,7 @@ final class RakApiIdentity {
     static Pending pair(Context context, Invitation invitation) throws Exception {
         String alias = null;
         boolean keep = false;
-        try (RakApiTransport transport = RakApiTransport.openPreferred(invitation.local, invitation.external,
+        try (RakApiTransport transport = RakApiTransport.openPreferred(context,invitation.local, invitation.external,
                 invitation.serverId, invitation.spki)) {
             String secret = invitation.consume();
             alias = create(context);
