@@ -87,10 +87,10 @@ final class RakApiProfiles {
         RakApiIdentity.Profile old = read(context, ACTIVE);
         if (old == null) throw new GeneralSecurityException("No active pairing");
         RakApiIdentity.Profile candidate = old.withAddresses(local, external);
-        if (!candidate.local.isEmpty() && !candidate.local.equals(old.local)) {
+        if (!candidate.local.isEmpty()) {
             try (RakApiSession session = RakApiSession.connectAt(context, candidate, candidate.local, false)) { session.capabilities(); }
         }
-        if (!candidate.external.isEmpty() && !candidate.external.equals(old.external)) {
+        if (!candidate.external.isEmpty()) {
             try (RakApiSession session = RakApiSession.connectAt(context, candidate, candidate.external, true)) { session.capabilities(); }
         }
         if(!valid.getAsBoolean())throw new GeneralSecurityException("Address change cancelled");

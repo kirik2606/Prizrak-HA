@@ -70,6 +70,33 @@ final class RakConnectionLog {
         if(e instanceof IllegalArgumentException)return ErrorClass.INVALID;
         return ErrorClass.OTHER;
     }
+    static final class Diagnostic extends Exception {
+        final Stage stage;final int http;final ErrorClass error;
+        Diagnostic(Stage stage,int http,ErrorClass error){super("RAK diagnostic",null,false,false);this.stage=stage;this.http=http;this.error=error;}
+        String explanation(){
+            if(http>=400)return "WebSocket: HTTP "+http+(http==400?" · сервер не принял upgrade":http==403?" · доступ запрещён":http==429?" · превышен лимит подключений":http==503?" · сервер недоступен":" · HTTP-отказ");
+            String label;
+            switch(stage){
+                case URL:label="Некорректный адрес RAK HA";break;
+                case HTTP_POLICY:label="HTTP запрещён Android";break;
+                case LAN_POLICY:label="Не подтверждён локальный адрес";break;
+                case DNS:label="Не удалось разрешить адрес (DNS)";break;
+                case TCP:label="Не удалось подключиться к серверу (TCP)";break;
+                case OUTER_TLS:label="Не подтверждён внешний HTTPS (TLS)";break;
+                case WEBSOCKET:label="Не удалось установить WebSocket";break;
+                case INNER_TLS:label="Ошибка внутреннего TLS 1.3";break;
+                case SERVER_KEY:label="Не подтверждён ключ сервера";break;
+                case SERVER_INFO:label="Не подтверждён сервер API v1";break;
+                case AUTH_CHALLENGE:case AUTH_PROVE:label="Не удалось авторизовать сопряжение";break;
+                case CAPABILITIES:label="Не удалось получить разрешения API";break;
+                case PAIR_BEGIN:case PAIR_PROVE:label="Не удалось выполнить сопряжение";break;
+                default:label="Не удалось подключиться к RAK HA";
+            }
+            return error==ErrorClass.TIMEOUT?label+" · тайм-аут":label;
+        }
+    }
+    static Diagnostic diagnostic(Throwable e){for(Throwable t=e;t!=null;t=t.getCause()){for(Throwable x:t.getSuppressed())if(x instanceof Diagnostic)return (Diagnostic)x;if(t==t.getCause())break;}return null;}
+    static String explanation(Throwable e,String fallback){Diagnostic d=diagnostic(e);return d==null?fallback:d.explanation();}
     static final class Trace {
         private final Context context;
         private final String attempt=UUID.randomUUID().toString();
@@ -78,14 +105,16 @@ final class RakConnectionLog {
         private long stageStart=start;
         private Stage stage=Stage.ROUTE;
         private boolean secure;
+        private int httpStatus;private ErrorClass lastError=ErrorClass.NONE;
         Trace(Context c,boolean external){context=c==null?null:c.getApplicationContext();this.external=external;emit(Stage.ROUTE,Code.START,0,null);}
         synchronized void scheme(boolean value){secure=value;}
         synchronized void begin(Stage value){stage=value;stageStart=SystemClock.elapsedRealtime();emit(value,Code.START,0,null);}
         synchronized void ok(){emit(stage,Code.OK,0,null);}
         synchronized void event(Stage value,Code code){emit(value,code,0,null);}
-        synchronized void http(int status){emit(Stage.WEBSOCKET,Code.HTTP_STATUS,status,null);}
-        synchronized void fail(Throwable failure){Code code=failure instanceof RakApiTransport.Refused?(((RakApiTransport.Refused)failure).forbidden?Code.FORBIDDEN:Code.UNAVAILABLE):classify(failure)==ErrorClass.TIMEOUT?Code.TIMEOUT:Code.FAILED;emit(stage,code,0,failure);}
+        synchronized void http(int status){httpStatus=status;emit(Stage.WEBSOCKET,Code.HTTP_STATUS,status,null);}
+        synchronized void fail(Throwable failure){ErrorClass kind=classify(failure);if(kind!=ErrorClass.IO||lastError==ErrorClass.NONE)lastError=kind;Code code=failure instanceof RakApiTransport.Refused?(((RakApiTransport.Refused)failure).forbidden?Code.FORBIDDEN:Code.UNAVAILABLE):classify(failure)==ErrorClass.TIMEOUT?Code.TIMEOUT:Code.FAILED;emit(stage,code,0,failure);}
         synchronized Stage stage(){return stage;}
+        synchronized void attach(Throwable e){e.addSuppressed(new Diagnostic(stage,httpStatus,lastError));}
         private void emit(Stage value,Code code,int status,Throwable failure){
             if(context==null)return;
             try {

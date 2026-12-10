@@ -51,7 +51,7 @@ final class RakApiSession implements AutoCloseable {
             if (!Boolean.TRUE.equals(result.opt("authenticated"))) throw new GeneralSecurityException("Authentication refused");
             channel.trace.ok();return new RakApiSession(channel, profile);
         } catch (Exception failure) {
-            channel.trace.fail(failure);channel.close();
+            channel.trace.fail(failure);channel.trace.attach(failure);channel.close();
             throw failure; // No fallback on auth failure, including pending approval/revocation.
         }
     }
@@ -73,7 +73,7 @@ final class RakApiSession implements AutoCloseable {
         }
     }
 
-    JSONObject capabilities() throws Exception { transport.trace.begin(RakConnectionLog.Stage.CAPABILITIES);try{JSONObject result=call("capabilities",null);transport.trace.ok();return result;}catch(Exception e){transport.trace.fail(e);throw e;} }
+    JSONObject capabilities() throws Exception { transport.trace.begin(RakConnectionLog.Stage.CAPABILITIES);try{JSONObject result=call("capabilities",null);transport.trace.ok();return result;}catch(Exception e){transport.trace.fail(e);transport.trace.attach(e);throw e;} }
     JSONObject state() throws Exception { return call("vehicle.state", null); }
     JSONObject location() throws Exception { return call("vehicle.location", null); }
     JSONObject history(String field, Instant start, Instant end) throws Exception {

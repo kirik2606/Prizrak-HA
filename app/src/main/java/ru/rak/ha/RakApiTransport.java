@@ -141,7 +141,7 @@ final class RakApiTransport implements AutoCloseable {
     static RakApiTransport open(Context context,String origin,boolean external,String serverId,String spki)throws Exception {
         RakConnectionLog.Trace trace=new RakConnectionLog.Trace(context,external);
         RakApiTransport transport;
-        try{transport=new RakApiTransport(origin,external,serverId,spki,trace);}catch(Exception e){trace.fail(e);throw e;}
+        try{transport=new RakApiTransport(origin,external,serverId,spki,trace);}catch(Exception e){trace.fail(e);trace.attach(e);throw e;}
         try {
             transport.connect(RakApiWire.websocket(origin, external));
             trace.begin(SERVER_INFO);
@@ -154,9 +154,9 @@ final class RakApiTransport implements AutoCloseable {
         } catch (Exception failure) {
             trace.fail(failure);transport.close();
             // The only permitted fallback category comes from an outer pre-connect network failure.
-            if (failure instanceof ConnectFailure) throw failure;
+            if (failure instanceof ConnectFailure){trace.attach(failure);throw failure;}
             if (failure instanceof InterruptedException) Thread.currentThread().interrupt();
-            throw new ConnectFailure(Failure.SECURITY_OR_PROTOCOL);
+            ConnectFailure safe=new ConnectFailure(Failure.SECURITY_OR_PROTOCOL);trace.attach(safe);throw safe;
         }
     }
 

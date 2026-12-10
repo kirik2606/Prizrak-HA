@@ -217,7 +217,7 @@ final class CloudScreen {
  boolean fieldFresh(String key){return VehicleSafety.fresh(fieldAt(selected,key),SystemClock.elapsedRealtime());}
  long[] criticalTimes(){long now=SystemClock.elapsedRealtime(),wall=System.currentTimeMillis();return new long[]{VehicleSafety.wallTime(fieldAt(selected,"guard"),now,wall),VehicleSafety.wallTime(fieldAt(selected,"rpm"),now,wall),VehicleSafety.wallTime(fieldAt(selected,"connection"),now,wall)};}
  boolean tecelFresh(){return a.demo()||fieldFresh("connection");}
- void failed(String reason){disconnect(reason);if(active&&!blocked){long delay=OnlineSettings.direct(p)?Math.min(60000,5000L<<Math.min(attempt++,4)):Math.min(30000,1000L<<Math.min(attempt++,5));ui.removeCallbacks(retry);ui.postDelayed(retry,delay);}}
+ void failed(String reason){disconnect(reason);if(active&&!blocked){long delay=OnlineSettings.direct(p)?Math.min(60000,5000L<<Math.min(attempt++,4)):new long[]{5000,15000,30000,60000,120000}[Math.min(attempt++,4)];ui.removeCallbacks(retry);ui.postDelayed(retry,delay);}}
  JSONObject obj(Object... v)throws JSONException{JSONObject j=new JSONObject();for(int i=0;i<v.length;i+=2)j.put((String)v[i],v[i+1]);return j;}
  ArrayList<String> cars(){LinkedHashSet<String> ids=new LinkedHashSet<>();for(JSONObject e:entities.values()){String id=e.optString("device_id","");if(!id.isEmpty()&&!"null".equals(id)&&devices.containsKey(id))ids.add(id);}return new ArrayList<>(ids);}
  String display(String id){JSONObject d=devices.get(id);if(d==null){snapshot.load(this);return id.equals(selected)&&!snapshot.name.isEmpty()?snapshot.name:"Автомобиль";}String n=d.optString("name_by_user","");return n.isEmpty()||"null".equals(n)?d.optString("name","Автомобиль"):n;}
