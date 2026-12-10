@@ -10,6 +10,8 @@ from uuid import UUID, uuid4
 from urllib.parse import urlsplit
 from ipaddress import ip_address
 import socket
+import ssl
+from http.client import HTTPSConnection
 
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ec
@@ -25,10 +27,11 @@ from test_foundation import (await_startup, create_owner, start, submit, loaded,
 local_origin = None
 alternate_origin = None
 unavailable_origin = None
+changed_ip_origin = None
 
 def run(mode, **args):
     if local_origin:
-        args.update(local_origin=local_origin, alternate_origin=alternate_origin, unavailable_origin=unavailable_origin)
+        args.update(local_origin=local_origin, alternate_origin=alternate_origin, unavailable_origin=unavailable_origin, changed_ip_origin=changed_ip_origin)
     command = ["adb", "shell", "am", "instrument", "-w", "-e", "isolated", "1", "-e", "mode", mode]
     for key, value in args.items():
         command.extend(["-e", key, str(value)])
@@ -50,8 +53,33 @@ def encoded(qr):
     return base64.urlsafe_b64encode(json.dumps(qr, separators=(",", ":")).encode()).decode().rstrip("=")
 
 
+def verify_external_proxy(folder, server_id):
+    # Independent host-side TLS and server identity check, never disclose the session.
+    conn = HTTPSConnection('127.0.0.1', 18443, timeout=40,
+                           context=ssl.create_default_context(cafile=str(folder / 'ca.pem')))
+    try:
+        conn.request('POST', '/api/rak_ha/v2/session', '{}', {'Content-Type': 'application/json'})
+        response = conn.getresponse()
+        status = response.status
+        data = json.loads(response.read())
+        assert status == 201 and data['api_version'] == 2, ('external session', status)
+        headers = {'Content-Type': 'application/json', 'X-RAK-Session': data['session']}
+        conn.request('POST', '/api/rak_ha/v2/server.info', json.dumps({'id': 1, 'op': 'server.info'}), headers)
+        response = conn.getresponse()
+        status = response.status
+        data = json.loads(response.read())
+        assert status == 200 and data['ok'] and data['result']['server_id'] == server_id, ('external identity', status)
+        conn.request('POST', '/api/rak_ha/v2/session.close', json.dumps({'id': 2, 'op': 'session.close'}), headers)
+        response = conn.getresponse()
+        assert response.status == 200, ('external close', response.status)
+        response.read()
+        print('PASS: independent external TLS proxy identity and close', flush=True)
+    finally:
+        conn.close()
+
+
 def main():
-    global local_origin, alternate_origin, unavailable_origin
+    global local_origin, alternate_origin, unavailable_origin, changed_ip_origin
     server = os.environ["RAK_SERVER_VERSION"]
     assert server == "2.0.0"
     # await_startup explicitly refuses an already-onboarded HA.
@@ -89,6 +117,10 @@ def main():
         sock.bind((str(host), 0))
         unavailable_origin = f"https://{host}:{sock.getsockname()[1]}"
     print("Confirmed non-loopback IPv4 fixture selected (no adb reverse on local listener)", flush=True)
+    # Supplemental IP change to the listener's certified loopback SAN. Primary real IPv4 test remains mandatory.
+    subprocess.run(['adb', 'reverse', 'tcp:18451', f'tcp:{origin.port}'], check=True, capture_output=True)
+    changed_ip_origin = 'https://127.0.0.1:18451'
+    verify_external_proxy(folder, qr['server_id'])
     wrong = ec.generate_private_key(ec.SECP256R1()).public_key().public_bytes(
         serialization.Encoding.DER, serialization.PublicFormat.SubjectPublicKeyInfo)
     run("diagnostics")
@@ -118,6 +150,15 @@ def main():
     run("command")
     counts = ws_call(admin, type="rak_ha_foundation_lab/press_counts")["result"]
     assert counts == {"synthetic-a:autolaunch_on": 1}
+    # HA accepts the second explicit synthetic command, but the external proxy loses its successful response.
+    (folder / "uncertain-mode").touch()
+    try:
+        run("uncertain_command")
+    finally:
+        (folder / "uncertain-mode").unlink(missing_ok=True)
+    assert (folder / "uncertain-attempts").read_text() == "1", "POST was retried"
+    counts = ws_call(admin, type="rak_ha_foundation_lab/press_counts")["result"]
+    assert counts == {"synthetic-a:autolaunch_on": 2}
     run("scenarios")
     # Inspect the actual disabled HA automation created from Android's stop spec.
     # User OR must be separate from the mandatory server-side AND; no autonomous

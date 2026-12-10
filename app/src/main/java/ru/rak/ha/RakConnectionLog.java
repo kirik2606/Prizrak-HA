@@ -16,7 +16,7 @@ import java.util.UUID;
 /** Private bounded journal. Never accept arbitrary messages, URLs, payloads or exception text. */
 final class RakConnectionLog {
     private static final int LIMIT = 65536;
-    enum Stage { ROUTE, URL, LAN_POLICY, DNS, TCP, TLS, HTTP, SESSION, SERVER_KEY, SERVER_INFO, AUTH_CHALLENGE, AUTH_PROVE, CAPABILITIES, PAIR_BEGIN, PAIR_PROVE, FALLBACK }
+    enum Stage { ROUTE, ADDRESS_REQUIRED, URL, LAN_POLICY, DNS, TCP, TLS, HTTP, SESSION, SERVER_KEY, SERVER_INFO, AUTH_CHALLENGE, AUTH_PROVE, CAPABILITIES, PAIR_BEGIN, PAIR_PROVE, FALLBACK }
     enum Code { START, OK, SKIPPED, FAILED, DENIED, TIMEOUT, HTTP_STATUS, FORBIDDEN, UNAVAILABLE, NETWORK_FALLBACK }
     enum ErrorClass { NONE, DNS, TCP, NO_ROUTE, TIMEOUT, TLS, CERTIFICATE, SECURITY, PROTOCOL, IO, INVALID, INTERRUPTED, OTHER }
     private static File file(Context c, boolean old) {
@@ -88,6 +88,7 @@ final class RakConnectionLog {
             if(http>=400)return "HTTPS: HTTP "+http+(http==400?" · некорректный запрос":http==403?" · доступ или сессия запрещены":http==404?" · API v2 недоступен":http==409?" · сессия занята":http==429?" · превышен лимит подключений":http==503?" · сервер недоступен":" · HTTP-отказ");
             String label;
             switch(stage){
+                case ADDRESS_REQUIRED:label="Укажите новый HTTPS-адрес Integration 2.0.0 или обновите адрес через QR v2";break;
                 case URL:label="Некорректный адрес RAK HA";break;
                 case LAN_POLICY:label="Не подтверждён локальный адрес";break;
                 case DNS:label="Не удалось разрешить адрес (DNS)";break;

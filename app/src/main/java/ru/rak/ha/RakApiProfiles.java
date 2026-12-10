@@ -112,8 +112,8 @@ final class RakApiProfiles {
                                                       java.util.function.BooleanSupplier valid)throws Exception{
         RakApiIdentity.Profile old=read(context,ACTIVE);
         if(old==null||!old.serverId.equals(invitation.serverId))return false;
-        if(!old.spki.equals(invitation.spki))throw new GeneralSecurityException("Server key changed");
         try{
+            if(!old.spki.equals(invitation.spki))throw new GeneralSecurityException("Server key changed");
             editAddresses(context,invitation.local,invitation.external,valid);
             return true;
         }finally{invitation.discard();}

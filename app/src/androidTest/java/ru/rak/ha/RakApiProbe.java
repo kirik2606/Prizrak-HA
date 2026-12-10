@@ -345,6 +345,10 @@ public final class RakApiProbe extends Instrumentation {
                 RakApiIdentity.Profile alternate=RakApiProfiles.editAddresses(context,alternateOrigin,external);
                 require(alternateOrigin.equals(alternate.local)&&both.alias.equals(alternate.alias)&&both.clientId.equals(alternate.clientId));
                 require(both.same(RakApiProfiles.editAddresses(context,localOrigin,external)));
+                String changedIp=args.getString("changed_ip_origin");
+                RakApiIdentity.Profile moved=RakApiProfiles.editAddresses(context,changedIp,external);
+                require(changedIp.equals(moved.local)&&both.alias.equals(moved.alias)&&both.clientId.equals(moved.clientId));
+                require(both.same(RakApiProfiles.editAddresses(context,localOrigin,external)));
                 // Sign a different transcript with the real Keystore key. A valid DER signature
                 // for the wrong connection nonce must never authorize this channel.
                 try(RakApiTransport channel=RakApiTransport.open(localOrigin,false,both.serverId,both.spki)){
@@ -401,6 +405,20 @@ public final class RakApiProbe extends Instrumentation {
                         catch (IllegalStateException expected) { refused = true; }
                         require(refused);
                     }
+                }
+            } else if ("uncertain_command".equals(mode)) {
+                RakApiIdentity.Profile profile=RakApiProfiles.active(context);
+                local(profile);
+                try(RakApiSession session=RakApiSession.connect(context,profile.withAddresses("",EXTERNAL))){
+                    require(session.external());
+                    RakApiSession.Offer offer=session.prepareConfirmedCommand("start",true);
+                    boolean uncertain=false;
+                    try{session.executeConfirmedCommand(offer,true);}
+                    catch(RakApiTransport.ConnectFailure failure){uncertain=failure.kind==RakApiTransport.Failure.ENDPOINT;}
+                    require(uncertain);
+                    boolean refused=false;
+                    try{session.executeConfirmedCommand(offer,true);}catch(IllegalStateException expected){refused=true;}
+                    require(refused);
                 }
             } else if ("dynamic_restricted".equals(mode)) {
                 RakDynamicScenarioChecks.restricted(context);
@@ -500,6 +518,22 @@ public final class RakApiProbe extends Instrumentation {
                         break;
                     }
                 }
+            }
+            RakConnectionLog.Diagnostic diagnostic=RakConnectionLog.diagnostic(failure);
+            if(diagnostic!=null)failureCode+="_"+diagnostic.stage.name()+"_"+diagnostic.error.name()+"_HTTP"+diagnostic.http;
+            if(failure instanceof RakApiProfiles.AddressFailure){
+                try{
+                    JSONArray events=diagnosticEvents(getTargetContext());
+                    StringBuilder safe=new StringBuilder();
+                    for(int i=0;i<events.length();i++){
+                        JSONObject e=events.getJSONObject(i);
+                        if(!"FAILED".equals(e.optString("code"))&&!"FORBIDDEN".equals(e.optString("code"))&&e.optInt("http_status")<400)continue;
+                        String route=e.getString("route");
+                        if(!"local".equals(route)&&!"external".equals(route))continue;
+                        safe.append(route).append("_").append(RakConnectionLog.Stage.valueOf(e.getString("stage")).name()).append("_").append(RakConnectionLog.ErrorClass.valueOf(e.getString("exception_code")).name()).append("_").append(e.optInt("http_status")).append(";");
+                    }
+                    if(safe.length()>0)failureCode+="_"+safe;
+                }catch(Exception ignored){}
             }
             result.putString("probe", failureCode);
             finish(Activity.RESULT_CANCELED, result);

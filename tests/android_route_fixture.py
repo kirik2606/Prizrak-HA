@@ -1,5 +1,6 @@
 """Disposable HTTPS proxy and status fixtures, with a real IPv4 TCP alternate listener."""
 import asyncio
+import json
 from http.client import HTTPConnection
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import os
@@ -10,6 +11,7 @@ import threading
 from urllib.parse import urlsplit
 
 class Proxy(BaseHTTPRequestHandler):
+    lock = threading.Lock()
     def log_message(self, *_):
         pass
     def do_POST(self):
@@ -30,7 +32,20 @@ class Proxy(BaseHTTPRequestHandler):
             upstream.request("POST", self.path, body, headers)
             response = upstream.getresponse()
             data = response.read(65537)
-            self.send_response(response.status)
+            uncertain = self.path == '/api/rak_ha/v2/command.execute' and (self.server.folder / 'uncertain-mode').exists()
+            if uncertain:
+                with self.lock:
+                    counter = self.server.folder / 'uncertain-attempts'
+                    counter.write_text(str((int(counter.read_text()) if counter.exists() else 0) + 1))
+                if response.status == 200 and json.loads(data).get('result', {}).get('status') == 'sent':
+                    self.send_response(503)
+                    self.send_header('Retry-After', '0')
+                    data = b'{}'
+                else:
+                    self.send_response(response.status)
+            else:
+                self.send_response(response.status)
+            print('proxy status', response.status, flush=True)
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(data)))
             self.end_headers()
@@ -96,6 +111,7 @@ async def main():
                                 (18449, Status, 413)]:
         server = ThreadingHTTPServer(("127.0.0.1", port), handler)
         server.code = code
+        server.folder = folder
         server.socket = tls.wrap_socket(server.socket, server_side=True)
         threading.Thread(target=server.serve_forever, daemon=True).start()
         servers.append(server)

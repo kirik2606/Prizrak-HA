@@ -141,7 +141,12 @@ final class RakApiTransport implements AutoCloseable {
                 trace.event(FALLBACK,NETWORK_FALLBACK);
             }
         }
-        if(external==null||external.isEmpty())throw new ConnectFailure(Failure.NETWORK);
+        if(external==null||external.isEmpty()){
+            RakConnectionLog.Trace trace=new RakConnectionLog.Trace(context,false);
+            trace.begin(ADDRESS_REQUIRED);
+            ConnectFailure failure=new ConnectFailure(Failure.SECURITY_OR_PROTOCOL);
+            trace.fail(failure);trace.attach(failure);throw failure;
+        }
         return open(context,external,true,serverId,spki);
     }
     private static boolean preconnectNetwork(Throwable cause){
