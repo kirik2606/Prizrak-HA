@@ -22,6 +22,19 @@ final class RakDashboard implements AutoCloseable {
         long received=System.currentTimeMillis();
         c.ui.post(()->{if(current()&&c.rakLive==this&&c.active)c.rakSnapshot(cp,st,lo,external,received,full);});
     }
+    // Only the read-only dashboard can reconnect after a temporary HTTP failure.
+    // Authorization, incompatible API, TLS and rate-limit failures remain blocked.
+    static boolean blocksAutomaticReconnect(Exception e){
+        if(e instanceof java.security.GeneralSecurityException||SecureStorage.needsAuth(e))return true;
+        if(e instanceof RakApiTransport.Refused)return ((RakApiTransport.Refused)e).forbidden;
+        if(e instanceof RakApiTransport.ConnectFailure){
+            RakApiTransport.Failure kind=((RakApiTransport.ConnectFailure)e).kind;
+            if(kind==RakApiTransport.Failure.NETWORK||kind==RakApiTransport.Failure.CLOSED)return false;
+            RakConnectionLog.Diagnostic diagnostic=RakConnectionLog.diagnostic(e);
+            return kind!=RakApiTransport.Failure.ENDPOINT||diagnostic==null||diagnostic.http!=503;
+        }
+        return false;
+    }
     private void run(){
         try{
             while(current()){
@@ -49,8 +62,7 @@ final class RakDashboard implements AutoCloseable {
         }catch(Exception e){
             if(!current())return;
             boolean denied=e instanceof RakApiTransport.Refused&&((RakApiTransport.Refused)e).forbidden;
-            boolean security=e instanceof java.security.GeneralSecurityException
-                    ||e instanceof RakApiTransport.ConnectFailure&&((RakApiTransport.ConnectFailure)e).kind!=RakApiTransport.Failure.NETWORK;
+            boolean security=blocksAutomaticReconnect(e);
             String message=SecureStorage.needsAuth(e)||e instanceof SecureStorage.MigrationRequired?SecureStorage.error(e):
                     denied?"Доступ RAK HA отклонён · проверьте разрешение в HA":
                     RakConnectionLog.explanation(e,security?"Не удалось подтвердить защищённое соединение RAK HA":"Нет связи с RAK HA");

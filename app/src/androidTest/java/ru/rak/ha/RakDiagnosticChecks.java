@@ -96,6 +96,7 @@ final class RakDiagnosticChecks {
             catch(RakApiTransport.ConnectFailure e){
                 RakConnectionLog.Diagnostic diag=RakConnectionLog.diagnostic(e);
                 require(e.kind==RakApiTransport.Failure.SECURITY_OR_PROTOCOL&&diag!=null&&diag.stage==RakConnectionLog.Stage.TLS);
+                require(RakDashboard.blocksAutomaticReconnect(e));
             }finally{fixture.join(16000);}
         }
     }
@@ -105,6 +106,7 @@ final class RakDiagnosticChecks {
         catch(RakApiTransport.ConnectFailure e){
             RakConnectionLog.Diagnostic diag=RakConnectionLog.diagnostic(e);
             require(e.kind==RakApiTransport.Failure.ENDPOINT&&diag!=null&&diag.stage==RakConnectionLog.Stage.SESSION&&diag.http==status);
+            require(RakDashboard.blocksAutomaticReconnect(e)==(status!=503));
         }
     }
 

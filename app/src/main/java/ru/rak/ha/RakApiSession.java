@@ -63,6 +63,7 @@ final class RakApiSession implements AutoCloseable {
 
     private synchronized JSONObject call(String op, JSONObject data) throws Exception {
         if (closed) throw new IOException("RAK HA session closed");
+        if(!"capabilities".equals(op))transport.trace.begin(RakConnectionLog.Stage.HTTP);
         try { return transport.request(op, data); }
         catch (RakApiTransport.Refused refusal) {
             if (refusal.forbidden) close(); // Permissions may have changed; never continue stale authorization.

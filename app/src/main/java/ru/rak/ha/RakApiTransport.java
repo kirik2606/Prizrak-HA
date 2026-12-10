@@ -71,6 +71,8 @@ final class RakApiTransport implements AutoCloseable {
             .addNetworkInterceptor(chain->{
                 AtomicBoolean once=chain.request().tag(AtomicBoolean.class);
                 if(once==null||!once.compareAndSet(false,true))throw new ProtocolException("HTTP follow-up refused");
+                RakConnectionLog.Stage phase=chain.request().tag(RakConnectionLog.Stage.class);
+                if(phase!=null)trace.begin(phase);
                 return chain.proceed(chain.request());
             })
             .dns(host->{
@@ -171,6 +173,7 @@ final class RakApiTransport implements AutoCloseable {
             }).header("Accept","application/json")
             .header("Cache-Control","no-store").tag(AtomicBoolean.class,new AtomicBoolean());
         if(session!=null)request.header("X-RAK-Session",session);
+        if(!cleanup)request.tag(RakConnectionLog.Stage.class,trace.stage());
         Call call=client.newCall(request.build());
         if(!cleanup)synchronized(lifecycle){
             if(closed)throw new ConnectFailure(Failure.CLOSED);
