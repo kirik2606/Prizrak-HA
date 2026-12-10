@@ -102,7 +102,7 @@ final class RakDiagnosticChecks {
     }
     static void http(Context c,String key,String id,int status)throws Exception {
         int port=status==503?18444:status==400?18445:status==403?18446:status==429?18447:status==409?18448:18449;
-        try(RakApiTransport ignored=RakApiTransport.open(c,"https://127.0.0.1:"+port,true,id,key)){throw new AssertionError();}
+        try(RakApiTransport ignored=RakApiTransport.open(c,"https://10.0.2.2:"+port,true,id,key)){throw new AssertionError();}
         catch(RakApiTransport.ConnectFailure e){
             RakConnectionLog.Diagnostic diag=RakConnectionLog.diagnostic(e);
             require(e.kind==RakApiTransport.Failure.ENDPOINT&&diag!=null&&diag.stage==RakConnectionLog.Stage.SESSION&&diag.http==status);
