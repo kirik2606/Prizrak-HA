@@ -288,7 +288,7 @@ assert 'sensor_visibility:' in cloud and 'hiddenRakSensor(e)' in cloud
 assert 'if(ready&&!a.demo()&&!OnlineSettings.direct(p))return s;' in cloud
 assert 'RakApiVehicle.textField(key)' in history_client
 assert 'RakApiVehicle.id("serial_no")' in snapshot
-assert '887bac8207b8a9d209a99b98f14d6640425d934a' in workflow
+assert '4f50eac31076a713ac899e884cdf49498bcfd575' in workflow
 
 assert 'action.accepted=true;action.rakBaseline=job.baseline' in cloud
 assert 'RakCommandObservation.confirmed' in cloud
