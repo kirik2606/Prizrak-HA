@@ -57,6 +57,15 @@ final class RakApiWire {
         return uri.getScheme() + "://" + authority;
     }
 
+    static String qrLocalOrigin(String value) throws Exception {
+        String checked=origin(value,false);
+        URI uri=URI.create(checked);
+        if(uri.getPort()<1||!uri.getHost().matches("[0-9.]+"))throw invalid();
+        InetAddress ip=InetAddress.getByName(uri.getHost());
+        if(!localAddress(ip)||ip.isLoopbackAddress())throw invalid();
+        return checked;
+    }
+
     static String endpoint(String address, boolean external, String operation) {
         if(operation==null||!operation.matches("[a-z]+(?:[._][a-z]+)*"))throw invalid();
         return origin(address,external)+PATH+operation;

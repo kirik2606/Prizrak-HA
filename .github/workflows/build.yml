@@ -219,9 +219,9 @@ jobs:
           cp app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk "$debug/app-debug-androidTest.apk"
           # The generated leaf key is only a disposable loopback fixture key,
           # not an app identity or the permanent release signing key.
-          cp "$RUNNER_TEMP/rak-route/leaf.pem" "$RUNNER_TEMP/rak-route/leaf.key" "$debug/"
+          cp "$RUNNER_TEMP/rak-route/leaf.pem" "$RUNNER_TEMP/rak-route/leaf.key" "$RUNNER_TEMP/rak-route/ca.pem" "$debug/"
           printf '%s\n' "$GITHUB_SHA" > "$debug/source-sha"
-          (cd "$debug"; sha256sum app-debug.apk app-debug-androidTest.apk leaf.pem leaf.key source-sha > SHA256SUMS)
+          (cd "$debug"; sha256sum app-debug.apk app-debug-androidTest.apk leaf.pem leaf.key ca.pem source-sha > SHA256SUMS)
       - name: Package signed-upgrade inputs only when required
         if: needs.release-needed.outputs.upgrade == 'true'
         run: |
@@ -384,7 +384,7 @@ jobs:
           mkdir -p "$GITHUB_WORKSPACE/app/build/outputs/apk/debug" "$GITHUB_WORKSPACE/app/build/outputs/apk/androidTest/debug" "$RUNNER_TEMP/rak-route"
           cp app-debug.apk "$GITHUB_WORKSPACE/app/build/outputs/apk/debug/"
           cp app-debug-androidTest.apk "$GITHUB_WORKSPACE/app/build/outputs/apk/androidTest/debug/"
-          cp leaf.pem leaf.key "$RUNNER_TEMP/rak-route/"
+          cp leaf.pem leaf.key ca.pem "$RUNNER_TEMP/rak-route/"
           chmod 600 "$RUNNER_TEMP/rak-route/leaf.key"
       - name: Install host test dependencies
         run: python -m pip install -r isolated-integration/research/lab/requirements.txt cryptography==46.0.3

@@ -83,7 +83,7 @@ final class RakApiIdentity {
             spki = string(json, "server_public_key");
             RakApiWire.spki(spki);
             String localCandidate=string(json,"local_url");
-            local=localCandidate.isEmpty()?"":RakApiWire.origin(localCandidate,false);
+            local=localCandidate.isEmpty()?"":RakApiWire.qrLocalOrigin(localCandidate);
             String candidate = string(json, "external_url");
             external = candidate.isEmpty() ? "" : RakApiWire.origin(candidate, true);
             if(local.isEmpty()&&external.isEmpty())throw new IllegalArgumentException("No HTTPS origin");

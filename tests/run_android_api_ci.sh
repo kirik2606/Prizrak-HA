@@ -38,7 +38,7 @@ route_pid=$!
 ready=0
 for attempt in $(seq 1 30); do
   kill -0 "$route_pid"
-  if [[ "$(curl --noproxy '*' --silent --insecure --max-time 1 --output /dev/null --write-out '%{http_code}' https://127.0.0.1:18444/)" == 503 ]]; then
+  if [[ "$(curl --noproxy '*' --silent --cacert "$RUNNER_TEMP/rak-route/ca.pem" --max-time 1 --output /dev/null --write-out '%{http_code}' https://127.0.0.1:18444/)" == 503 ]]; then
     ready=1
     break
   fi

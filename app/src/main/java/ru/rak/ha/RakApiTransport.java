@@ -158,7 +158,12 @@ final class RakApiTransport implements AutoCloseable {
         byte[] bytes=body.toString().getBytes(StandardCharsets.UTF_8);
         if(bytes.length<1||bytes.length>RakApiWire.MAX_REQUEST)throw new IllegalArgumentException("Request size");
         Request.Builder request=new Request.Builder().url(RakApiWire.endpoint(origin,external,op))
-            .post(RequestBody.create(bytes,JSON)).header("Accept","application/json")
+            .post(new RequestBody(){
+                @Override public MediaType contentType(){return JSON;}
+                @Override public long contentLength(){return bytes.length;}
+                @Override public boolean isOneShot(){return true;}
+                @Override public void writeTo(okio.BufferedSink sink)throws IOException{sink.write(bytes);}
+            }).header("Accept","application/json")
             .header("Cache-Control","no-store").tag(AtomicBoolean.class,new AtomicBoolean());
         if(session!=null)request.header("X-RAK-Session",session);
         Call call=client.newCall(request.build());
