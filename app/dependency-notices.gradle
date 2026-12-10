@@ -11,7 +11,6 @@ import java.util.zip.ZipInputStream
 // Use the resolved release runtime graph, not a manually maintained list of direct dependencies.
 def noticesDir = layout.buildDirectory.dir('generated/dependencyNotices/assets')
 def reportsDir = layout.buildDirectory.dir('reports/rak')
-android.sourceSets.main.assets.srcDir(noticesDir)
 def licenseTask = tasks.register('generateDependencyNotices') {
     outputs.dir(noticesDir)
     outputs.dir(reportsDir)
@@ -149,4 +148,27 @@ def licenseTask = tasks.register('generateDependencyNotices') {
 }
 tasks.named('preBuild').configure { dependsOn(licenseTask) }
 
-tasks.configureEach { if (name == 'mergeReleaseAssets' || name == 'mergeDebugAssets') dependsOn(licenseTask) }
+// AGP 9 requires generated sources to be registered through the Variant API.
+abstract class RakStageNotices extends DefaultTask {
+    @org.gradle.api.tasks.InputDirectory
+    @org.gradle.api.tasks.PathSensitive(org.gradle.api.tasks.PathSensitivity.RELATIVE)
+    abstract org.gradle.api.file.DirectoryProperty getSourceDirectory()
+
+    @org.gradle.api.tasks.OutputDirectory
+    abstract org.gradle.api.file.DirectoryProperty getOutputDirectory()
+
+    @org.gradle.api.tasks.TaskAction
+    void stage() {
+        def output = outputDirectory.get().asFile.toPath()
+        java.nio.file.Files.createDirectories(output)
+        java.nio.file.Files.copy(sourceDirectory.file('DEPENDENCY_NOTICES.md').get().asFile.toPath(),
+            output.resolve('DEPENDENCY_NOTICES.md'), java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+    }
+}
+androidComponents.onVariants(androidComponents.selector().all()) { variant ->
+    def stageTask = tasks.register("stage${variant.name.capitalize()}DependencyNotices", RakStageNotices) {
+        dependsOn(licenseTask)
+        sourceDirectory.set(noticesDir)
+    }
+    variant.sources.assets.addGeneratedSourceDirectory(stageTask) { it.outputDirectory }
+}
