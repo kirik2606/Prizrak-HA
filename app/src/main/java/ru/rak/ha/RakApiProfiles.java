@@ -87,18 +87,36 @@ final class RakApiProfiles {
         RakApiIdentity.Profile old = read(context, ACTIVE);
         if (old == null) throw new GeneralSecurityException("No active pairing");
         RakApiIdentity.Profile candidate = old.withAddresses(local, external);
-        if (!candidate.local.isEmpty()) {
-            try (RakApiSession session = RakApiSession.connectAt(context, candidate, candidate.local, false)) { session.capabilities(); }
+        Exception localFailure=null,externalFailure=null;
+        if(!candidate.local.isEmpty()){
+            if(!valid.getAsBoolean())throw new GeneralSecurityException("Address change cancelled");
+            try{checkAddress(context,candidate,candidate.local,false);}catch(Exception e){localFailure=e;}
         }
-        if (!candidate.external.isEmpty()) {
-            try (RakApiSession session = RakApiSession.connectAt(context, candidate, candidate.external, true)) { session.capabilities(); }
+        if(!candidate.external.isEmpty()){
+            if(!valid.getAsBoolean())throw new GeneralSecurityException("Address change cancelled");
+            try{checkAddress(context,candidate,candidate.external,true);}catch(Exception e){externalFailure=e;}
         }
+        if(localFailure!=null||externalFailure!=null)
+            throw new AddressFailure(localFailure,externalFailure,candidate.local.isEmpty(),candidate.external.isEmpty());
         if(!valid.getAsBoolean())throw new GeneralSecurityException("Address change cancelled");
         SharedPreferences.Editor editor = SecureStorage.prefs(context).edit();
         stage(context, editor, ACTIVE, candidate);
         if (!editor.commit()) throw new GeneralSecurityException("Address change not committed");
         SecureStorage.cleanup(context);
         return candidate;
+    }
+
+    static void checkAddress(Context context,RakApiIdentity.Profile profile,String origin,boolean external)throws Exception {
+        if(profile==null||origin==null||origin.isEmpty())throw new IllegalArgumentException("Address missing");
+        try(RakApiSession session=RakApiSession.connectAt(context,profile,origin,external)){session.capabilities();session.finish();}
+    }
+    static final class AddressFailure extends GeneralSecurityException {
+        final String result;
+        AddressFailure(Exception local,Exception external,boolean noLocal,boolean noExternal){
+            super("Address validation failed");
+            result="Локальный: "+(noLocal?"не указан":local==null?"проверен":RakConnectionLog.explanation(local,"проверка не пройдена"))+
+                "\nВнешний: "+(noExternal?"не указан":external==null?"проверен":RakConnectionLog.explanation(external,"проверка не пройдена"));
+        }
     }
 
     static synchronized void cancelPending(Context context) throws Exception {
