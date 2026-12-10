@@ -312,3 +312,15 @@ assert "warning.equals(fresh.warning" in scenario_ui
 assert "scenario.create_dynamic" not in dynamic and "call_service" not in dynamic
 for pin in ("1d17b0d6d128794a404c3bf2a52192df861ed591", "90b400e1dd9323e737dd7beaee80e64a1cf17a7e", "887bac8207b8a9d209a99b98f14d6640425d934a", "55a08accf592d85ddf173853625cd6b7f215cf37", "ee5c681fa6ee629c68d3a5b2b4f2540f0ac4a219"):
     assert pin in workflow
+
+# 4.7.4: offline export, route isolation and secret-free diagnostics.
+connection_log=(java/"RakConnectionLog.java").read_text()
+pair_settings=(java/"RakPairingScreen.java").read_text()
+profiles=(java/"RakApiProfiles.java").read_text()
+assert "getNoBackupFilesDir()" in connection_log and "65536" in connection_log
+assert "getMessage()" not in connection_log and "printStackTrace" not in connection_log
+assert "ACTION_CREATE_DOCUMENT" in main and "RakConnectionLog.write" in main
+assert "Скачать логи" in pair_settings and "Очистить логи" in pair_settings
+assert "RakApiSession.connectAt" in profiles and "session.capabilities()" in profiles
+assert "5000,15000,30000,60000,120000" in cloud
+assert "2bdd39d0086d9da6fa4da630c6d2af4d4f716c33" in workflow
