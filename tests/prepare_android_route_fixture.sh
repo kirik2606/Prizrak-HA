@@ -20,7 +20,7 @@ cat > app/src/debug/AndroidManifest.xml <<'XML'
 XML
 cat > app/src/debug/res/xml/rak_ci_network.xml <<'XML'
 <network-security-config>
-  <base-config cleartextTrafficPermitted="true">
+  <base-config cleartextTrafficPermitted="false">
     <trust-anchors><certificates src="system"/><certificates src="@raw/rak_ci_ca"/></trust-anchors>
   </base-config>
 </network-security-config>

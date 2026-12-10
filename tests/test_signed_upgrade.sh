@@ -28,7 +28,7 @@ probe verify
 stage=install_candidate
 adb shell am force-stop ru.rak.ha
 adb install --no-incremental -r "$RUNNER_TEMP/rak-candidate.apk"
-adb shell dumpsys package ru.rak.ha | grep -m1 'versionCode=95'
+adb shell dumpsys package ru.rak.ha | grep -m1 'versionCode=96'
 # Start the new target in a cold process; do not clear application data.
 adb shell am force-stop ru.rak.ha
 probe after

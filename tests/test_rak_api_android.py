@@ -1,4 +1,4 @@
-"""Actual RAK HA Android v1 client against a disposable, loopback-only HA fixture."""
+"""Actual Android HTTPS API v2 client against disposable HA and a real LAN IPv4 listener."""
 import base64
 import json
 import os
@@ -7,6 +7,9 @@ import subprocess
 import sys
 import time
 from uuid import UUID, uuid4
+from urllib.parse import urlsplit
+from ipaddress import ip_address
+import socket
 
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ec
@@ -19,7 +22,13 @@ from test_foundation import (await_startup, create_owner, start, submit, loaded,
                              selection, menu, OPTIONS, expect, ws_call)
 
 
+local_origin = None
+alternate_origin = None
+unavailable_origin = None
+
 def run(mode, **args):
+    if local_origin:
+        args.update(local_origin=local_origin, alternate_origin=alternate_origin, unavailable_origin=unavailable_origin)
     command = ["adb", "shell", "am", "instrument", "-w", "-e", "isolated", "1", "-e", "mode", mode]
     for key, value in args.items():
         command.extend(["-e", key, str(value)])
@@ -42,8 +51,9 @@ def encoded(qr):
 
 
 def main():
+    global local_origin, alternate_origin, unavailable_origin
     server = os.environ["RAK_SERVER_VERSION"]
-    assert server == "1.0.6"
+    assert server == "2.0.0"
     # await_startup explicitly refuses an already-onboarded HA.
     await_startup()
     admin = create_owner()["access_token"]
@@ -54,17 +64,35 @@ def main():
     choices = selection(flow)
     selected = next(row for row in choices if row["label"] == "synthetic-a")
     assert len(choices) == 2
-    assert submit(admin, flow, {"vehicle": selected["value"], "local_url": "http://127.0.0.1:8123",
-                                "external_url": ""})["type"] == "create_entry"
+    assert submit(admin, flow, {"vehicle": selected["value"], "external_url": ""})["type"] == "create_entry"
     entry = loaded(admin, "rak_ha")[0]["entry_id"]
     pair = menu(admin, entry, "pair")
     permissions = ["vehicle_read", "vehicle_history", "vehicle_location", "vehicle_events", "command_start",
                    "scenario_read", "scenario_create", "scenario_delete", "scenario_control"]
     form = pair
     qr = json.loads(next(f for f in form["data_schema"] if f["name"] == "qr")["selector"]["qr_code"]["data"])
+    assert qr["pairing_version"] == 2 and qr["external_url"] == ""
+    local_origin = qr["local_url"]
+    origin = urlsplit(local_origin)
+    host = ip_address(origin.hostname)
+    assert origin.scheme == "https" and origin.port and host.version == 4 and host.is_private and not host.is_loopback and not host.is_link_local
+    # The Android emulator must actually reach the listener at this non-loopback IPv4.
+    # The alternate route is a TCP passthrough on the same host/IP, with a different port.
+    folder = Path(os.environ["RUNNER_TEMP"]) / "rak-route"
+    (folder / "local-origin").write_text(local_origin)
+    for _ in range(30):
+        if (folder / "alternate-port").is_file():
+            break
+        time.sleep(1)
+    alternate_origin = f"https://{host}:{int((folder / 'alternate-port').read_text())}"
+    with socket.socket() as sock:
+        sock.bind((str(host), 0))
+        unavailable_origin = f"https://{host}:{sock.getsockname()[1]}"
+    print("Confirmed non-loopback IPv4 fixture selected (no adb reverse on local listener)", flush=True)
     wrong = ec.generate_private_key(ec.SECP256R1()).public_key().public_bytes(
         serialization.Encoding.DER, serialization.PublicFormat.SubjectPublicKeyInfo)
     run("diagnostics")
+    run("reject_old_qr", qr=encoded({**qr, "pairing_version": 1}))
     run("wrong_pin", qr=encoded({**qr, "server_public_key": base64.urlsafe_b64encode(wrong).decode().rstrip("=")}))
     run("wrong_server", qr=encoded({**qr, "server_id": str(uuid4())}))
     proof = run("pair", qr=encoded(qr))
@@ -76,13 +104,12 @@ def main():
     run("read", speed=0)
     run("sensor_contract")
     run("schema_mode")
+    # Separate the earlier pairing/read suite from the gateway per-peer 24/minute admission window.
+    time.sleep(61)
+    migration_qr = json.loads(next(f for f in menu(admin, entry, "pair")["data_schema"] if f["name"] == "qr")["selector"]["qr_code"]["data"])
+    run("migrate_profile", qr=encoded(migration_qr))
     run("routes_prepare")
-    # Simulate the local route disappearing while the WSS origin remains reachable.
-    subprocess.run(["adb", "reverse", "--remove", "tcp:8123"], check=True)
-    try:
-        run("routes_external")
-    finally:
-        subprocess.run(["adb", "reverse", "tcp:8123", "tcp:8123"], check=True)
+    run("routes_external")
     run("routes_restore")
     # Address checks now validate both origins. Separate the remaining suite from route admission.
     time.sleep(61)
@@ -129,7 +156,7 @@ def main():
     assert submit(admin, phone, {"permissions": restricted, "revoke": False, "confirm": True}, OPTIONS)["reason"] == "phone_saved"
     run("restricted_presentation")
     assert ws_call(admin, type="rak_ha_foundation_lab/press_counts")["result"] == counts
-    # The unmodified HA gateway permits only 30 connection starts per 60 seconds.
+    # The unmodified HA gateway permits only 24 connection starts per peer per 60 seconds.
     # The preceding suite already consumes most of that budget. Separate the
     # additional dynamic suite by a complete admission window; no retries, no
     # server patch, no change to the client or the assertions.

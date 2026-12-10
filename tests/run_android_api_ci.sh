@@ -26,17 +26,19 @@ trap cleanup EXIT
 bash tests/test_visual_smoke.sh
 adb shell am force-stop ru.rak.ha
 adb shell pm clear ru.rak.ha | grep -Fxq Success
-adb reverse tcp:8123 tcp:8123
-adb reverse tcp:8443 tcp:8443
-adb reverse tcp:8444 tcp:8444
+# Only the disposable external proxy and HTTP-status fixtures use adb reverse.
+# The local Integration listener must be reached by its actual IPv4 address.
+for port in 18443 18444 18445 18446 18447 18448 18449; do
+  adb reverse tcp:$port tcp:$port
+done
+rm -f "$RUNNER_TEMP/rak-route/local-origin" "$RUNNER_TEMP/rak-route/alternate-port"
 python -u tests/android_route_fixture.py "$RUNNER_TEMP/rak-route" >"$RUNNER_TEMP/rak-route/fixture.log" 2>&1 &
 route_pid=$!
-# Readiness is finite; only probe the local HTTP rejection listener to avoid
-# creating an extra inner TLS connection or consuming a server admission slot.
+# Readiness checks only the disposable TLS status fixture (no HA admission).
 ready=0
 for attempt in $(seq 1 30); do
   kill -0 "$route_pid"
-  if [[ "$(curl --noproxy '*' --silent --max-time 1 --output /dev/null --write-out '%{http_code}' http://127.0.0.1:8444/)" == 503 ]]; then
+  if [[ "$(curl --noproxy '*' --silent --insecure --max-time 1 --output /dev/null --write-out '%{http_code}' https://127.0.0.1:18444/)" == 503 ]]; then
     ready=1
     break
   fi
@@ -44,4 +46,4 @@ for attempt in $(seq 1 30); do
 done
 [[ "$ready" == 1 ]]
 echo 'Disposable route fixture ready'
-RAK_ISOLATED_ANDROID=1 timeout --signal=TERM --kill-after=15s 12m python -u tests/test_rak_api_android.py isolated-integration
+RAK_ISOLATED_ANDROID=1 timeout --signal=TERM --kill-after=15s 15m python -u tests/test_rak_api_android.py isolated-integration
