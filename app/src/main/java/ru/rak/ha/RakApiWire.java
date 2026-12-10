@@ -14,11 +14,10 @@ import java.security.spec.X509EncodedKeySpec;
 import java.util.Base64;
 import java.util.UUID;
 
-/** Frozen RAK HA Integration v1.0.0 wire constants and fail-closed input checks. */
+/** RAK HA Integration 2.0.0 HTTPS wire constants and fail-closed input checks. */
 final class RakApiWire {
-    static final String PATH = "/api/rak_ha/v1/connect";
-    static final String HOST = "rak-ha.internal";
-    static final int MAX_REQUEST = 8192, MAX_RESPONSE = 65536, MAX_FRAME = 16384, MAX_REQUESTS = 64;
+    static final String PATH = "/api/rak_ha/v2/";
+    static final int MAX_REQUEST = 8192, MAX_RESPONSE = 65536, MAX_REQUESTS = 64;
     static final String PAIR_TRANSCRIPT = "RAK-HA-pairing-lab-v1";
     static final String AUTH_TRANSCRIPT = "RAK-HA-auth-lab-v1";
 
@@ -30,7 +29,7 @@ final class RakApiWire {
             char c = value.charAt(i);
             if (c <= 32 || c >= 127 || "\\?#%".indexOf(c) >= 0) throw invalid();
         }
-        if (!(value.startsWith("https://") || (!external && value.startsWith("http://")))) throw invalid();
+        if (!value.startsWith("https://")) throw invalid();
         final URI uri;
         try { uri = URI.create(value); } catch (IllegalArgumentException e) { throw invalid(); }
         String authority = uri.getRawAuthority(), host = uri.getHost(), path = uri.getRawPath();
@@ -58,13 +57,12 @@ final class RakApiWire {
         return uri.getScheme() + "://" + authority;
     }
 
-    static String websocket(String origin, boolean external) {
-        String checked = origin(origin, external);
-        return (checked.startsWith("https:") ? "wss:" : "ws:") + checked.substring(checked.indexOf(':') + 1) + PATH;
+    static String endpoint(String address, boolean external, String operation) {
+        if(operation==null||!operation.matches("[a-z]+(?:[._][a-z]+)*"))throw invalid();
+        return origin(address,external)+PATH+operation;
     }
 
-    // Direct HTTP may reach only the same private ranges accepted by server v1.
-    // Apply to every resolved address (and literals), not only the hostname.
+    // Local origins must resolve only to private addresses allowed by the server.
     static boolean localAddress(InetAddress address) {
         byte[] bytes = address.getAddress();
         if (bytes.length == 4) {
@@ -109,7 +107,7 @@ final class RakApiWire {
         return value;
     }
 
-    // Transcript fields in v1 are fixed ASCII labels, canonical UUIDs and base64url.
+    // The server intentionally retains the original signature transcript labels; fields are fixed ASCII labels, canonical UUIDs and base64url.
     // No JSON escaping or locale-dependent representation is allowed.
     static byte[] transcript(String... fields) {
         StringBuilder text = new StringBuilder("[");
@@ -127,5 +125,5 @@ final class RakApiWire {
         return value;
     }
 
-    private static IllegalArgumentException invalid() { return new IllegalArgumentException("Invalid RAK HA v1 data"); }
+    private static IllegalArgumentException invalid() { return new IllegalArgumentException("Invalid RAK HA HTTPS data"); }
 }

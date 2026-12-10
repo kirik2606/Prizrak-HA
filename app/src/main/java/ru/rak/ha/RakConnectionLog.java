@@ -16,8 +16,7 @@ import java.util.UUID;
 /** Private bounded journal. Never accept arbitrary messages, URLs, payloads or exception text. */
 final class RakConnectionLog {
     private static final int LIMIT = 65536;
-    enum Stage { ROUTE, URL, HTTP_POLICY, LAN_POLICY, DNS, TCP, OUTER_TLS, WEBSOCKET,
-        INNER_TLS, SERVER_KEY, SERVER_INFO, AUTH_CHALLENGE, AUTH_PROVE, CAPABILITIES, PAIR_BEGIN, PAIR_PROVE, FALLBACK }
+    enum Stage { ROUTE, URL, LAN_POLICY, DNS, TCP, TLS, HTTP, SESSION, SERVER_KEY, SERVER_INFO, AUTH_CHALLENGE, AUTH_PROVE, CAPABILITIES, PAIR_BEGIN, PAIR_PROVE, FALLBACK }
     enum Code { START, OK, SKIPPED, FAILED, DENIED, TIMEOUT, HTTP_STATUS, FORBIDDEN, UNAVAILABLE, NETWORK_FALLBACK }
     enum ErrorClass { NONE, DNS, TCP, NO_ROUTE, TIMEOUT, TLS, CERTIFICATE, SECURITY, PROTOCOL, IO, INVALID, INTERRUPTED, OTHER }
     private static File file(Context c, boolean old) {
@@ -83,19 +82,17 @@ final class RakConnectionLog {
         final Stage stage;final int http;final ErrorClass error;
         Diagnostic(Stage stage,int http,ErrorClass error){super("RAK diagnostic",null,false,false);this.stage=stage;this.http=http;this.error=error;}
         String explanation(){
-            if(http>=400)return "WebSocket: HTTP "+http+(http==400?" · сервер не принял upgrade":http==403?" · доступ запрещён":http==429?" · превышен лимит подключений":http==503?" · сервер недоступен":" · HTTP-отказ");
+            if(http>=400)return "HTTPS: HTTP "+http+(http==400?" · некорректный запрос":http==403?" · доступ или сессия запрещены":http==404?" · API v2 недоступен":http==409?" · сессия занята":http==429?" · превышен лимит подключений":http==503?" · сервер недоступен":" · HTTP-отказ");
             String label;
             switch(stage){
                 case URL:label="Некорректный адрес RAK HA";break;
-                case HTTP_POLICY:label="HTTP запрещён Android";break;
                 case LAN_POLICY:label="Не подтверждён локальный адрес";break;
                 case DNS:label="Не удалось разрешить адрес (DNS)";break;
                 case TCP:label="Не удалось подключиться к серверу (TCP)";break;
-                case OUTER_TLS:label="Не подтверждён внешний HTTPS (TLS)";break;
-                case WEBSOCKET:label="Не удалось установить WebSocket";break;
-                case INNER_TLS:label="Ошибка внутреннего TLS 1.3";break;
+                case TLS:label="Не подтверждён HTTPS-сертификат (TLS)";break;
+                case HTTP:case SESSION:label="Не удалось открыть HTTPS-сессию API v2";break;
                 case SERVER_KEY:label="Не подтверждён ключ сервера";break;
-                case SERVER_INFO:label="Не подтверждён сервер API v1";break;
+                case SERVER_INFO:label="Не подтверждён сервер или несовместимая версия API v2";break;
                 case AUTH_CHALLENGE:case AUTH_PROVE:label="Не удалось авторизовать сопряжение";break;
                 case CAPABILITIES:label="Не удалось получить разрешения API";break;
                 case PAIR_BEGIN:case PAIR_PROVE:label="Не удалось выполнить сопряжение";break;
@@ -117,10 +114,10 @@ final class RakConnectionLog {
         private int httpStatus;private ErrorClass lastError=ErrorClass.NONE;
         Trace(Context c,boolean external){context=c==null?null:c.getApplicationContext();this.external=external;emit(Stage.ROUTE,Code.START,0,null);}
         synchronized void scheme(boolean value){secure=value;}
-        synchronized void begin(Stage value){stage=value;lastError=ErrorClass.NONE;stageStart=SystemClock.elapsedRealtime();emit(value,Code.START,0,null);}
+        synchronized void begin(Stage value){stage=value;httpStatus=0;lastError=ErrorClass.NONE;stageStart=SystemClock.elapsedRealtime();emit(value,Code.START,0,null);}
         synchronized void ok(){emit(stage,Code.OK,0,null);}
         synchronized void event(Stage value,Code code){emit(value,code,0,null);}
-        synchronized void http(int status){httpStatus=status;emit(Stage.WEBSOCKET,Code.HTTP_STATUS,status,null);}
+        synchronized void http(int status){httpStatus=status;emit(stage,Code.HTTP_STATUS,status,null);}
         synchronized void fail(Throwable failure){ErrorClass kind=classify(failure);if(kind!=ErrorClass.IO||lastError==ErrorClass.NONE)lastError=kind;Code code=failure instanceof RakApiTransport.Refused?(((RakApiTransport.Refused)failure).forbidden?Code.FORBIDDEN:Code.UNAVAILABLE):classify(failure)==ErrorClass.TIMEOUT?Code.TIMEOUT:Code.FAILED;emit(stage,code,0,failure);}
         synchronized Stage stage(){return stage;}
         synchronized void attach(Throwable e){e.addSuppressed(new Diagnostic(stage,httpStatus,lastError));}
@@ -134,7 +131,7 @@ final class RakConnectionLog {
                     .put("exception_code",classify(failure).name()).put("android_sdk",Build.VERSION.SDK_INT);
                 if(failure!=null)o.put("exception_class",safeClass(failure));
                 if(Build.VERSION.RELEASE!=null&&Build.VERSION.RELEASE.matches("[0-9.]{1,16}"))o.put("android_version",Build.VERSION.RELEASE);
-                if(value==Stage.URL)o.put("websocket_url",(secure?"wss":"ws")+"://[redacted]"+RakApiWire.PATH);
+                if(value==Stage.URL)o.put("api_url","https://[redacted]"+RakApiWire.PATH);
                 if(status>=100&&status<=599)o.put("http_status",status);
                 if(value==Stage.ROUTE){
                     try{o.put("app_version",context.getPackageManager().getPackageInfo(context.getPackageName(),0).versionName);}catch(Exception ignored){}

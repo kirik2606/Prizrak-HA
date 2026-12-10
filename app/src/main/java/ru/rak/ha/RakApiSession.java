@@ -11,7 +11,7 @@ import java.util.HashSet;
 import java.util.Set;
 import java.util.concurrent.TimeUnit;
 
-/** Authenticated v1 session. A new connection always proves the existing device key. */
+/** Authenticated HTTPS session. A new connection always proves the existing device key. */
 final class RakApiSession implements AutoCloseable {
     private static final Set<String> ACTIONS = Collections.unmodifiableSet(new HashSet<>(Arrays.asList(
             "guard_on", "guard_off", "start", "stop")));
@@ -48,7 +48,7 @@ final class RakApiSession implements AutoCloseable {
             String proof = RakApiIdentity.sign(context, profile.alias, RakApiWire.transcript(RakApiWire.AUTH_TRANSCRIPT,
                     profile.serverId, profile.clientId, connection, nonce));
             JSONObject result = channel.request("auth.prove", new JSONObject().put("signature", proof));
-            if (!Boolean.TRUE.equals(result.opt("authenticated"))) throw new GeneralSecurityException("Authentication refused");
+            if (!Boolean.TRUE.equals(result.opt("authenticated"))||!(result.opt("expires_in") instanceof Integer)||result.getInt("expires_in")!=900) throw new GeneralSecurityException("Authentication refused");
             channel.trace.ok();return new RakApiSession(channel, profile);
         } catch (Exception failure) {
             channel.trace.fail(failure);channel.trace.attach(failure);channel.close();
