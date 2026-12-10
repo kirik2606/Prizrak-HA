@@ -42,6 +42,8 @@ public final class RakApiProbe extends Instrumentation {
             require("1".equals(args.getString("isolated")));
             if ("offline_visual".equals(mode)) {
                 new RakOfflineVisualProbe(this,context).run();
+            } else if ("diagnostics".equals(mode)) {
+                RakDiagnosticChecks.run(context);
             } else if ("sensor_types".equals(mode)) {
                 RakSensorChecks.run();
             } else if ("sensor_contract".equals(mode)) {
@@ -126,7 +128,7 @@ public final class RakApiProbe extends Instrumentation {
                 }
                 boolean refused=false;
                 try { RakApiProfiles.editAddresses(context,"http://127.0.0.1:8444",external); }
-                catch(RakApiTransport.ConnectFailure failure){refused=failure.kind==RakApiTransport.Failure.ENDPOINT;}
+                catch(RakApiProfiles.AddressFailure failure){refused=failure.result.contains("HTTP 503")&&failure.result.contains("Внешний: проверен");}
                 require(refused&&both.same(RakApiProfiles.active(context)));
                 refused=false;
                 try(RakApiSession ignored=RakApiSession.connect(context,both.withAddresses("http://127.0.0.1:8444",external))){}
@@ -193,7 +195,7 @@ public final class RakApiProbe extends Instrumentation {
                 RakDynamicScenarioChecks.ui(this,context);
             } else if ("schema_mode".equals(mode)) {
                 try(RakApiSession s=RakApiSession.connect(context,RakApiProfiles.active(context))){
-                    require(RakScenarioSchema.mode(s.capabilities())==("1.0.4".equals(args.getString("server"))?RakScenarioSchema.DYNAMIC:RakScenarioSchema.LEGACY));
+                    require(RakScenarioSchema.mode(s.capabilities())==(java.util.Arrays.asList("1.0.0","1.0.1","1.0.2","1.0.3").contains(args.getString("server"))?RakScenarioSchema.LEGACY:RakScenarioSchema.DYNAMIC));
                 }
             } else if ("scenarios".equals(mode)) {
                 RakApiIdentity.Profile profile = RakApiProfiles.active(context);

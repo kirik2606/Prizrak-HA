@@ -12,7 +12,7 @@ final class RakPairingScreen {
     volatile String code="";
     final java.util.concurrent.atomic.AtomicBoolean busy=new java.util.concurrent.atomic.AtomicBoolean();
     RakQrScanner scanner; Button scanButton;
-    TextView qrStatus; ProgressBar qrProgress;
+    TextView qrStatus; ProgressBar qrProgress; Button qrPair; EditText qrInput;
     RakPairingScreen(CloudScreen c){this.c=c;}
     void cancel(){generation++;RakQrScanner old=scanner;scanner=null;scanButton=null;if(old!=null)old.close();}
     boolean current(int g){return generation==g&&a().resumed&&!a().gate.locked&&"cloud_settings".equals(a().page)&&!OnlineSettings.direct(c.p);}
@@ -94,13 +94,14 @@ final class RakPairingScreen {
         }else{
             int start=a.root.getChildCount();
             scanButton=button("Сканировать QR камерой",true,this::requestScan);
+            qrProgress=progress();qrStatus=a.text("",14,MainActivity.MUTED);a.root.addView(qrStatus);
             a.root.addView(a.text("Или вставьте содержимое QR вручную",13,MainActivity.MUTED));
             EditText qr=new EditText(a);qr.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_MULTI_LINE|InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
             qr.setHint("Содержимое QR-приглашения");qr.setSaveEnabled(false);qr.setImportantForAutofill(android.view.View.IMPORTANT_FOR_AUTOFILL_NO);
             qr.setImeOptions(android.view.inputmethod.EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING);qr.setMaxLines(5);a.styleField(qr);a.root.addView(qr);
             Button pair=a.button("Подключить по приглашению",true);a.root.addView(pair);
-            qrProgress=progress();qrStatus=a.text("",14,MainActivity.MUTED);a.root.addView(qrStatus);
-            pair.setOnClickListener(v->{if(!OnlineSettings.canSwitch(a))return;String raw=qr.getText().toString();qr.setText("");begin(pair,raw);});
+            qrPair=pair;qrInput=qr;
+            pair.setOnClickListener(v->{if(busy.get()||!OnlineSettings.canSwitch(a))return;String raw=qr.getText().toString();qr.setText("");begin(pair,raw);});
             a.wrapCard(start,"Новое сопряжение",R.drawable.ic_lock);
         }
     }
@@ -145,13 +146,15 @@ final class RakPairingScreen {
         MainActivity a=a();if(!OnlineSettings.canSwitch(a)||busy.get())return;
         final RakApiIdentity.Invitation invitation;
         try{invitation=RakApiIdentity.Invitation.parse(raw);}catch(Exception e){if(qrStatus!=null)qrStatus.setText("Недействительное или просроченное QR-приглашение");else a.notice("Недействительное или просроченное QR-приглашение");return;}
-        c.pause();if(qrStatus!=null)qrStatus.setText("Приглашение проверено · защищённое сопряжение…");
+        Button camera=scanButton,manual=qrPair;EditText input=qrInput;
+        c.pause();if(camera!=null)camera.setEnabled(false);if(manual!=null)manual.setEnabled(false);if(input!=null)input.setEnabled(false);
+        if(qrStatus!=null)qrStatus.setText("Приглашение проверено · защищённое соединение…");
         work(button,g->{
             if(!current(g)){invitation.discard();return;}
-            RakApiIdentity.Pending candidate=RakApiIdentity.pair(a,invitation);
+            RakApiIdentity.Pending candidate=RakApiIdentity.pair(a,invitation,()->c.ui.post(()->{if(current(g)&&qrStatus!=null)qrStatus.setText("Защищённое соединение установлено · сопряжение…");}));
             boolean saved=false;
             try{if(!current(g))return;RakApiProfiles.savePending(a,candidate);saved=true;code=candidate.code;}
             finally{if(!saved)RakApiIdentity.delete(candidate.profile.alias);}
-        },this::show,qrStatus,qrProgress,()->{});
+        },this::show,qrStatus,qrProgress,()->{if(camera!=null)camera.setEnabled(true);if(manual!=null)manual.setEnabled(true);if(input!=null)input.setEnabled(true);scanButton=camera;});
     }
 }

@@ -43,7 +43,7 @@ def encoded(qr):
 
 def main():
     server = os.environ["RAK_SERVER_VERSION"]
-    assert server in ("1.0.0", "1.0.1", "1.0.2", "1.0.3", "1.0.4")
+    assert server in ("1.0.0", "1.0.1", "1.0.2", "1.0.3", "1.0.4", "1.0.5")
     # await_startup explicitly refuses an already-onboarded HA.
     await_startup()
     admin = create_owner()["access_token"]
@@ -64,6 +64,7 @@ def main():
     qr = json.loads(next(f for f in form["data_schema"] if f["name"] == "qr")["selector"]["qr_code"]["data"])
     wrong = ec.generate_private_key(ec.SECP256R1()).public_key().public_bytes(
         serialization.Encoding.DER, serialization.PublicFormat.SubjectPublicKeyInfo)
+    run("diagnostics")
     run("wrong_pin", qr=encoded({**qr, "server_public_key": base64.urlsafe_b64encode(wrong).decode().rstrip("=")}))
     run("wrong_server", qr=encoded({**qr, "server_id": str(uuid4())}))
     proof = run("pair", qr=encoded(qr))
@@ -85,6 +86,8 @@ def main():
     finally:
         subprocess.run(["adb", "reverse", "tcp:8123", "tcp:8123"], check=True)
     run("routes_restore")
+    # Address checks now validate both origins. Separate the remaining suite from route admission.
+    time.sleep(61)
     run("presentation")
     assert ws_call(admin, type="rak_ha_foundation_lab/press_counts")["result"] == {}
     run("command")
@@ -128,7 +131,7 @@ def main():
     assert submit(admin, phone, {"permissions": restricted, "revoke": False, "confirm": True}, OPTIONS)["reason"] == "phone_saved"
     run("restricted_presentation")
     assert ws_call(admin, type="rak_ha_foundation_lab/press_counts")["result"] == counts
-    if server == "1.0.4":
+    if server in ("1.0.4", "1.0.5"):
         # The unmodified HA gateway permits only 30 connection starts per 60 seconds.
         # The legacy/full suite already consumes most of that budget. Separate the
         # additional dynamic suite by a complete admission window; no retries, no

@@ -108,10 +108,15 @@ final class RakApiIdentity {
     }
 
     static Pending pair(Context context, Invitation invitation) throws Exception {
+        return pair(context,invitation,()->{});
+    }
+    static Pending pair(Context context,Invitation invitation,Runnable connected)throws Exception {
         String alias = null;
         boolean keep = false;
         try (RakApiTransport transport = RakApiTransport.openPreferred(context,invitation.local, invitation.external,
                 invitation.serverId, invitation.spki)) {
+            connected.run();
+            try {
             String secret = invitation.consume();
             alias = create(context);
             byte[] publicDer = publicKey(alias);
@@ -134,6 +139,7 @@ final class RakApiIdentity {
                     invitation.external, string(proof, "client_id"), alias);
             transport.trace.ok();keep = true;
             return new Pending(profile, code);
+            }catch(Exception e){transport.trace.fail(e);transport.trace.attach(e);throw e;}
         } finally {
             invitation.discard();
             if (!keep && alias != null) delete(alias);

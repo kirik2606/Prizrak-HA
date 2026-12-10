@@ -70,6 +70,15 @@ final class RakConnectionLog {
         if(e instanceof IllegalArgumentException)return ErrorClass.INVALID;
         return ErrorClass.OTHER;
     }
+    static String safeClass(Throwable e){
+        switch(classify(e)){
+            case DNS:return "UnknownHostException";case TCP:return "ConnectException";case NO_ROUTE:return "NoRouteToHostException";
+            case TIMEOUT:return "SocketTimeoutOrTimeoutException";case TLS:return "SSLException";case CERTIFICATE:return "CertificateException";
+            case SECURITY:return "SecurityException";case PROTOCOL:return "ProtocolException";case IO:return "IOException";
+            case INVALID:return "IllegalArgumentException";case INTERRUPTED:return "InterruptedException";default:return "Other";
+        }
+    }
+    static void write(Context c,OutputStream out)throws Exception{out.write(export(c));}
     static final class Diagnostic extends Exception {
         final Stage stage;final int http;final ErrorClass error;
         Diagnostic(Stage stage,int http,ErrorClass error){super("RAK diagnostic",null,false,false);this.stage=stage;this.http=http;this.error=error;}
@@ -108,7 +117,7 @@ final class RakConnectionLog {
         private int httpStatus;private ErrorClass lastError=ErrorClass.NONE;
         Trace(Context c,boolean external){context=c==null?null:c.getApplicationContext();this.external=external;emit(Stage.ROUTE,Code.START,0,null);}
         synchronized void scheme(boolean value){secure=value;}
-        synchronized void begin(Stage value){stage=value;stageStart=SystemClock.elapsedRealtime();emit(value,Code.START,0,null);}
+        synchronized void begin(Stage value){stage=value;lastError=ErrorClass.NONE;stageStart=SystemClock.elapsedRealtime();emit(value,Code.START,0,null);}
         synchronized void ok(){emit(stage,Code.OK,0,null);}
         synchronized void event(Stage value,Code code){emit(value,code,0,null);}
         synchronized void http(int status){httpStatus=status;emit(Stage.WEBSOCKET,Code.HTTP_STATUS,status,null);}
@@ -122,7 +131,9 @@ final class RakConnectionLog {
                 JSONObject o=new JSONObject().put("utc",Instant.now().toString()).put("attempt",attempt)
                     .put("route",external?"external":"local").put("stage",value.name()).put("code",code.name())
                     .put("elapsed_ms",now-start).put("stage_ms",Math.max(0,now-stageStart))
-                    .put("exception_class",classify(failure).name()).put("android_sdk",Build.VERSION.SDK_INT);
+                    .put("exception_code",classify(failure).name()).put("android_sdk",Build.VERSION.SDK_INT);
+                if(failure!=null)o.put("exception_class",safeClass(failure));
+                if(Build.VERSION.RELEASE!=null&&Build.VERSION.RELEASE.matches("[0-9.]{1,16}"))o.put("android_version",Build.VERSION.RELEASE);
                 if(value==Stage.URL)o.put("websocket_url",(secure?"wss":"ws")+"://[redacted]"+RakApiWire.PATH);
                 if(status>=100&&status<=599)o.put("http_status",status);
                 if(value==Stage.ROUTE){

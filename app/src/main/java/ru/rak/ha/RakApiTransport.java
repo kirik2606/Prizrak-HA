@@ -84,7 +84,7 @@ final class RakApiTransport implements AutoCloseable {
         boolean directHttp = url.startsWith("ws:");
         trace.scheme(!directHttp);trace.ok();
         trace.begin(HTTP_POLICY);
-        if(directHttp&&!NetworkSecurityPolicy.getInstance().isCleartextTrafficPermitted(http.host()))trace.event(HTTP_POLICY,DENIED);else trace.ok();
+        if(directHttp&&!NetworkSecurityPolicy.getInstance().isCleartextTrafficPermitted(http.host())){trace.event(HTTP_POLICY,DENIED);throw new ConnectFailure(Failure.SECURITY_OR_PROTOCOL);}else trace.event(HTTP_POLICY,directHttp?OK:SKIPPED);
         trace.begin(LAN_POLICY);
         if (directHttp && (http.host().contains(":") || http.host().matches("[0-9.]+"))
                 && !RakApiWire.localAddress(InetAddress.getByName(http.host())))
@@ -129,7 +129,7 @@ final class RakApiTransport implements AutoCloseable {
         });
         client = builder.build();
         SSLContext context = SSLContext.getInstance("TLSv1.3");
-        context.init(null, new TrustManager[]{new PinTrust(pin)}, null);
+        context.init(null, new TrustManager[]{new PinTrust(pin,trace)}, null);
         engine = context.createSSLEngine(RakApiWire.HOST, 443);
         engine.setUseClientMode(true);
         engine.setEnabledProtocols(new String[]{"TLSv1.3"});
@@ -139,7 +139,9 @@ final class RakApiTransport implements AutoCloseable {
         return open(null,origin,external,serverId,spki);
     }
     static RakApiTransport open(Context context,String origin,boolean external,String serverId,String spki)throws Exception {
-        RakConnectionLog.Trace trace=new RakConnectionLog.Trace(context,external);
+        return open(origin,external,serverId,spki,new RakConnectionLog.Trace(context,external));
+    }
+    private static RakApiTransport open(String origin,boolean external,String serverId,String spki,RakConnectionLog.Trace trace)throws Exception {
         RakApiTransport transport;
         try{transport=new RakApiTransport(origin,external,serverId,spki,trace);}catch(Exception e){trace.fail(e);trace.attach(e);throw e;}
         try {
@@ -165,10 +167,11 @@ final class RakApiTransport implements AutoCloseable {
     }
     static RakApiTransport openPreferred(Context context,String local,String external,String serverId,String spki)throws Exception {
         if (local != null && !local.isEmpty()) {
-            try { return open(context,local, false, serverId, spki); }
+            RakConnectionLog.Trace trace=new RakConnectionLog.Trace(context,false);
+            try { return open(local,false,serverId,spki,trace); }
             catch (ConnectFailure failure) {
-                if (failure.kind != Failure.NETWORK || external == null || external.isEmpty()) throw failure;
-                new RakConnectionLog.Trace(context,false).event(FALLBACK,NETWORK_FALLBACK);
+                if (failure.kind != Failure.NETWORK || external == null || external.isEmpty()) {trace.event(FALLBACK,DENIED);throw failure;}
+                trace.event(FALLBACK,NETWORK_FALLBACK);
             }
         }
         if (external == null || external.isEmpty()) throw new ConnectFailure(Failure.NETWORK);
@@ -190,11 +193,13 @@ final class RakApiTransport implements AutoCloseable {
         started = System.nanoTime();
         socket = client.newWebSocket(new Request.Builder().url(url).build(), new WebSocketListener() {
             @Override public void onOpen(WebSocket ws, Response response) {
+                if(closed){ws.cancel();return;}
                 if(url.startsWith("wss:")){trace.ok();trace.begin(WEBSOCKET);}
                 trace.http(response.code());trace.ok();upgraded = true;
                 opened.countDown();
             }
             @Override public void onFailure(WebSocket ws, Throwable error, Response response) {
+                if(closed)return;
                 if(response!=null){if(response.handshake()!=null&&trace.stage()==OUTER_TLS){trace.ok();trace.begin(WEBSOCKET);}trace.http(response.code());}
                 trace.fail(error);
                 Failure kind = response != null ? Failure.ENDPOINT
@@ -355,7 +360,7 @@ final class RakApiTransport implements AutoCloseable {
         } catch (Exception failure) {
             close();
             if (failure instanceof InterruptedException) Thread.currentThread().interrupt();
-            throw new IOException("RAK HA request interrupted; outcome may be unknown");
+            trace.fail(failure);IOException safe=new IOException("RAK HA request interrupted; outcome may be unknown");trace.attach(safe);throw safe;
         }
     }
 
@@ -376,12 +381,15 @@ final class RakApiTransport implements AutoCloseable {
 
     private static final class PinTrust implements X509TrustManager {
         private final byte[] pin;
-        PinTrust(byte[] pin) { this.pin = pin.clone(); }
+        final RakConnectionLog.Trace trace;
+        PinTrust(byte[] pin) { this(pin,null); }
+        PinTrust(byte[] pin,RakConnectionLog.Trace trace){this.pin=pin.clone();this.trace=trace;}
         @Override public X509Certificate[] getAcceptedIssuers() { return new X509Certificate[0]; }
         @Override public void checkClientTrusted(X509Certificate[] chain, String authType) throws CertificateException {
             throw new CertificateException("Client certificate not accepted");
         }
         @Override public void checkServerTrusted(X509Certificate[] chain, String authType) throws CertificateException {
+            if(trace!=null)trace.begin(SERVER_KEY);
             try {
                 if (chain == null || chain.length != 1) throw new CertificateException("Invalid TLS chain");
                 X509Certificate cert = chain[0];
@@ -393,7 +401,7 @@ final class RakApiTransport implements AutoCloseable {
                 Collection<List<?>> names = cert.getSubjectAlternativeNames();
                 if (names != null) for (List<?> name : names)
                     if (name.size() >= 2 && Integer.valueOf(2).equals(name.get(0))
-                            && RakApiWire.HOST.equals(name.get(1))) return;
+                            && RakApiWire.HOST.equals(name.get(1))) {if(trace!=null){trace.ok();trace.begin(INNER_TLS);}return;}
                 throw new CertificateException("Invalid TLS name");
             } catch (CertificateException error) { throw error; }
             catch (Exception error) { throw new CertificateException("Invalid TLS identity"); }

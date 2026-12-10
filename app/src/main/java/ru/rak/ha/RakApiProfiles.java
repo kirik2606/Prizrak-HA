@@ -113,7 +113,7 @@ final class RakApiProfiles {
     static final class AddressFailure extends GeneralSecurityException {
         final String result;
         AddressFailure(Exception local,Exception external,boolean noLocal,boolean noExternal){
-            super("Address validation failed");
+            super("Address validation failed",local!=null?local:external);
             result="Локальный: "+(noLocal?"не указан":local==null?"проверен":RakConnectionLog.explanation(local,"проверка не пройдена"))+
                 "\nВнешний: "+(noExternal?"не указан":external==null?"проверен":RakConnectionLog.explanation(external,"проверка не пройдена"));
         }

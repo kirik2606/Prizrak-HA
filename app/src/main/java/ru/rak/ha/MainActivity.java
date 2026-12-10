@@ -224,7 +224,7 @@ public class MainActivity extends Activity {
  }
  void saveRakLogs(int resultCode,Intent data){
   if(!rakExportPending)return;rakExportPending=false;if(resultCode!=RESULT_OK||data==null||data.getData()==null||!"content".equals(data.getData().getScheme()))return;
-  android.net.Uri uri=data.getData();new Thread(()->{boolean ok=false;try(java.io.OutputStream out=getContentResolver().openOutputStream(uri,"wt")){if(out!=null){out.write(RakConnectionLog.export(this));ok=true;}}catch(Exception ignored){}final boolean saved=ok;runOnUiThread(()->{if(resumed&&gate!=null&&!gate.locked)notice(saved?"Журнал сохранён":"Не удалось сохранить журнал");});},"rak-log-export").start();
+  android.net.Uri uri=data.getData();new Thread(()->{boolean ok=false;try(java.io.OutputStream out=getContentResolver().openOutputStream(uri,"wt")){if(out!=null){RakConnectionLog.write(this,out);ok=true;}}catch(Exception ignored){}final boolean saved=ok;runOnUiThread(()->{if(resumed&&gate!=null&&!gate.locked)notice(saved?"Журнал сохранён":"Не удалось сохранить журнал");});},"rak-log-export").start();
  }
  boolean smsContactPicking,smsDraftFromPick;
  String pickedSmsNumber="",pickedSmsName="",smsDraftNumber="",smsDraftName="";
