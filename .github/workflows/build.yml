@@ -421,7 +421,10 @@ jobs:
           target: google_apis
           arch: x86_64
           disable-animations: true
-          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
+          cores: ${{ matrix.api == '37.0' && 4 || 2 }}
+          ram-size: ${{ matrix.api == '37.0' && '4096M' || '' }}
+          emulator-boot-timeout: ${{ matrix.api == '37.0' && 900 || 600 }}
+          emulator-options: ${{ matrix.api == '37.0' && '-no-window -gpu swiftshader -noaudio -no-boot-anim -no-snapshot -no-metrics -feature -Vulkan' || '-no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot' }}
           script: |
             bash tests/run_android_api_ci.sh
       - name: Remove isolated container
@@ -503,7 +506,10 @@ jobs:
           target: google_apis
           arch: x86_64
           disable-animations: true
-          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
+          cores: ${{ matrix.api == '37.0' && 4 || 2 }}
+          ram-size: ${{ matrix.api == '37.0' && '4096M' || '' }}
+          emulator-boot-timeout: ${{ matrix.api == '37.0' && 900 || 600 }}
+          emulator-options: ${{ matrix.api == '37.0' && '-no-window -gpu swiftshader -noaudio -no-boot-anim -no-snapshot -no-metrics -feature -Vulkan' || '-no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot' }}
           script: |
             bash tests/test_signed_upgrade.sh
       - name: Remove disposable APKs
@@ -515,7 +521,7 @@ jobs:
     needs: [release-needed, safety-and-lint]
     if: needs.release-needed.outputs.publish != 'true' && needs.release-needed.outputs.scope == 'visual'
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
@@ -545,6 +551,9 @@ jobs:
           target: google_apis
           arch: x86_64
           disable-animations: true
-          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
+          cores: ${{ matrix.api == '37.0' && 4 || 2 }}
+          ram-size: ${{ matrix.api == '37.0' && '4096M' || '' }}
+          emulator-boot-timeout: ${{ matrix.api == '37.0' && 900 || 600 }}
+          emulator-options: ${{ matrix.api == '37.0' && '-no-window -gpu swiftshader -noaudio -no-boot-anim -no-snapshot -no-metrics -feature -Vulkan' || '-no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot' }}
           script: |
             bash tests/test_visual_smoke.sh
