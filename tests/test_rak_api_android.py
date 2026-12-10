@@ -94,8 +94,6 @@ def main():
         grant = menu(admin, entry, "native_management")
         assert submit(admin, grant, {"allow": True, "confirm": True}, OPTIONS)["reason"] == "native_management_granted"
     run("scenarios")
-    if server == "1.0.4":
-        run("dynamic_restricted")
     # Inspect the actual disabled HA automation created from Android's stop spec.
     # User OR must be separate from the mandatory server-side AND; no autonomous
     # grant or actual trigger is issued by this disposable test.
@@ -123,12 +121,6 @@ def main():
     native.pop("initial_state", None)
     expect("POST", path, 200, token=admin, body=native)
     run("native_stop_edited", scenario_id=scenario_id)
-    if server == "1.0.4":
-        phone = submit(admin, menu(admin, entry, "phones"), {"client": proof["client_id"]}, OPTIONS)
-        full = permissions + ["command_guard_on", "command_guard_off", "command_stop"]
-        assert submit(admin, phone, {"permissions": full, "revoke": False, "confirm": True}, OPTIONS)["reason"] == "phone_saved"
-        run("dynamic_wire")
-        run("dynamic_ui")
     assert ws_call(admin, type="rak_ha_foundation_lab/press_counts")["result"] == counts
     phones = menu(admin, entry, "phones")
     phone = submit(admin, phones, {"client": proof["client_id"]}, OPTIONS)
@@ -136,6 +128,21 @@ def main():
     assert submit(admin, phone, {"permissions": restricted, "revoke": False, "confirm": True}, OPTIONS)["reason"] == "phone_saved"
     run("restricted_presentation")
     assert ws_call(admin, type="rak_ha_foundation_lab/press_counts")["result"] == counts
+    if server == "1.0.4":
+        # The unmodified HA gateway permits only 30 connection starts per 60 seconds.
+        # The legacy/full suite already consumes most of that budget. Separate the
+        # additional dynamic suite by a complete admission window; no retries, no
+        # server patch, no change to the client or the assertions.
+        subprocess.run(["adb", "shell", "am", "force-stop", "ru.rak.ha"], check=True)
+        print("Isolated dynamic suite: separate gateway admission window", flush=True)
+        time.sleep(61)
+        run("dynamic_restricted")
+        phone = submit(admin, menu(admin, entry, "phones"), {"client": proof["client_id"]}, OPTIONS)
+        full = permissions + ["command_guard_on", "command_guard_off", "command_stop"]
+        assert submit(admin, phone, {"permissions": full, "revoke": False, "confirm": True}, OPTIONS)["reason"] == "phone_saved"
+        run("dynamic_wire")
+        run("dynamic_ui")
+        assert ws_call(admin, type="rak_ha_foundation_lab/press_counts")["result"] == counts
     phones = menu(admin, entry, "phones")
     phone = submit(admin, phones, {"client": proof["client_id"]}, OPTIONS)
     assert submit(admin, phone, {"permissions": [], "revoke": True, "confirm": True}, OPTIONS)["reason"] == "phone_saved"
