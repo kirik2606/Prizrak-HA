@@ -73,6 +73,22 @@ final class RakConnectionLog {
         return ErrorClass.OTHER;
     }
     static String safeClass(Throwable e){
+        for(Throwable t=e;t!=null;t=t.getCause()){
+            if(t instanceof java.net.UnknownHostException)return "UnknownHostException";
+            if(t instanceof java.net.ConnectException)return "ConnectException";
+            if(t instanceof java.net.NoRouteToHostException)return "NoRouteToHostException";
+            if(t instanceof java.net.SocketTimeoutException)return "SocketTimeoutException";
+            if(t instanceof javax.net.ssl.SSLPeerUnverifiedException)return "SSLPeerUnverifiedException";
+            if(t instanceof javax.net.ssl.SSLHandshakeException)return "SSLHandshakeException";
+            if(t instanceof javax.net.ssl.SSLException)return "SSLException";
+            if(t instanceof java.net.ProtocolException)return "ProtocolException";
+            if(t instanceof java.io.EOFException)return "EOFException";
+            if(t instanceof java.net.SocketException)return "SocketException";
+            if(t instanceof java.io.InterruptedIOException)return "InterruptedIOException";
+            String simple=t.getClass().getSimpleName();
+            if("ConnectionShutdownException".equals(simple)||"StreamResetException".equals(simple))return simple;
+            if(t==t.getCause())break;
+        }
         switch(classify(e)){
             case DNS:return "UnknownHostException";case TCP:return "ConnectException";case NO_ROUTE:return "NoRouteToHostException";
             case TIMEOUT:return "SocketTimeoutOrTimeoutException";case TLS:return "SSLException";case CERTIFICATE:return "CertificateException";
