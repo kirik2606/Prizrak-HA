@@ -295,7 +295,7 @@ assert 'RakCommandObservation.confirmed' in cloud
 assert 'a.banner("Команда RAK HA",result,false)' not in cloud
 
 assert 'addSpacedButton(a(),body,b)' in scenario_ui
-assert 'RakScenarioScreen.addSpacedButton(a,p,b)' in (java / 'RakDynamicScenarioEditor.java').read_text()
+assert 'RakScenarioScreen.addSpacedButton(a,parent,b)' in (java / 'RakDynamicScenarioEditor.java').read_text()
 
 # 1.0.4 dynamic catalog: primitive rendering only and explicit operation boundaries.
 schema = (java / "RakScenarioSchema.java").read_text()
