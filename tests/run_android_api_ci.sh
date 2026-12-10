@@ -13,6 +13,10 @@ cleanup() {
   fi
   if (( status != 0 )); then
     echo "Isolated Android API tests failed (exit $status)"
+    # Inspect only state/resource counters; no environment, credentials, or HA payloads.
+    docker inspect --format 'HA state: {{.State.Status}}, exit={{.State.ExitCode}}, OOM={{.State.OOMKilled}}, restarts={{.RestartCount}}' rak-ha-foundation-lab || true
+    docker stats --no-stream --format 'HA resource usage: {{.MemUsage}}; CPU {{.CPUPerc}}' rak-ha-foundation-lab || true
+    free -m || true
     adb logcat -b crash -d -v threadtime || true
     if [[ -f "$RUNNER_TEMP/rak-route/fixture.log" ]]; then
       tail -n 40 "$RUNNER_TEMP/rak-route/fixture.log"

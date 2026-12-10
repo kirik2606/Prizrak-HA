@@ -78,6 +78,27 @@ def verify_external_proxy(folder, server_id):
         conn.close()
 
 
+def assert_press_counts(admin, expected, stage):
+    # The HA admin WebSocket is only a CI observer, not the Android protocol.
+    # Retry a refused observer connection for a bounded window, never a command
+    # or a mutation. A reset/missing counter is still a hard failure.
+    for attempt in range(4):
+        try:
+            actual = ws_call(admin, type="rak_ha_foundation_lab/press_counts")["result"]
+            break
+        except ConnectionRefusedError:
+            if attempt == 3:
+                raise
+            time.sleep(2)
+    if actual != expected:
+        # Only known synthetic keys and integer counters can reach CI logs.
+        keys = [source + ":" + action for source in ("synthetic-a", "synthetic-b")
+                for action in ("guard_on", "guard_off", "autolaunch_on", "autolaunch_off")]
+        safe = {key: actual[key] for key in keys if key in actual and type(actual[key]) is int} if isinstance(actual, dict) else {}
+        raise AssertionError(f"Unexpected synthetic command count at {stage}: expected={expected!r}, observed={safe!r}, unknown_fields={len(actual)-len(safe) if isinstance(actual,dict) else -1}")
+    print("PASS: synthetic command counter " + stage, flush=True)
+
+
 def main():
     global local_origin, alternate_origin, unavailable_origin, changed_ip_origin
     server = os.environ["RAK_SERVER_VERSION"]
@@ -146,10 +167,9 @@ def main():
     # Address checks now validate both origins. Separate the remaining suite from route admission.
     time.sleep(61)
     run("presentation")
-    assert ws_call(admin, type="rak_ha_foundation_lab/press_counts")["result"] == {}
+    assert_press_counts(admin, {}, "presentation")
     run("command")
-    counts = ws_call(admin, type="rak_ha_foundation_lab/press_counts")["result"]
-    assert counts == {"synthetic-a:autolaunch_on": 1}
+    assert_press_counts(admin, {"synthetic-a:autolaunch_on": 1}, "command")
     # HA accepts the second explicit synthetic command, but the external proxy loses its successful response.
     (folder / "uncertain-mode").touch()
     try:
@@ -157,9 +177,10 @@ def main():
     finally:
         (folder / "uncertain-mode").unlink(missing_ok=True)
     assert (folder / "uncertain-attempts").read_text() == "1", "POST was retried"
-    counts = ws_call(admin, type="rak_ha_foundation_lab/press_counts")["result"]
-    assert counts == {"synthetic-a:autolaunch_on": 2}
+    counts = {"synthetic-a:autolaunch_on": 2}
+    assert_press_counts(admin, counts, "uncertain_command")
     run("scenarios")
+    assert_press_counts(admin, counts, "scenarios")
     # Inspect the actual disabled HA automation created from Android's stop spec.
     # User OR must be separate from the mandatory server-side AND; no autonomous
     # grant or actual trigger is issued by this disposable test.
@@ -190,13 +211,13 @@ def main():
     native.pop("initial_state", None)
     expect("POST", path, 200, token=admin, body=native)
     run("native_stop_edited", scenario_id=scenario_id)
-    assert ws_call(admin, type="rak_ha_foundation_lab/press_counts")["result"] == counts
+    assert_press_counts(admin, counts, "native_stop_edited")
     phones = menu(admin, entry, "phones")
     phone = submit(admin, phones, {"client": proof["client_id"]}, OPTIONS)
     restricted = [p for p in permissions if p not in ("vehicle_location", "vehicle_events")]
     assert submit(admin, phone, {"permissions": restricted, "revoke": False, "confirm": True}, OPTIONS)["reason"] == "phone_saved"
     run("restricted_presentation")
-    assert ws_call(admin, type="rak_ha_foundation_lab/press_counts")["result"] == counts
+    assert_press_counts(admin, counts, "restricted_presentation")
     # The unmodified HA gateway permits only 24 connection starts per peer per 60 seconds.
     # The preceding suite already consumes most of that budget. Separate the
     # additional dynamic suite by a complete admission window; no retries, no
@@ -204,17 +225,21 @@ def main():
     subprocess.run(["adb", "shell", "am", "force-stop", "ru.rak.ha"], check=True)
     print("Isolated dynamic suite: separate gateway admission window", flush=True)
     time.sleep(61)
+    assert_press_counts(admin, counts, "before_dynamic")
     run("dynamic_restricted")
+    assert_press_counts(admin, counts, "dynamic_restricted")
     phone = submit(admin, menu(admin, entry, "phones"), {"client": proof["client_id"]}, OPTIONS)
     full = permissions + ["command_guard_on", "command_guard_off", "command_stop"]
     assert submit(admin, phone, {"permissions": full, "revoke": False, "confirm": True}, OPTIONS)["reason"] == "phone_saved"
     run("dynamic_wire")
+    assert_press_counts(admin, counts, "dynamic_wire")
     run("dynamic_ui")
-    assert ws_call(admin, type="rak_ha_foundation_lab/press_counts")["result"] == counts
+    assert_press_counts(admin, counts, "dynamic_ui")
     phones = menu(admin, entry, "phones")
     phone = submit(admin, phones, {"client": proof["client_id"]}, OPTIONS)
     assert submit(admin, phone, {"permissions": [], "revoke": True, "confirm": True}, OPTIONS)["reason"] == "phone_saved"
     run("revoked")
+    assert_press_counts(admin, counts, "revoked")
 
 
 if __name__ == "__main__":
