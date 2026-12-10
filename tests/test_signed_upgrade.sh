@@ -33,8 +33,18 @@ adb shell dumpsys package ru.rak.ha | grep -m1 'versionCode=97'
 adb shell am force-stop ru.rak.ha
 probe after
 stage=cold_launch
-adb shell am start -W -n ru.rak.ha/.MainActivity
-adb shell pidof ru.rak.ha
+launch="$(adb shell am start -W -S -n ru.rak.ha/.MainActivity)"
+printf '%s\n' "$launch"
+grep -q '^Status: ok' <<< "$launch"
+pid=""
+for attempt in $(seq 1 15); do
+  pid="$(adb shell pidof ru.rak.ha | tr -d '\r' || true)"
+  if [[ -n "$pid" ]]; then break; fi
+  sleep 1
+done
+[[ -n "$pid" ]]
+sleep 2
+[[ "$(adb shell pidof ru.rak.ha | tr -d '\r')" == "$pid" ]]
 # Any fatal exception in the target/test processes still fails the test,
 # including one emitted by MY_PACKAGE_REPLACED before the cold launch.
 crashes="$(adb logcat -b crash -d -v threadtime)"
