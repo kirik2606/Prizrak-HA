@@ -101,7 +101,7 @@ final class RakDashboard implements AutoCloseable {
                     ||e instanceof RakApiTransport.ConnectFailure&&((RakApiTransport.ConnectFailure)e).kind!=RakApiTransport.Failure.NETWORK;
             String message=SecureStorage.needsAuth(e)||e instanceof SecureStorage.MigrationRequired?SecureStorage.error(e):
                     denied?"Доступ RAK HA отклонён · проверьте разрешение в HA":
-                    security?"Не удалось подтвердить защищённое соединение RAK HA":"Нет связи с RAK HA";
+                    RakConnectionLog.explanation(e,security?"Не удалось подтвердить защищённое соединение RAK HA":"Нет связи с RAK HA");
             c.ui.post(()->{if(current()&&c.rakLive==this)c.rakFailure(message,denied||security||SecureStorage.needsAuth(e),denied);});
         }
     }

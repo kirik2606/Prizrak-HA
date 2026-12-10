@@ -58,14 +58,13 @@ final class RakDynamicScenarioChecks {
                 JSONObject got=actual.getJSONObject("spec");
                 require(action.equals(got.getString("action"))&&schema.supportsSpec(got,true),"round trip "+action);
                 if("notify".equals(action))require("Literal\nmessage".equals(got.getJSONObject("action_params").getString("message")),"literal multiline round trip");
-                if(!"start".equals(action)&&!"stop".equals(action))require(!s.scenario(id).getBoolean("supported"),"legacy never misinterprets new action");
                 JSONObject copy=s.copyDynamic(id,"Synthetic copy",schema,true);String cid=copy.getString("scenario_id");
                 require(!copy.getBoolean("enabled")&&!cid.equals(id),"copy disabled");
                 require(action.equals(s.scenarioDynamic(cid).getJSONObject("spec").getString("action")),"copy action");
                 s.deleteScenario(cid,true);
                 // The HA autonomous grant is deliberately NOT enabled by the harness.
                 require(s.enableDynamic(id,true).getBoolean("enabled"),"dynamic enable");
-                require(!s.setScenarioEnabled(id,false,true).getBoolean("enabled"),"common disable");
+                require(!s.disableScenario(id,true).getBoolean("enabled"),"common disable");
                 s.deleteScenario(id,true);
                 require(s.scenarios().getJSONArray("scenarios").length()==0,"removed both");
                 s.scenarioResults("");
@@ -120,7 +119,7 @@ final class RakDynamicScenarioChecks {
     }
     static void ui(Instrumentation instrumentation,Context context)throws Exception{
         RakScenarioSchema schema=read(context),future=extended(schema);
-        require(RakScenarioSchema.mode(new JSONObject())==RakScenarioSchema.LEGACY,"legacy only absent");
+        require(RakScenarioSchema.mode(new JSONObject())==RakScenarioSchema.UNSUPPORTED,"missing schema rejected");
         require(RakScenarioSchema.mode(new JSONObject().put("scenario_schema_version",2))==RakScenarioSchema.UNSUPPORTED,"unknown version");
         require(RakScenarioSchema.mode(new JSONObject().put("scenario_schema_version","1"))==RakScenarioSchema.UNSUPPORTED,"wrong version type");
         boolean invalid=false;try{new RakScenarioSchema(raw(schema).put("schema_version",2));}catch(IllegalArgumentException expected){invalid=true;}

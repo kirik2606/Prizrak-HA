@@ -108,13 +108,19 @@ final class RakApiIdentity {
     }
 
     static Pending pair(Context context, Invitation invitation) throws Exception {
+        return pair(context,invitation,()->{});
+    }
+    static Pending pair(Context context,Invitation invitation,Runnable connected)throws Exception {
         String alias = null;
         boolean keep = false;
-        try (RakApiTransport transport = RakApiTransport.openPreferred(invitation.local, invitation.external,
+        try (RakApiTransport transport = RakApiTransport.openPreferred(context,invitation.local, invitation.external,
                 invitation.serverId, invitation.spki)) {
+            connected.run();
+            try {
             String secret = invitation.consume();
             alias = create(context);
             byte[] publicDer = publicKey(alias);
+            transport.trace.begin(RakConnectionLog.Stage.PAIR_BEGIN);
             JSONObject begin = transport.request("pair.begin", new JSONObject()
                     .put("invitation_id", invitation.invitationId).put("invitation", secret)
                     .put("public_key", RakApiWire.b64(publicDer)));
@@ -123,6 +129,7 @@ final class RakApiIdentity {
             String digest = RakApiWire.b64(MessageDigest.getInstance("SHA-256").digest(publicDer));
             String signature = sign(context, alias, RakApiWire.transcript(RakApiWire.PAIR_TRANSCRIPT,
                     invitation.serverId, invitation.invitationId, challenge, channel, digest));
+            transport.trace.ok();transport.trace.begin(RakConnectionLog.Stage.PAIR_PROVE);
             JSONObject proof = transport.request("pair.prove", new JSONObject()
                     .put("invitation_id", invitation.invitationId).put("signature", signature));
             String code = string(proof, "code");
@@ -130,8 +137,9 @@ final class RakApiIdentity {
                 throw new GeneralSecurityException("Invalid pairing response");
             Profile profile = new Profile(invitation.serverId, invitation.spki, invitation.local,
                     invitation.external, string(proof, "client_id"), alias);
-            keep = true;
+            transport.trace.ok();keep = true;
             return new Pending(profile, code);
+            }catch(Exception e){transport.trace.fail(e);transport.trace.attach(e);throw e;}
         } finally {
             invitation.discard();
             if (!keep && alias != null) delete(alias);

@@ -23,6 +23,46 @@ public final class RakApiProbe extends Instrumentation {
         if (!value) throw new AssertionError("Synthetic Android assertion");
     }
 
+    // Inspect only the redacted journal; never print event payloads in CI.
+    private static JSONArray diagnosticEvents(Context context) throws Exception {
+        return new JSONObject(new String(RakConnectionLog.export(context),
+                StandardCharsets.UTF_8)).getJSONArray("events");
+    }
+
+    private static boolean event(JSONArray events, String route, String stage, String code) throws Exception {
+        for (int i = 0; i < events.length(); i++) {
+            JSONObject e = events.getJSONObject(i);
+            if (route.equals(e.optString("route")) && stage.equals(e.optString("stage"))
+                    && code.equals(e.optString("code"))) return true;
+        }
+        return false;
+    }
+
+    private static boolean routeStarted(JSONArray events, String route) throws Exception {
+        return event(events, route, "ROUTE", "START");
+    }
+
+    private static void authDenied(JSONArray events) throws Exception {
+        require(event(events, "local", "AUTH_CHALLENGE", "FORBIDDEN")
+                || event(events, "local", "AUTH_PROVE", "FORBIDDEN"));
+        require(!routeStarted(events, "external"));
+    }
+
+    private static void checkedRoute(JSONArray events, String route) throws Exception {
+        require(routeStarted(events, route));
+        // Both fixture origins are numeric loopback addresses, so no DNS lookup is needed.
+        require(event(events, route, "DNS", "SKIPPED"));
+        require(event(events, route, "TCP", "OK"));
+        require(event(events, route, "WEBSOCKET", "OK"));
+        require(event(events, route, "INNER_TLS", "OK"));
+        require(event(events, route, "SERVER_KEY", "OK"));
+        require(event(events, route, "SERVER_INFO", "OK"));
+        require(event(events, route, "AUTH_CHALLENGE", "OK"));
+        require(event(events, route, "AUTH_PROVE", "OK"));
+        require(event(events, route, "CAPABILITIES", "OK"));
+        require(event(events, route, "OUTER_TLS", "external".equals(route) ? "OK" : "SKIPPED"));
+    }
+
     private static void local(RakApiIdentity.Profile profile) {
         require(profile != null && LOOPBACK.equals(profile.local) && profile.external.isEmpty());
     }
@@ -34,6 +74,109 @@ public final class RakApiProbe extends Instrumentation {
         return qr;
     }
 
+    private void diagnosticUi(Context context) throws Exception {
+        require(!RakApiProfiles.configured(SecureStorage.prefs(context)));
+        require(AppUpdates.prefs(context).edit().putBoolean("auto_check",false)
+                .putBoolean("auto_download",false).commit());
+        require(SecureStorage.prefs(context).edit().putInt("legal_revision",LegalScreen.REVISION).commit());
+        MainActivity a=(MainActivity)startActivitySync(new android.content.Intent(context,MainActivity.class)
+                .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK));
+        java.util.concurrent.CountDownLatch release=new java.util.concurrent.CountDownLatch(1);
+        java.util.concurrent.atomic.AtomicBoolean staleCallback=new java.util.concurrent.atomic.AtomicBoolean();
+        android.app.Instrumentation.ActivityMonitor monitor=null;
+        java.io.File file=new java.io.File(new java.io.File(context.getFilesDir(),"updates"),
+                "synthetic-diagnostic-"+java.util.UUID.randomUUID()+".json");
+        try {
+            require(file.getParentFile().isDirectory()||file.getParentFile().mkdirs());
+            require(file.createNewFile());
+            runOnMainSync(()->{
+                a.cloud.pause();
+                a.cloud.pairing.show();
+                RakPairingScreen screen=a.cloud.pairing;
+                require(a.resumed&&!a.gate.locked&&"cloud_settings".equals(a.page));
+                require((a.getWindow().getAttributes().flags & android.view.WindowManager.LayoutParams.FLAG_SECURE)!=0);
+                screen.qrInput.setText("invalid-synthetic-qr");
+                require(screen.qrPair.performClick());
+                require(screen.qrInput.getText().length()==0);
+                require(screen.qrStatus.getText().toString().contains("Недействительное"));
+                require(screen.qrProgress.getVisibility()==android.view.View.GONE);
+                require(!screen.busy.get());
+            });
+            // Verify the real ACTION_CREATE_DOCUMENT intent and content-URI writer,
+            // without opening external storage or invoking a network request.
+            RakConnectionLog.Trace trace=new RakConnectionLog.Trace(context,false);
+            trace.begin(RakConnectionLog.Stage.DNS);
+            trace.fail(new java.net.UnknownHostException("synthetic-private-ui"));
+            android.net.Uri uri=androidx.core.content.FileProvider.getUriForFile(context,"ru.rak.ha.updates",file);
+            android.content.IntentFilter filter=new android.content.IntentFilter(android.content.Intent.ACTION_CREATE_DOCUMENT);
+            filter.addCategory(android.content.Intent.CATEGORY_OPENABLE);
+            filter.addDataType("application/json");
+            monitor=addMonitor(filter,new android.app.Instrumentation.ActivityResult(
+                    Activity.RESULT_OK,new android.content.Intent().setData(uri)),true);
+            runOnMainSync(a::exportRakLogs);
+            long until=android.os.SystemClock.elapsedRealtime()+10000;
+            boolean exported=false;
+            while(android.os.SystemClock.elapsedRealtime()<until){
+                if(file.length()>0){
+                    try{
+                        String raw=new String(java.nio.file.Files.readAllBytes(file.toPath()),StandardCharsets.UTF_8);
+                        JSONArray events=new JSONObject(raw).getJSONArray("events");
+                        exported=event(events,"local","DNS","FAILED")&&!raw.contains("synthetic-private-ui");
+                    }catch(org.json.JSONException incomplete){}
+                    if(exported)break;
+                }
+                Thread.sleep(100);
+            }
+            require(monitor.getHits()==1&&exported);
+            removeMonitor(monitor);monitor=null;
+            waitForIdleSync();
+            // The common QR/address worker must show its loader synchronously and
+            // discard completion after the settings screen is left.
+            runOnMainSync(()->{
+                RakPairingScreen screen=a.cloud.pairing;
+                screen.work(screen.qrPair,g->{
+                    if(!release.await(10,java.util.concurrent.TimeUnit.SECONDS))throw new IllegalStateException();
+                },()->staleCallback.set(true),screen.qrStatus,screen.qrProgress,()->staleCallback.set(true));
+                require(screen.busy.get()&&!screen.qrPair.isEnabled());
+                require(screen.qrProgress.getVisibility()==android.view.View.VISIBLE);
+                int generation=screen.generation;
+                a.cloud.pause();
+                a.settings();
+                require(!screen.current(generation));
+            });
+            release.countDown();
+            until=android.os.SystemClock.elapsedRealtime()+10000;
+            while(a.cloud.pairing.busy.get()&&android.os.SystemClock.elapsedRealtime()<until)Thread.sleep(50);
+            require(!a.cloud.pairing.busy.get());
+            waitForIdleSync();
+            runOnMainSync(()->{
+                require(!staleCallback.get()&&"settings".equals(a.page));
+                CloudScreen c=a.cloud;
+                c.active=true;c.blocked=false;c.attempt=0;
+                long[] expectedDelay={5000,15000,30000,60000,120000,120000};
+                for(int n=1;n<=6;n++){
+                    require(CloudScreen.rakRetryDelay(c.attempt)==expectedDelay[n-1]);
+                    c.failed("synthetic network");
+                    require(c.attempt==n&&c.ui.hasCallbacks(c.retry));
+                }
+                c.pause();
+                require(!c.ui.hasCallbacks(c.retry));
+                c.active=true;c.blocked=true;
+                c.failed("synthetic security");
+                require(!c.ui.hasCallbacks(c.retry));
+                c.pause();
+            });
+            RakConnectionLog.clear(context);
+            require(diagnosticEvents(context).length()==0);
+        }finally{
+            release.countDown();
+            if(monitor!=null)removeMonitor(monitor);
+            runOnMainSync(a::finish);
+            waitForIdleSync();
+            if(file.exists())file.delete();
+        }
+    }
+
     @Override public void onStart() {
         Bundle result = new Bundle();
         try {
@@ -42,11 +185,15 @@ public final class RakApiProbe extends Instrumentation {
             require("1".equals(args.getString("isolated")));
             if ("offline_visual".equals(mode)) {
                 new RakOfflineVisualProbe(this,context).run();
+            } else if ("diagnostics".equals(mode)) {
+                RakDiagnosticChecks.run(context);
+                diagnosticUi(context);
             } else if ("sensor_types".equals(mode)) {
                 RakSensorChecks.run();
             } else if ("sensor_contract".equals(mode)) {
-                RakSensorChecks.server(context,args.getString("server"));
+                RakSensorChecks.server(context);
             } else if ("wrong_pin".equals(mode) || "wrong_server".equals(mode)) {
+                RakConnectionLog.clear(context);
                 boolean rejected = false;
                 try { RakApiIdentity.pair(context, invitation()); }
                 catch (RakApiTransport.ConnectFailure failure) {
@@ -54,7 +201,12 @@ public final class RakApiProbe extends Instrumentation {
                 }
                 require(rejected && !RakApiProfiles.awaitingApproval(SecureStorage.prefs(context))
                         && !RakApiProfiles.configured(SecureStorage.prefs(context)));
+                JSONArray events = diagnosticEvents(context);
+                require(event(events, "local", "wrong_pin".equals(mode) ? "SERVER_KEY" : "SERVER_INFO", "FAILED"));
+                require(!event(events, "local", "PAIR_BEGIN", "START"));
+                require(!routeStarted(events, "external"));
             } else if ("pair".equals(mode)) {
+                RakConnectionLog.clear(context);
                 android.content.SharedPreferences.Editor edit = SecureStorage.prefs(context).edit();
                 SecureStorage.write(context, edit, SecureStorage.Kind.HA,
                         "synthetic-legacy-placeholder".getBytes(StandardCharsets.UTF_8));
@@ -63,15 +215,21 @@ public final class RakApiProbe extends Instrumentation {
                 RakApiProfiles.savePending(context, candidate);
                 require(SecureStorage.present(SecureStorage.prefs(context), SecureStorage.Kind.HA));
                 require(!RakApiProfiles.configured(SecureStorage.prefs(context)));
+                JSONArray events = diagnosticEvents(context);
+                require(event(events, "local", "SERVER_INFO", "OK"));
+                require(event(events, "local", "PAIR_BEGIN", "OK"));
+                require(event(events, "local", "PAIR_PROVE", "OK"));
                 result.putString("code", candidate.code);
                 result.putString("client_id", candidate.profile.clientId);
             } else if ("before_approval".equals(mode)) {
+                RakConnectionLog.clear(context);
                 RakApiIdentity.Profile candidate = RakApiProfiles.pending(context);
                 local(candidate);
                 boolean rejected = false;
                 try (RakApiSession ignored = RakApiSession.connect(context, candidate)) { }
                 catch (RakApiTransport.Refused failure) { rejected = failure.forbidden; }
                 require(rejected && RakApiProfiles.awaitingApproval(SecureStorage.prefs(context)));
+                authDenied(diagnosticEvents(context));
             } else if ("read".equals(mode)) {
                 RakApiIdentity.Profile candidate = RakApiProfiles.pending(context);
                 local(candidate);
@@ -119,19 +277,54 @@ public final class RakApiProbe extends Instrumentation {
                 RakApiIdentity.Profile original=RakApiProfiles.active(context);
                 local(original);
                 String external="https://127.0.0.1:8443";
+                RakConnectionLog.clear(context);
                 RakApiIdentity.Profile both=RakApiProfiles.editAddresses(context,LOOPBACK,external);
                 require(both.same(RakApiProfiles.active(context))&&original.alias.equals(both.alias));
+                JSONArray events = diagnosticEvents(context);
+                checkedRoute(events, "local");
+                checkedRoute(events, "external");
+                // Even unchanged addresses must be checked, not silently accepted.
+                RakConnectionLog.clear(context);
+                require(both.same(RakApiProfiles.editAddresses(context, LOOPBACK, external)));
+                events = diagnosticEvents(context);
+                checkedRoute(events, "local");
+                checkedRoute(events, "external");
+                require(both.same(RakApiProfiles.active(context)));
                 try(RakApiSession session=RakApiSession.connect(context,both)){
                     require(!session.external()&&session.state().getJSONObject("fields").has("speed"));
                 }
+                RakConnectionLog.clear(context);
                 boolean refused=false;
                 try { RakApiProfiles.editAddresses(context,"http://127.0.0.1:8444",external); }
-                catch(RakApiTransport.ConnectFailure failure){refused=failure.kind==RakApiTransport.Failure.ENDPOINT;}
+                catch(RakApiProfiles.AddressFailure failure){refused=failure.result.contains("HTTP 503")&&failure.result.contains("Внешний: проверен");}
                 require(refused&&both.same(RakApiProfiles.active(context)));
+                events = diagnosticEvents(context);
+                require(event(events, "local", "WEBSOCKET", "HTTP_STATUS"));
+                checkedRoute(events, "external");
+                require(!event(events, "local", "FALLBACK", "NETWORK_FALLBACK"));
+                // A manual local check must not use the saved external route.
+                RakConnectionLog.clear(context);
+                refused=false;
+                try { RakApiProfiles.checkAddress(context,both,"http://127.0.0.1:8444",false); }
+                catch(RakApiTransport.ConnectFailure failure){
+                    RakConnectionLog.Diagnostic d=RakConnectionLog.diagnostic(failure);
+                    refused=failure.kind==RakApiTransport.Failure.ENDPOINT && d!=null
+                            && d.stage==RakConnectionLog.Stage.WEBSOCKET && d.http==503;
+                }
+                require(refused && !routeStarted(diagnosticEvents(context), "external"));
+                require(both.same(RakApiProfiles.active(context)));
+                RakConnectionLog.clear(context);
+                RakApiProfiles.checkAddress(context,both,external,true);
+                events=diagnosticEvents(context);
+                checkedRoute(events, "external");
+                require(!routeStarted(events, "local") && both.same(RakApiProfiles.active(context)));
+                RakConnectionLog.clear(context);
                 refused=false;
                 try(RakApiSession ignored=RakApiSession.connect(context,both.withAddresses("http://127.0.0.1:8444",external))){}
                 catch(RakApiTransport.ConnectFailure failure){refused=failure.kind==RakApiTransport.Failure.ENDPOINT;}
                 require(refused); // Never fall back on HTTP/API rejection even with a working external route.
+                events=diagnosticEvents(context);
+                require(event(events,"local","FALLBACK","DENIED") && !routeStarted(events,"external"));
                 // Sign a different transcript with the real Keystore key. A valid DER signature
                 // for the wrong connection nonce must never authorize this channel.
                 try(RakApiTransport channel=RakApiTransport.open(LOOPBACK,false,both.serverId,both.spki)){
@@ -146,6 +339,7 @@ public final class RakApiProbe extends Instrumentation {
                     require(refused);
                 }
             } else if ("routes_external".equals(mode)) {
+                RakConnectionLog.clear(context);
                 RakApiIdentity.Profile both=RakApiProfiles.active(context);
                 require(LOOPBACK.equals(both.local)&&"https://127.0.0.1:8443".equals(both.external));
                 try(RakApiSession session=RakApiSession.connect(context,both)){
@@ -153,6 +347,9 @@ public final class RakApiProbe extends Instrumentation {
                     require(session.subscribe("state").getJSONObject("fields").has("speed"));
                 }
                 require(both.same(RakApiProfiles.active(context)));
+                JSONArray events=diagnosticEvents(context);
+                require(event(events,"local","FALLBACK","NETWORK_FALLBACK"));
+                require(event(events,"external","AUTH_PROVE","OK"));
             } else if ("routes_restore".equals(mode)) {
                 RakApiIdentity.Profile both=RakApiProfiles.active(context);
                 try(RakApiSession session=RakApiSession.connect(context,both)){
@@ -193,13 +390,14 @@ public final class RakApiProbe extends Instrumentation {
                 RakDynamicScenarioChecks.ui(this,context);
             } else if ("schema_mode".equals(mode)) {
                 try(RakApiSession s=RakApiSession.connect(context,RakApiProfiles.active(context))){
-                    require(RakScenarioSchema.mode(s.capabilities())==("1.0.4".equals(args.getString("server"))?RakScenarioSchema.DYNAMIC:RakScenarioSchema.LEGACY));
+                    require(RakScenarioSchema.mode(s.capabilities())==RakScenarioSchema.DYNAMIC);
                 }
             } else if ("scenarios".equals(mode)) {
                 RakApiIdentity.Profile profile = RakApiProfiles.active(context);
                 local(profile);
                 try (RakApiSession session = RakApiSession.connect(context, profile)) {
                     require(session.capabilities().getBoolean("scenario_management_available"));
+                    RakScenarioSchema schema=session.scenarioSchema();
                     require(session.scenarios().getJSONArray("scenarios").length() == 0);
                     // No autonomous grant is issued by the harness. Even an enabled test rule cannot send.
                     JSONObject spec = new JSONObject().put("name", "Synthetic Android scenario")
@@ -207,21 +405,21 @@ public final class RakApiProbe extends Instrumentation {
                                     .put("weekdays", new JSONArray().put(0)))
                             .put("conditions", JSONObject.NULL).put("action", "start");
                     JSONObject invalid = new JSONObject(spec.toString()).put("conditions", new JSONObject()
-                            .put("field", "rpm").put("operator", "eq").put("value", 0));
+                            .put("field", "unknown_synthetic_field").put("operator", "eq").put("value", 0));
                     boolean rejected = false;
-                    try { session.createScenario(invalid, true); }
+                    try { session.createDynamic(invalid, schema, true); }
                     catch (IllegalArgumentException expected) { rejected = true; }
                     require(rejected && session.scenarios().getJSONArray("scenarios").length() == 0);
-                    JSONObject created = session.createScenario(spec, true);
+                    JSONObject created = session.createDynamic(spec, schema, true);
                     String id = created.getString("scenario_id");
                     require(!created.getBoolean("enabled"));
-                    require(session.scenario(id).getBoolean("supported"));
-                    JSONObject copied = session.copyScenario(id, "Synthetic copy", true);
+                    require(session.scenarioDynamic(id).getBoolean("supported"));
+                    JSONObject copied = session.copyDynamic(id, "Synthetic copy", schema, true);
                     String copy = copied.getString("scenario_id");
                     require(!copy.equals(id) && !copied.getBoolean("enabled"));
                     session.deleteScenario(copy, true);
-                    require(session.setScenarioEnabled(id, true, true).getBoolean("enabled"));
-                    require(!session.setScenarioEnabled(id, false, true).getBoolean("enabled"));
+                    require(session.enableDynamic(id, true).getBoolean("enabled"));
+                    require(!session.disableScenario(id, true).getBoolean("enabled"));
                     session.deleteScenario(id, true);
                     require(session.scenarios().getJSONArray("scenarios").length() == 0);
                     session.scenarioResults("");
@@ -236,10 +434,10 @@ public final class RakApiProbe extends Instrumentation {
                             .put(new JSONObject().put("field","ignition").put("operator","eq").put("value",false))
                             .put(new JSONObject().put("field","connection").put("operator","eq").put("value",true))))
                         .put("action","stop");
-                    JSONObject created=session.createScenario(spec,true);
+                    JSONObject created=session.createDynamic(spec,session.scenarioSchema(),true);
                     require(!created.getBoolean("enabled"));
                     String id=created.getString("scenario_id");
-                    require(session.scenario(id).getBoolean("supported"));
+                    require(session.scenarioDynamic(id).getBoolean("supported"));
                     result.putString("scenario_id",id);
                 }
             } else if ("native_stop_edited".equals(mode)) {
@@ -247,7 +445,7 @@ public final class RakApiProbe extends Instrumentation {
                 local(profile);
                 try(RakApiSession session=RakApiSession.connect(context,profile)){
                     String id=RakApiWire.uuid(args.getString("scenario_id"));
-                    JSONObject observed=session.scenario(id);
+                    JSONObject observed=session.scenarioDynamic(id);
                     require(observed.getBoolean("supported")&&!observed.getBoolean("enabled"));
                     JSONObject spec=observed.getJSONObject("spec");
                     require("Synthetic HA edit".equals(spec.getString("name")));
@@ -257,18 +455,33 @@ public final class RakApiProbe extends Instrumentation {
                     require(session.scenarios().getJSONArray("scenarios").length()==0);
                 }
             } else if ("revoked".equals(mode)) {
+                RakConnectionLog.clear(context);
                 RakApiIdentity.Profile profile = RakApiProfiles.active(context);
                 local(profile);
                 boolean refused = false;
-                try (RakApiSession ignored = RakApiSession.connect(context, profile)) { }
+                try (RakApiSession ignored = RakApiSession.connect(context,
+                        profile.withAddresses(LOOPBACK,"https://127.0.0.1:8443"))) { }
                 catch (RakApiTransport.Refused failure) { refused = failure.forbidden; }
                 require(refused);
+                authDenied(diagnosticEvents(context));
+                require(profile.same(RakApiProfiles.active(context)));
             } else throw new IllegalArgumentException("Invalid isolated mode");
             result.putString("probe", "PASS");
             finish(Activity.RESULT_OK, result);
         } catch (Throwable failure) {
             // No arguments, invitations, URLs, credentials or response payloads in output.
-            result.putString("probe", failure.getClass().getSimpleName());
+            String failureCode = failure.getClass().getSimpleName();
+            // Report only a synthetic assertion's source line, never its message or arguments.
+            if (failure instanceof AssertionError) {
+                for (StackTraceElement frame : failure.getStackTrace()) {
+                    if (RakApiProbe.class.getName().equals(frame.getClassName())
+                            && !"require".equals(frame.getMethodName())) {
+                        failureCode += "_L" + frame.getLineNumber();
+                        break;
+                    }
+                }
+            }
+            result.putString("probe", failureCode);
             finish(Activity.RESULT_CANCELED, result);
         }
     }

@@ -234,9 +234,9 @@ assert "updateAAD" in storage and "MessageDigest.isEqual(bytes,check)" in storag
 assert "SecureStorage.readText" in main+cloud and "SecureStorage.read" in online
 assert "RakDashboard" in cloud and "RakCommandJob" in cloud
 scenario_ui=(java / "RakScenarioScreen.java").read_text()
-assert "RakScenarioEditor" in scenario_ui and "Редактирование существующего сценария" in scenario_ui
-assert "createScenario(spec,true)" in scenario_ui and "copyScenario(id,n,true)" in scenario_ui
-assert "setScenarioEnabled" in scenario_ui and "deleteScenario" in scenario_ui and "scenarioResults" in scenario_ui
+assert "RakDynamicScenarioEditor" in scenario_ui and "Редактирование существующего сценария" in scenario_ui
+assert "createDynamic(spec,fresh,true)" in scenario_ui and "copyDynamic(id,n,fresh,true)" in scenario_ui
+assert "disableScenario" in scenario_ui and "deleteScenario" in scenario_ui and "scenarioResults" in scenario_ui
 assert "config/device_registry/list" not in cloud and "call_service" not in cloud
 assert "/api/websocket" not in cloud and "/api/history/period" not in history_client
 assert "RakApiVehicle.field(id)" in history_client and "range_limited_by_ownership" in history_client
@@ -288,21 +288,22 @@ assert 'sensor_visibility:' in cloud and 'hiddenRakSensor(e)' in cloud
 assert 'if(ready&&!a.demo()&&!OnlineSettings.direct(p))return s;' in cloud
 assert 'RakApiVehicle.textField(key)' in history_client
 assert 'RakApiVehicle.id("serial_no")' in snapshot
-assert '887bac8207b8a9d209a99b98f14d6640425d934a' in workflow
+assert '4f50eac31076a713ac899e884cdf49498bcfd575' in workflow
 
 assert 'action.accepted=true;action.rakBaseline=job.baseline' in cloud
 assert 'RakCommandObservation.confirmed' in cloud
 assert 'a.banner("Команда RAK HA",result,false)' not in cloud
 
 assert 'addSpacedButton(a(),body,b)' in scenario_ui
-assert 'RakScenarioScreen.addSpacedButton(a,p,b)' in (java / 'RakScenarioEditor.java').read_text()
+assert 'RakScenarioScreen.addSpacedButton(a,parent,b)' in (java / 'RakDynamicScenarioEditor.java').read_text()
 
 # 1.0.4 dynamic catalog: primitive rendering only and explicit operation boundaries.
 schema = (java / "RakScenarioSchema.java").read_text()
 dynamic = (java / "RakDynamicScenarioEditor.java").read_text()
 api_session = (java / "RakApiSession.java").read_text()
-assert 'scenario_schema_version' in schema and 'if(!caps.has("scenario_schema_version"))return LEGACY' in schema
-assert 'RakDynamicScenarioEditor' in scenario_ui and 'legacyForm()' in scenario_ui
+assert 'scenario_schema_version' in schema and 'if(!caps.has("scenario_schema_version"))return UNSUPPORTED' in schema
+assert 'RakDynamicScenarioEditor' in scenario_ui and 'legacyForm()' not in scenario_ui
+assert not (java / 'RakScenarioEditor.java').exists() and not (java / 'RakScenarioSpec.java').exists()
 for operation in ("schema", "create_dynamic", "get_dynamic", "copy_dynamic", "enable_dynamic"):
     assert '"scenario.' + operation + '"' in api_session
 for action in ("start", "stop", "guard_on", "guard_off", "notify"):
@@ -310,5 +311,18 @@ for action in ("start", "stop", "guard_on", "guard_off", "notify"):
 assert "fresh(s,current)" in scenario_ui and "requireUnchanged" in scenario_ui
 assert "warning.equals(fresh.warning" in scenario_ui
 assert "scenario.create_dynamic" not in dynamic and "call_service" not in dynamic
-for pin in ("1d17b0d6d128794a404c3bf2a52192df861ed591", "90b400e1dd9323e737dd7beaee80e64a1cf17a7e", "887bac8207b8a9d209a99b98f14d6640425d934a", "55a08accf592d85ddf173853625cd6b7f215cf37", "ee5c681fa6ee629c68d3a5b2b4f2540f0ac4a219"):
-    assert pin in workflow
+for obsolete in ("1.0.0", "1.0.1", "1.0.2", "1.0.3", "1.0.4", "1.0.5"):
+    assert "server: '" + obsolete + "'" not in workflow
+assert workflow.count("server: '1.0.6'") == 2
+
+# 4.7.4: offline export, route isolation and secret-free diagnostics.
+connection_log=(java/"RakConnectionLog.java").read_text()
+pair_settings=(java/"RakPairingScreen.java").read_text()
+profiles=(java/"RakApiProfiles.java").read_text()
+assert "getNoBackupFilesDir()" in connection_log and "65536" in connection_log
+assert "getMessage()" not in connection_log and "printStackTrace" not in connection_log
+assert "ACTION_CREATE_DOCUMENT" in main and "RakConnectionLog.write" in main
+assert "Скачать логи" in pair_settings and "Очистить логи" in pair_settings
+assert "RakApiSession.connectAt" in profiles and "session.capabilities()" in profiles
+assert "5000,15000,30000,60000,120000" in cloud
+assert "4f50eac31076a713ac899e884cdf49498bcfd575" in workflow

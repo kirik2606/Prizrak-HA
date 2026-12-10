@@ -215,6 +215,17 @@ public class MainActivity extends Activity {
   LinearLayout card=new LinearLayout(this);card.setGravity(Gravity.CENTER_VERTICAL);card.setPadding(dp(14),dp(14),dp(14),dp(14));GradientDrawable bg=panel(PANEL,DesignTokens.CARD);bg.setStroke(dp(1),BORDER);card.setBackground(new RippleDrawable(ColorStateList.valueOf(ripple()),bg,null));ImageView image=new ImageView(this);image.setImageResource(icon);image.setColorFilter(ACCENT);card.addView(image,new LinearLayout.LayoutParams(dp(28),dp(28)));LinearLayout labels=vertical();labels.setPadding(dp(12),0,dp(8),0);TextView titleView=text(title,17,TEXT);titleView.setPadding(0,0,0,0);titleView.setTypeface(null,Typeface.BOLD);labels.addView(titleView);TextView description=text(subtitle,13,MUTED);description.setPadding(0,dp(4),0,0);labels.addView(description);card.addView(labels,new LinearLayout.LayoutParams(0,-2,1));TextView arrow=text("›",24,MUTED);arrow.setPadding(0,0,0,0);card.addView(arrow);LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.setMargins(0,dp(6),0,dp(6));root.addView(card,lp);card.setFocusable(true);card.setOnClickListener(v->open.run());
  }
  static final int PICK_SMS_CONTACT=92;
+ static final int EXPORT_RAK_LOGS=195;
+ boolean rakExportPending;
+ void exportRakLogs(){
+  if(rakExportPending||gate==null||gate.locked||!resumed||!"cloud_settings".equals(page))return;
+  Intent i=new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("application/json").putExtra(Intent.EXTRA_TITLE,"RAK-HA-connection.json");
+  try{rakExportPending=true;startActivityForResult(i,EXPORT_RAK_LOGS);}catch(Exception e){rakExportPending=false;notice("Не удалось открыть сохранение журнала");}
+ }
+ void saveRakLogs(int resultCode,Intent data){
+  if(!rakExportPending)return;rakExportPending=false;if(resultCode!=RESULT_OK||data==null||data.getData()==null||!"content".equals(data.getData().getScheme()))return;
+  android.net.Uri uri=data.getData();new Thread(()->{boolean ok=false;try(java.io.OutputStream out=getContentResolver().openOutputStream(uri,"wt")){if(out!=null){RakConnectionLog.write(this,out);ok=true;}}catch(Exception ignored){}final boolean saved=ok;runOnUiThread(()->{if(resumed&&gate!=null&&!gate.locked)notice(saved?"Журнал сохранён":"Не удалось сохранить журнал");});},"rak-log-export").start();
+ }
  boolean smsContactPicking,smsDraftFromPick;
  String pickedSmsNumber="",pickedSmsName="",smsDraftNumber="",smsDraftName="";
  EditText smsPhoneField;TextView smsSenderPreview;
@@ -232,6 +243,7 @@ public class MainActivity extends Activity {
  }
  @Override protected void onActivityResult(int requestCode,int resultCode,Intent data){
   super.onActivityResult(requestCode,resultCode,data);
+  if(requestCode==EXPORT_RAK_LOGS){saveRakLogs(resultCode,data);return;}
   if(requestCode==SecureStorage.REQUEST_DEVICE_AUTH){if(gate!=null)gate.systemResult(resultCode==RESULT_OK);return;}
   if(requestCode!=PICK_SMS_CONTACT||!smsContactPicking)return;smsContactPicking=false;
   if(resultCode!=RESULT_OK||data==null||demo()||!LegalScreen.accepted(prefs))return;
