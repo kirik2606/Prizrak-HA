@@ -130,9 +130,13 @@ public class MainActivity extends Activity {
   if(firstSetup()&&isSettingsChild(page)){onboarding();return true;}if("cloud_settings".equals(page)||"tecel_settings".equals(page)){OnlineSettings.show(this);return true;}if(isSettingsChild(page)){settings();return true;}
   String target=settingsReturnPage();if("cloud".equals(target))cloud.show();else if("inbox".equals(target))showInbox();else if("controls".equals(target))controls();else return false;return true;
  }
- void syncSystemBack(){if(Build.VERSION.SDK_INT>=33){boolean needed=resumed&&hasInternalBack();if(needed&&systemBackCallback==null){android.window.OnBackInvokedCallback callback=()->handleInternalBack();getOnBackInvokedDispatcher().registerOnBackInvokedCallback(android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT,callback);systemBackCallback=callback;}else if(!needed)clearSystemBack();}}
+ void syncSystemBack(){if(Build.VERSION.SDK_INT>=33){boolean needed=resumed&&(hasInternalBack()||gate!=null&&gate.locked);if(needed&&systemBackCallback==null){android.window.OnBackInvokedCallback callback=this::handleBackAction;getOnBackInvokedDispatcher().registerOnBackInvokedCallback(android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT,callback);systemBackCallback=callback;}else if(!needed)clearSystemBack();}}
  void clearSystemBack(){if(Build.VERSION.SDK_INT>=33&&systemBackCallback!=null){getOnBackInvokedDispatcher().unregisterOnBackInvokedCallback((android.window.OnBackInvokedCallback)systemBackCallback);systemBackCallback=null;}}
- @Override public void onBackPressed(){if(gate!=null&&gate.locked){widgetAction="";gate.cancelBiometric();finish();return;}if(!handleInternalBack())super.onBackPressed();}
+ boolean handleBackAction(){if(gate!=null&&gate.locked){widgetAction="";gate.cancelBiometric();finish();return true;}return handleInternalBack();}
+ @Override public boolean onKeyUp(int keyCode,KeyEvent event){
+  if(Build.VERSION.SDK_INT<33&&keyCode==KeyEvent.KEYCODE_BACK&&event.isTracking()&&!event.isCanceled()&&handleBackAction())return true;
+  return super.onKeyUp(keyCode,event);
+ }
  @Override protected void onResume(){super.onResume();resumed=true;syncSystemBack();if(gate!=null&&gate.locked){gate.show();if(gate.resumeSystemAuth())return;gate.offerBiometric();return;}startUnlocked();updateSmsPermissionStatus();if(cloud!=null)cloud.pairing.onResume();}
  @Override protected void onPause(){resumed=false;clearSmsNotices();if(vehicleMapDialog!=null)vehicleMapDialog.dismiss();clearSystemBack();if(navigation!=null)navigation.settle();MotionUi.reset(contentHost);widgetTimer.removeCallbacks(widgetTimeout);dismissBanner();cancelHolds(getWindow().getDecorView());super.onPause();if(cloud!=null)cloud.pause();if(observing){getContentResolver().unregisterContentObserver(observer);observing=false;}}
  @Override protected void onDestroy(){clearSmsNotices();clearSystemBack();if(gate!=null)gate.cancelBiometric();widgetTimer.removeCallbacks(widgetTimeout);super.onDestroy();if(cloud!=null)cloud.close();if(receiver!=null)unregisterReceiver(receiver);}
