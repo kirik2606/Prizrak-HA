@@ -24,7 +24,8 @@ class Proxy(BaseHTTPRequestHandler):
             return
         body = self.rfile.read(size)
         headers = {"Content-Type": "application/json",
-                   "X-Forwarded-For": "203.0.113.10", "X-Forwarded-Proto": "https"}
+                   "X-Forwarded-For": "203.0.113.10", "X-Forwarded-Proto": "https",
+                   "Connection": "close"}
         if "X-RAK-Session" in self.headers:
             headers["X-RAK-Session"] = self.headers["X-RAK-Session"]
         upstream = HTTPConnection("127.0.0.1", 8123, timeout=40, source_address=("127.0.0.2", 0))
@@ -45,7 +46,19 @@ class Proxy(BaseHTTPRequestHandler):
                     self.send_response(response.status)
             else:
                 self.send_response(response.status)
-            print('proxy status', response.status, flush=True)
+            # Keep diagnostics strictly bounded: no bodies, tokens, headers, IDs or URLs.
+            operation = self.path.rsplit("/", 1)[-1]
+            if not operation.replace(".", "").replace("_", "").isalnum() or len(operation) > 40:
+                operation = "other"
+            category = "ok" if response.status < 400 else "http_error"
+            if response.status >= 400:
+                try:
+                    error = json.loads(data).get("error")
+                    if error in ("invalid_request", "forbidden", "limited", "busy", "unavailable", "not_found", "too_large"):
+                        category = error
+                except (ValueError, AttributeError):
+                    category = "non_api_http_error"
+            print("proxy operation", operation, "status", response.status, "category", category, flush=True)
             # The disposable HTTP/1.0 frontend closes after each response. Declare
             # that explicitly so a client cannot reuse a socket already being closed.
             # Keep each POST one-shot; no retry or TLS relaxation is involved.
@@ -55,6 +68,11 @@ class Proxy(BaseHTTPRequestHandler):
             self.send_header("Content-Length", str(len(data)))
             self.end_headers()
             self.wfile.write(data)
+        except (OSError, TimeoutError):
+            # Never repeat a POST: an upstream operation could already have executed.
+            print('proxy upstream unavailable; no retry', flush=True)
+            self.close_connection = True
+            raise
         finally:
             upstream.close()
 

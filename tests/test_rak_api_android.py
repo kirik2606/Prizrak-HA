@@ -92,17 +92,27 @@ def assert_press_counts(expected, stage):
 def await_ha_ready(admin):
     # Wait only for authenticated read-only readiness after a pause or UI probe.
     # No Android command, scenario mutation, or failed test is repeated.
-    deadline = time.monotonic() + 30
+    deadline = time.monotonic() + 90
+    stable = 0
     while True:
         try:
             config = expect("GET", "/api/config", 200, token=admin)
             assert config["version"] == "2026.12.0"
             if config.get("state") in (None, "RUNNING"):
-                return
-        except (URLError, TimeoutError, ConnectionError):
-            pass
+                # The local listener may not yet be restored after HA recovery.
+                if local_origin:
+                    endpoint = urlsplit(local_origin)
+                    with socket.create_connection((endpoint.hostname, endpoint.port), timeout=2):
+                        pass
+                stable += 1
+                if stable >= 3:
+                    return
+            else:
+                stable = 0
+        except (URLError, TimeoutError, OSError):
+            stable = 0
         if time.monotonic() >= deadline:
-            raise AssertionError("Disposable HA did not become ready")
+            raise AssertionError("Disposable HA and local listener did not become stable")
         time.sleep(1)
 
 
@@ -172,6 +182,7 @@ def main():
     await_ha_ready(admin)
     migration_qr = json.loads(next(f for f in menu(admin, entry, "pair")["data_schema"] if f["name"] == "qr")["selector"]["qr_code"]["data"])
     run("migrate_profile", qr=encoded(migration_qr))
+    await_ha_ready(admin)
     run("routes_prepare")
     run("routes_external")
     run("routes_restore")
@@ -180,10 +191,17 @@ def main():
     await_ha_ready(admin)
     run("presentation")
     assert_press_counts({}, "presentation")
+    # UI probes can leave asynchronous session cleanup in progress. Drain only the
+    # disposable target and wait a full gateway admission window, never retry commands.
+    subprocess.run(["adb", "shell", "am", "force-stop", "ru.rak.ha"], check=True)
+    time.sleep(61)
     await_ha_ready(admin)
+    verify_external_proxy(folder, qr["server_id"])
     run("command")
     assert_press_counts({"synthetic-a:autolaunch_on": 1}, "command")
     # HA accepts the second explicit synthetic command, but the external proxy loses its successful response.
+    await_ha_ready(admin)
+    verify_external_proxy(folder, qr["server_id"])
     (folder / "uncertain-mode").touch()
     try:
         run("uncertain_command")

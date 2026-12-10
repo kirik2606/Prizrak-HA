@@ -15,11 +15,12 @@ cleanup() {
     echo "Isolated Android API tests failed (exit $status)"
     # Inspect only state/resource counters; no environment, credentials, or HA payloads.
     docker inspect --format 'HA state: {{.State.Status}}, exit={{.State.ExitCode}}, OOM={{.State.OOMKilled}}, restarts={{.RestartCount}}' rak-ha-foundation-lab || true
+    docker top rak-ha-foundation-lab -eo pid,comm,etime || true
     docker stats --no-stream --format 'HA resource usage: {{.MemUsage}}; CPU {{.CPUPerc}}' rak-ha-foundation-lab || true
     free -m || true
     adb logcat -b crash -d -v threadtime || true
     if [[ -f "$RUNNER_TEMP/rak-route/fixture.log" ]]; then
-      tail -n 40 "$RUNNER_TEMP/rak-route/fixture.log"
+      tail -n 100 "$RUNNER_TEMP/rak-route/fixture.log"
     fi
   fi
   exit "$status"
@@ -60,4 +61,4 @@ for attempt in $(seq 1 30); do
 done
 [[ "$ready" == 1 ]]
 echo 'Disposable route fixture ready'
-RAK_ISOLATED_ANDROID=1 timeout --signal=TERM --kill-after=15s 15m python -u tests/test_rak_api_android.py isolated-integration
+RAK_ISOLATED_ANDROID=1 timeout --signal=TERM --kill-after=15s 18m python -u tests/test_rak_api_android.py isolated-integration
