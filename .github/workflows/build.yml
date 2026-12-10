@@ -127,6 +127,7 @@ jobs:
           bash tests/test_gradle_ci.sh
           python3 tests/test_ci_scope.py
           python3 tests/check_repository.py
+          python3 tests/synthetic_press_log.py
           mkdir -p "$RUNNER_TEMP/rak-tests"
           javac -d "$RUNNER_TEMP/rak-tests" app/src/main/java/ru/rak/ha/{VehicleSafety,SmsAddress,SmsDisplay,PinPolicy,UpdatePolicy,SmsSenderName,LinkStatus}.java tests/SafetyChecks.java
           java -cp "$RUNNER_TEMP/rak-tests" ru.rak.ha.SafetyChecks
@@ -402,6 +403,11 @@ jobs:
           mkdir -p "$config_dir/custom_components"
           cp -R isolated-integration/custom_components/rak_ha "$config_dir/custom_components/"
           cp -R isolated-integration/research/foundation/fixture "$config_dir/custom_components/prizrak"
+          # Overlay only the disposable synthetic source, never the pinned RAK HA Integration.
+          cp tests/android_synthetic_button.py "$config_dir/custom_components/prizrak/button.py"
+          cp tests/synthetic_press_log.py "$config_dir/custom_components/prizrak/synthetic_press_log.py"
+          touch "$config_dir/rak-synthetic-presses.log"
+          echo "RAK_SYNTHETIC_PRESS_LOG=$config_dir/rak-synthetic-presses.log" >> "$GITHUB_ENV"
           docker run -d --name rak-ha-foundation-lab --network host -v "$config_dir:/config" ghcr.io/home-assistant/home-assistant:2026.12.0
       - uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
         with:
