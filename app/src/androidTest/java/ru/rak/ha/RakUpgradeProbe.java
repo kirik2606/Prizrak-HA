@@ -31,7 +31,7 @@ public final class RakUpgradeProbe extends Instrumentation {
         return new RakApiIdentity.Profile(SERVER,RakApiWire.b64(der),"http://127.0.0.1:8123","",CLIENT,ALIAS);
     }
     private void seed(Context c)throws Exception{
-        require("4.7.1".equals(AppUpdates.version(c)),"old version");
+        require("4.7.2".equals(AppUpdates.version(c)),"old version");
         SharedPreferences.Editor ed=SecureStorage.prefs(c).edit();
         for(SecureStorage.Kind k:new SecureStorage.Kind[]{SecureStorage.Kind.HA,SecureStorage.Kind.TECEL,SecureStorage.Kind.SMS})
             SecureStorage.write(c,ed,k,bytes(sample(k)));
@@ -52,7 +52,7 @@ public final class RakUpgradeProbe extends Instrumentation {
     }
     @SuppressWarnings("deprecation")
     private void validateCandidate(Context c)throws Exception{
-        require("4.7.1".equals(AppUpdates.version(c)),"old verifier");
+        require("4.7.2".equals(AppUpdates.version(c)),"old verifier");
         File pushed=new File(c.getExternalFilesDir(null),"rak-candidate.apk");
         File folder=AppUpdates.folder(c);require(folder.isDirectory()||folder.mkdirs(),"private update directory");
         File apk=new File(folder,"upgrade-probe.apk");
@@ -65,19 +65,19 @@ public final class RakUpgradeProbe extends Instrumentation {
         int flags=android.content.pm.PackageManager.GET_SIGNING_CERTIFICATES;
         android.content.pm.PackageInfo own=pm.getPackageInfo(c.getPackageName(),flags);
         android.content.pm.PackageInfo candidate=pm.getPackageArchiveInfo(apk.getAbsolutePath(),flags|android.content.pm.PackageManager.GET_SIGNATURES);
-        require(candidate!=null&&c.getPackageName().equals(candidate.packageName)&&"4.7.2".equals(candidate.versionName)
-                &&AppUpdates.code(candidate)==93&&AppUpdates.code(own)==92,"candidate identity/version");
+        require(candidate!=null&&c.getPackageName().equals(candidate.packageName)&&"4.7.3".equals(candidate.versionName)
+                &&AppUpdates.code(candidate)==94&&AppUpdates.code(own)==93,"candidate identity/version");
         require(AppUpdates.signed(candidate)&&AppUpdates.signed(own),"both packages have the pinned current signer");
-        if(AppUpdates.verified(c,apk,"4.7.2"))legacyVerifier="PASS";
-        else throw new AssertionError("4.7.1 updater rejected signed candidate");
-        require(!AppUpdates.verified(c,apk,"4.7.1"),"wrong version rejected");
+        if(AppUpdates.verified(c,apk,"4.7.3"))legacyVerifier="PASS";
+        else throw new AssertionError("4.7.2 updater rejected signed candidate");
+        require(!AppUpdates.verified(c,apk,"4.7.2"),"wrong version rejected");
         File bad=new File(c.getCacheDir(),"invalid.apk");
         try(FileOutputStream out=new FileOutputStream(bad)){out.write(bytes("not an APK"));}
-        require(!AppUpdates.verified(c,bad,"4.7.2"),"invalid APK rejected");
+        require(!AppUpdates.verified(c,bad,"4.7.3"),"invalid APK rejected");
         bad.delete();
     }
     private void after(Context c)throws Exception{
-        require("4.7.2".equals(AppUpdates.version(c)),"upgraded version");
+        require("4.7.3".equals(AppUpdates.version(c)),"upgraded version");
         for(SecureStorage.Kind k:new SecureStorage.Kind[]{SecureStorage.Kind.HA,SecureStorage.Kind.TECEL,SecureStorage.Kind.SMS})
             require(sample(k).equals(SecureStorage.readText(c,k)),"preserved encrypted "+k.name());
         SharedPreferences p=SecureStorage.prefs(c);
@@ -95,7 +95,7 @@ public final class RakUpgradeProbe extends Instrumentation {
         providers(c);
         File apk=new File(AppUpdates.folder(c),"upgrade-probe.apk");
         require(apk.isFile()&&AppUpdates.signed(AppUpdates.archiveInfo(c,apk)),"new archive parser verifies pinned signer");
-        require(!AppUpdates.verified(c,apk,"4.7.2"),"same version rejected");
+        require(!AppUpdates.verified(c,apk,"4.7.3"),"same version rejected");
         apk.delete();new File(c.getExternalFilesDir(null),"rak-candidate.apk").delete();
     }
     @Override public void onStart(){

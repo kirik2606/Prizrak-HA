@@ -24,7 +24,7 @@ def run(mode, **args):
     for key, value in args.items():
         command.extend(["-e", key, str(value)])
     command.append("ru.rak.ha.test/ru.rak.ha.RakApiProbe")
-    response = subprocess.run(command, capture_output=True, text=True, timeout=100)
+    response = subprocess.run(command, capture_output=True, text=True, timeout=180 if mode.startswith("dynamic_") else 100)
     fields = {}
     for line in response.stdout.splitlines():
         if line.startswith("INSTRUMENTATION_RESULT: ") and "=" in line:
@@ -42,6 +42,8 @@ def encoded(qr):
 
 
 def main():
+    server = os.environ["RAK_SERVER_VERSION"]
+    assert server in ("1.0.0", "1.0.1", "1.0.2", "1.0.3", "1.0.4")
     # await_startup explicitly refuses an already-onboarded HA.
     await_startup()
     admin = create_owner()["access_token"]
@@ -58,7 +60,7 @@ def main():
     pair = menu(admin, entry, "pair")
     permissions = ["vehicle_read", "vehicle_history", "vehicle_location", "vehicle_events", "command_start",
                    "scenario_read", "scenario_create", "scenario_delete", "scenario_control"]
-    form = pair
+    form = submit(admin, pair, {"permissions": permissions, "trusted": True}, OPTIONS) if server == "1.0.0" else pair
     qr = json.loads(next(f for f in form["data_schema"] if f["name"] == "qr")["selector"]["qr_code"]["data"])
     wrong = ec.generate_private_key(ec.SECP256R1()).public_key().public_bytes(
         serialization.Encoding.DER, serialization.PublicFormat.SubjectPublicKeyInfo)
@@ -67,12 +69,14 @@ def main():
     proof = run("pair", qr=encoded(qr))
     run("before_approval")
     assert submit(admin, form, {"code": proof["code"]}, OPTIONS)["reason"] == "pairing_complete"
-    # Approval grants all rights in 1.0.2; restrict this synthetic phone to exercise denied commands.
-    phone = submit(admin, menu(admin, entry, "phones"), {"client": proof["client_id"]}, OPTIONS)
-    assert submit(admin, phone, {"permissions": permissions, "revoke": False, "confirm": True}, OPTIONS)["reason"] == "phone_saved"
+    # 1.0.0 grants selected permissions at pairing; newer versions grant all initially.
+    if server != "1.0.0":
+        phone = submit(admin, menu(admin, entry, "phones"), {"client": proof["client_id"]}, OPTIONS)
+        assert submit(admin, phone, {"permissions": permissions, "revoke": False, "confirm": True}, OPTIONS)["reason"] == "phone_saved"
     run("sensor_types")
     run("read", speed=0)
-    run("sensor_contract", server="1.0.2")
+    run("sensor_contract", server=server)
+    run("schema_mode", server=server)
     run("routes_prepare")
     # Simulate the local route disappearing while the WSS origin remains reachable.
     subprocess.run(["adb", "reverse", "--remove", "tcp:8123"], check=True)
@@ -86,7 +90,12 @@ def main():
     run("command")
     counts = ws_call(admin, type="rak_ha_foundation_lab/press_counts")["result"]
     assert counts == {"synthetic-a:autolaunch_on": 1}
+    if server == "1.0.0":
+        grant = menu(admin, entry, "native_management")
+        assert submit(admin, grant, {"allow": True, "confirm": True}, OPTIONS)["reason"] == "native_management_granted"
     run("scenarios")
+    if server == "1.0.4":
+        run("dynamic_restricted")
     # Inspect the actual disabled HA automation created from Android's stop spec.
     # User OR must be separate from the mandatory server-side AND; no autonomous
     # grant or actual trigger is issued by this disposable test.
@@ -114,6 +123,12 @@ def main():
     native.pop("initial_state", None)
     expect("POST", path, 200, token=admin, body=native)
     run("native_stop_edited", scenario_id=scenario_id)
+    if server == "1.0.4":
+        phone = submit(admin, menu(admin, entry, "phones"), {"client": proof["client_id"]}, OPTIONS)
+        full = permissions + ["command_guard_on", "command_guard_off", "command_stop"]
+        assert submit(admin, phone, {"permissions": full, "revoke": False, "confirm": True}, OPTIONS)["reason"] == "phone_saved"
+        run("dynamic_wire")
+        run("dynamic_ui")
     assert ws_call(admin, type="rak_ha_foundation_lab/press_counts")["result"] == counts
     phones = menu(admin, entry, "phones")
     phone = submit(admin, phones, {"client": proof["client_id"]}, OPTIONS)
