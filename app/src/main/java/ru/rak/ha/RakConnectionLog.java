@@ -84,7 +84,7 @@ final class RakConnectionLog {
         synchronized void ok(){emit(stage,Code.OK,0,null);}
         synchronized void event(Stage value,Code code){emit(value,code,0,null);}
         synchronized void http(int status){emit(Stage.WEBSOCKET,Code.HTTP_STATUS,status,null);}
-        synchronized void fail(Throwable failure){emit(stage,classify(failure)==ErrorClass.TIMEOUT?Code.TIMEOUT:Code.FAILED,0,failure);}
+        synchronized void fail(Throwable failure){Code code=failure instanceof RakApiTransport.Refused?(((RakApiTransport.Refused)failure).forbidden?Code.FORBIDDEN:Code.UNAVAILABLE):classify(failure)==ErrorClass.TIMEOUT?Code.TIMEOUT:Code.FAILED;emit(stage,code,0,failure);}
         synchronized Stage stage(){return stage;}
         private void emit(Stage value,Code code,int status,Throwable failure){
             if(context==null)return;
