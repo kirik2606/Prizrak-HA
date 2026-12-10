@@ -67,6 +67,107 @@ public final class RakApiProbe extends Instrumentation {
         return qr;
     }
 
+    private void diagnosticUi(Context context) throws Exception {
+        require(!RakApiProfiles.configured(SecureStorage.prefs(context)));
+        require(AppUpdates.prefs(context).edit().putBoolean("auto_check",false)
+                .putBoolean("auto_download",false).commit());
+        require(SecureStorage.prefs(context).edit().putInt("legal_revision",LegalScreen.REVISION).commit());
+        MainActivity a=(MainActivity)startActivitySync(new android.content.Intent(context,MainActivity.class)
+                .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK));
+        java.util.concurrent.CountDownLatch release=new java.util.concurrent.CountDownLatch(1);
+        java.util.concurrent.atomic.AtomicBoolean staleCallback=new java.util.concurrent.atomic.AtomicBoolean();
+        android.app.Instrumentation.ActivityMonitor monitor=null;
+        java.io.File file=new java.io.File(new java.io.File(context.getFilesDir(),"updates"),
+                "synthetic-diagnostic-"+java.util.UUID.randomUUID()+".json");
+        try {
+            require(file.getParentFile().isDirectory()||file.getParentFile().mkdirs());
+            require(file.createNewFile());
+            runOnMainSync(()->{
+                a.cloud.pause();
+                a.cloud.pairing.show();
+                RakPairingScreen screen=a.cloud.pairing;
+                require(a.resumed&&!a.gate.locked&&"cloud_settings".equals(a.page));
+                require((a.getWindow().getAttributes().flags & android.view.WindowManager.LayoutParams.FLAG_SECURE)!=0);
+                screen.qrInput.setText("invalid-synthetic-qr");
+                require(screen.qrPair.performClick());
+                require(screen.qrInput.getText().length()==0);
+                require(screen.qrStatus.getText().toString().contains("Недействительное"));
+                require(screen.qrProgress.getVisibility()==android.view.View.GONE);
+                require(!screen.busy.get());
+            });
+            // Verify the real ACTION_CREATE_DOCUMENT intent and content-URI writer,
+            // without opening external storage or invoking a network request.
+            RakConnectionLog.Trace trace=new RakConnectionLog.Trace(context,false);
+            trace.begin(RakConnectionLog.Stage.DNS);
+            trace.fail(new java.net.UnknownHostException("synthetic-private-ui"));
+            android.net.Uri uri=androidx.core.content.FileProvider.getUriForFile(context,"ru.rak.ha.updates",file);
+            android.content.IntentFilter filter=new android.content.IntentFilter(android.content.Intent.ACTION_CREATE_DOCUMENT);
+            filter.addCategory(android.content.Intent.CATEGORY_OPENABLE);
+            filter.addDataType("application/json");
+            monitor=addMonitor(filter,new android.app.Instrumentation.ActivityResult(
+                    Activity.RESULT_OK,new android.content.Intent().setData(uri)),true);
+            runOnMainSync(a::exportRakLogs);
+            long until=android.os.SystemClock.elapsedRealtime()+10000;
+            boolean exported=false;
+            while(android.os.SystemClock.elapsedRealtime()<until){
+                if(file.length()>0){
+                    try{
+                        String raw=new String(java.nio.file.Files.readAllBytes(file.toPath()),StandardCharsets.UTF_8);
+                        JSONArray events=new JSONObject(raw).getJSONArray("events");
+                        exported=event(events,"local","DNS","FAILED")&&!raw.contains("synthetic-private-ui");
+                    }catch(org.json.JSONException incomplete){}
+                    if(exported)break;
+                }
+                Thread.sleep(100);
+            }
+            require(monitor.getHits()==1&&exported);
+            removeMonitor(monitor);monitor=null;
+            waitForIdleSync();
+            // The common QR/address worker must show its loader synchronously and
+            // discard completion after the settings screen is left.
+            runOnMainSync(()->{
+                RakPairingScreen screen=a.cloud.pairing;
+                screen.work(screen.qrPair,g->{
+                    if(!release.await(10,java.util.concurrent.TimeUnit.SECONDS))throw new IllegalStateException();
+                },()->staleCallback.set(true),screen.qrStatus,screen.qrProgress,()->staleCallback.set(true));
+                require(screen.busy.get()&&!screen.qrPair.isEnabled());
+                require(screen.qrProgress.getVisibility()==android.view.View.VISIBLE);
+                int generation=screen.generation;
+                a.cloud.pause();
+                a.settings();
+                require(!screen.current(generation));
+            });
+            release.countDown();
+            until=android.os.SystemClock.elapsedRealtime()+10000;
+            while(a.cloud.pairing.busy.get()&&android.os.SystemClock.elapsedRealtime()<until)Thread.sleep(50);
+            require(!a.cloud.pairing.busy.get());
+            waitForIdleSync();
+            runOnMainSync(()->{
+                require(!staleCallback.get()&&"settings".equals(a.page));
+                CloudScreen c=a.cloud;
+                c.active=true;c.blocked=false;c.attempt=0;
+                for(int n=1;n<=6;n++){
+                    c.failed("synthetic network");
+                    require(c.attempt==n&&c.ui.hasCallbacks(c.retry));
+                }
+                c.pause();
+                require(!c.ui.hasCallbacks(c.retry));
+                c.active=true;c.blocked=true;
+                c.failed("synthetic security");
+                require(!c.ui.hasCallbacks(c.retry));
+                c.pause();
+            });
+            RakConnectionLog.clear(context);
+            require(diagnosticEvents(context).length()==0);
+        }finally{
+            release.countDown();
+            if(monitor!=null)removeMonitor(monitor);
+            runOnMainSync(a::finish);
+            waitForIdleSync();
+            if(file.exists())file.delete();
+        }
+    }
+
     @Override public void onStart() {
         Bundle result = new Bundle();
         try {
@@ -77,6 +178,7 @@ public final class RakApiProbe extends Instrumentation {
                 new RakOfflineVisualProbe(this,context).run();
             } else if ("diagnostics".equals(mode)) {
                 RakDiagnosticChecks.run(context);
+                diagnosticUi(context);
             } else if ("sensor_types".equals(mode)) {
                 RakSensorChecks.run();
             } else if ("sensor_contract".equals(mode)) {
