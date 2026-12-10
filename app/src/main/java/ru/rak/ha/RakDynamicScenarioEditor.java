@@ -25,7 +25,7 @@ final class RakDynamicScenarioEditor {
         note(checks,RakScenarioSchema.bool(schema.conditions,"optional")?"Необязательно. Без проверок сценарий зависит от события и обязательных правил HA.":"Добавьте проверки.");
         conditions=new Group(checks,0,null);
         action=new Picker(card(root,"3 · Что сделать"),schema.actions,true);
-        note(root,"Время — по часовому поясу HA. Сценарий сохраняется выключенным. Включение требует отдельного подтверждения.");
+        note(root,"Лимит сценариев: "+schema.maxScenarios+". Время — по часовому поясу HA. Сценарий сохраняется выключенным. Включение требует отдельного подтверждения.");
     }
     void note(LinearLayout p,String text){p.addView(a.text(text,13,MainActivity.MUTED));}
     void feedback(String message){c.scenarios.feedback(message,true);}

@@ -163,7 +163,7 @@ final class RakScenarioScreen {
                 text("Действие: "+shown.describeAction(spec));text("Когда: "+shown.describeTrigger(spec.optJSONObject("trigger")));
                 text("При каких условиях: "+shown.describeCondition(spec.optJSONObject("conditions")));
                 editable=shown.supportsSpec(spec,true);
-                if(!editable)note("Часть конфигурации недоступна или не поддерживается; копирование и включение отключены.");
+                if(!shown.supportsSpec(spec,true,permitted("create")))note("Часть конфигурации недоступна или не поддерживается; копирование и включение ограничены.");
             }catch(RuntimeException invalid){note("Содержимое сценария не поддерживается.");}
         }else if(mode==RakScenarioSchema.LEGACY&&supported){
             text("Действие: "+action(spec.optString("action")));text("Триггер: "+trigger(spec.optJSONObject("trigger")));text("Условия: "+condition(spec.optJSONObject("conditions")));
@@ -171,16 +171,18 @@ final class RakScenarioScreen {
             try{RakScenarioSpec.validate(spec);editable=true;}catch(Exception invalid){}
         }else note("Сценарий или версия схемы не поддерживаются этим приложением.");
         final boolean allowed=editable;
+        // Catalog availability refers to creation. Read/control-only clients can still request enable; HA authorizes it.
+        final boolean canEnable=mode==RakScenarioSchema.DYNAMIC&&supported&&shown!=null?shown.supportsSpec(spec,true,permitted("create")):allowed;
         note("Редактирование существующего сценария — только в Home Assistant.");
         if(management()&&permitted("create")&&allowed)button("Копировать выключенным",false,()->copy(id,mode,shown,spec));
         if(management()&&permitted("control")){
             if(!Boolean.FALSE.equals(row.opt("enabled")))button("Выключить",false,()->confirm("Выключить сценарий?","Будущие автоматические запуски этого сценария будут отключены.",()->mutate("control",(s,current)->s.setScenarioEnabled(id,false,true))));
-            if(allowed&&Boolean.FALSE.equals(row.opt("enabled"))){
+            if(canEnable&&Boolean.FALSE.equals(row.opt("enabled"))){
                 if(mode==RakScenarioSchema.DYNAMIC){
                     String warning=shown.warning(spec.optString("action"));
                     if(!warning.trim().isEmpty())button("Включить",true,()->confirm("Включить автоматизацию HA?",warning+"\n\nАвтоматизация будет выполняться в HA без телефона.",()->mutate("control",(s,current)->{
                         RakScenarioSchema fresh=fresh(s,current);JSONObject latest=s.scenarioDynamic(id);
-                        requireUnchanged(latest,spec,fresh);
+                        requireUnchanged(latest,spec,fresh,RakApiVehicle.permitted(current,"scenario.create"));
                         if(!warning.equals(fresh.warning(spec.optString("action"))))throw new SecurityException();
                         return s.enableDynamic(id,true);
                     })));
@@ -193,10 +195,10 @@ final class RakScenarioScreen {
         int g=generation;new UiDialog(a()).setTitle(title).setMessage(message).setNegativeButton("Отмена",null).setPositiveButton("Подтвердить",(d,k)->{if(valid(g)&&dialog!=null)task.run();}).show();
     }
     void mutate(String permission,Operation op){request(true,permission,op,result->{nextNotice="HA подтвердил изменение сценария";load();});}
-    static void requireUnchanged(JSONObject row,JSONObject old,RakScenarioSchema schema)throws Exception{
+    static void requireUnchanged(JSONObject row,JSONObject old,RakScenarioSchema schema,boolean actionAvailable)throws Exception{
         JSONObject latest=row.optJSONObject("spec");
         if(!Boolean.TRUE.equals(row.opt("supported"))||latest==null||!sameJson(latest,old))throw new SecurityException();
-        schema.validate(latest,true);
+        schema.validate(latest,true,actionAvailable);
     }
     static boolean sameJson(Object a,Object b){
         if(a instanceof JSONObject&&b instanceof JSONObject){JSONObject x=(JSONObject)a,y=(JSONObject)b;if(x.length()!=y.length())return false;
@@ -213,7 +215,7 @@ final class RakScenarioScreen {
                 mutate("create",(s,current)->{
                     if(!RakApiVehicle.permitted(current,"scenario.read"))throw new SecurityException();
                     requireMode(current,mode);JSONObject result;
-                    if(mode==RakScenarioSchema.DYNAMIC){RakScenarioSchema fresh=fresh(s,current);requireUnchanged(s.scenarioDynamic(id),spec,fresh);result=s.copyDynamic(id,n,fresh,true);}
+                    if(mode==RakScenarioSchema.DYNAMIC){RakScenarioSchema fresh=fresh(s,current);requireUnchanged(s.scenarioDynamic(id),spec,fresh,true);result=s.copyDynamic(id,n,fresh,true);}
                     else result=s.copyScenario(id,n,true);
                     if(!Boolean.FALSE.equals(result.opt("enabled")))throw new IllegalStateException();return result;
                 });
@@ -224,11 +226,12 @@ final class RakScenarioScreen {
         java.util.concurrent.atomic.AtomicReference<RakScenarioSchema> schema=new java.util.concurrent.atomic.AtomicReference<>();
         request(false,"create",(s,current)->{
             if(!RakApiVehicle.available(current,"scenario_management_available"))throw new SecurityException();
-            int mode=RakScenarioSchema.mode(current);if(mode==RakScenarioSchema.DYNAMIC)schema.set(fresh(s,current));
+            int mode=RakScenarioSchema.mode(current);if(mode==RakScenarioSchema.DYNAMIC){RakScenarioSchema fetched=fresh(s,current);schema.set(fetched);if(RakApiVehicle.permitted(current,"scenario.read")&&s.scenarios().getJSONArray("scenarios").length()>=fetched.maxScenarios) return new JSONObject().put("limit",true);}
             else if(mode!=RakScenarioSchema.LEGACY)throw new SecurityException();
             return new JSONObject();
         },unused->{
             catalog=schema.get();
+            if(unused.optBoolean("limit")){clear();feedback("Достигнут лимит сценариев HA.",true);button("‹ Список сценариев",false,this::load);return;}
             if(RakScenarioSchema.mode(caps)==RakScenarioSchema.DYNAMIC)dynamicForm(catalog);else legacyForm();
         });
     }

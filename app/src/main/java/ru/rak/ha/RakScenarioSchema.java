@@ -54,7 +54,7 @@ final class RakScenarioSchema {
         require(name!=null&&conditions!=null&&"name".equals(string(name,"key"))&&"string".equals(string(name,"type"))&&bool(name,"required"));
         descriptor(name,new LinkedHashMap<>());
         index(fields,array(schema,"fields"));index(triggers,array(schema,"triggers"));index(actions,array(schema,"actions"));
-        bool(conditions,"optional");options(array(conditions,"groups"));array(conditions,"leaf");
+        bool(conditions,"optional");options(array(conditions,"groups"));for(JSONObject g:objects(array(conditions,"groups")))require(g.opt("value") instanceof String);array(conditions,"leaf");
     }
     private static void index(Map<String,JSONObject> map,JSONArray rows){
         for(JSONObject row:objects(rows)){String id=string(row,"id");string(row,"label");require(id.length()<=128&&map.put(id,row)==null);}
@@ -100,9 +100,9 @@ final class RakScenarioSchema {
     }
     boolean supported(JSONObject item){
         if(item==null)return false;
-        try{Map<String,JSONObject> params=descriptors(array(item,"params"));constraints(item,params,null);return true;}catch(RuntimeException e){return false;}
+        try{Map<String,JSONObject> params=descriptors(array(item,"params"));require(!params.containsKey("type"));constraints(item,params,null);return true;}catch(RuntimeException e){return false;}
     }
-    boolean leafSupported(){try{Map<String,JSONObject> d=descriptors(array(conditions,"leaf"));return d.keySet().equals(new HashSet<>(Arrays.asList("field","operator","value")));}catch(RuntimeException e){return false;}}
+    boolean leafSupported(){try{Map<String,JSONObject> d=descriptors(array(conditions,"leaf"));return d.keySet().equals(new HashSet<>(Arrays.asList("field","operator","value")))&&"field".equals(d.get("field").opt("type"))&&"field_operator".equals(d.get("operator").opt("type"))&&"field_value".equals(d.get("value").opt("type"));}catch(RuntimeException e){return false;}}
     boolean canOffer(JSONObject item,boolean action){
         if(!supported(item)||action&&!Boolean.TRUE.equals(item.opt("available")))return false;
         if(action&&!(item.opt("warning") instanceof String))return false;
@@ -132,7 +132,8 @@ final class RakScenarioSchema {
             case "string":{
                 require(v instanceof String);String s=(String)v;int n=s.codePointCount(0,s.length());
                 require(n>=d.optInt("min_length",0)&&n<=d.optInt("max_length",MAX_TEXT));
-                if(Boolean.TRUE.equals(d.opt("literal")))require(!s.contains("{{")&&!s.contains("{%")&&!s.contains("{#")&&!s.contains("}}")&&!s.contains("%}")&&!s.contains("#}"));
+                if(bool(d,"required")&&d.optInt("min_length",0)>0)require(s.codePoints().anyMatch(cp->!Character.isWhitespace(cp)&&!Character.isSpaceChar(cp)));
+                if(Boolean.TRUE.equals(d.opt("literal")))require(!s.contains("{{")&&!s.contains("{%")&&!s.contains("{#"));
                 for(int i=0;i<s.length();i++)require(!Character.isISOControl(s.charAt(i))||(Boolean.TRUE.equals(d.opt("multiline"))&&s.charAt(i)=='\n'));
                 break;}
             case "time":require(v instanceof String&&((String)v).matches("(?:[01][0-9]|2[0-3]):[0-5][0-9]"));break;
@@ -164,17 +165,19 @@ final class RakScenarioSchema {
         }
         require(leafSupported());validateParams(array(conditions,"leaf"),node,onlyAvailable);return 1;
     }
-    void validate(JSONObject spec,boolean onlyAvailable)throws Exception{
+    void validate(JSONObject spec,boolean onlyAvailable)throws Exception{validate(spec,onlyAvailable,onlyAvailable);}
+    void validate(JSONObject spec,boolean onlyAvailable,boolean actionAvailable)throws Exception{
         require(spec!=null&&spec.has("conditions"));validateValue(name,spec.opt("name"),spec,onlyAvailable);
         JSONObject t=spec.optJSONObject("trigger");require(t!=null);JSONObject trigger=triggers.get(string(t,"type"));require(supported(trigger));
         JSONObject tv=without(t,"type");JSONArray tp=array(trigger,"params");validateParams(tp,tv,onlyAvailable);constraints(trigger,descriptors(tp),tv);
-        JSONObject act=actions.get(string(spec,"action"));require(supported(act)&&(!onlyAvailable||canOffer(act,true)));
+        JSONObject act=actions.get(string(spec,"action"));require(supported(act)&&(!actionAvailable||canOffer(act,true)));
         JSONArray ap=array(act,"params");JSONObject av=spec.optJSONObject("action_params");
         if(ap.length()==0)require(!spec.has("action_params"));else{require(av!=null);validateParams(ap,av,onlyAvailable);constraints(act,descriptors(ap),av);}
         require(spec.length()==(ap.length()==0?4:5));
         if(spec.isNull("conditions"))require(bool(conditions,"optional"));else validateCondition(spec.optJSONObject("conditions"),0,onlyAvailable);
     }
-    boolean supportsSpec(JSONObject spec,boolean onlyAvailable){try{validate(spec,onlyAvailable);return true;}catch(Exception e){return false;}}
+    boolean supportsSpec(JSONObject spec,boolean onlyAvailable){return supportsSpec(spec,onlyAvailable,onlyAvailable);}
+    boolean supportsSpec(JSONObject spec,boolean onlyAvailable,boolean actionAvailable){try{validate(spec,onlyAvailable,actionAvailable);return true;}catch(Exception e){return false;}}
     String actionLabel(String id){JSONObject row=actions.get(id);return row==null?"Неизвестное действие":string(row,"label");}
     String warning(String id){JSONObject row=actions.get(id);return row!=null&&row.opt("warning") instanceof String?row.optString("warning"):"";}
     String describeValue(JSONObject d,Object value,JSONObject values){
@@ -195,9 +198,10 @@ final class RakScenarioSchema {
         if(t==null)return "Недоступно";JSONObject row=triggers.get(t.optString("type"));if(!supported(row))return "Неподдерживаемый триггер";
         return string(row,"label")+"\n"+describeParams(array(row,"params"),t);
     }
-    String describeCondition(JSONObject node){
-        if(node==null)return "Нет дополнительных проверок";
-        if(node.has("group")){JSONArray children=node.optJSONArray("children");if(children==null)return "Неподдерживаемая группа";List<String> parts=new ArrayList<>();for(JSONObject child:objects(children))parts.add(describeCondition(child));return "("+android.text.TextUtils.join(" "+optionLabel(array(conditions,"groups"),node.opt("group"))+" ",parts)+")";}
+    String describeCondition(JSONObject node){return describeCondition(node,0);}
+    String describeCondition(JSONObject node,int depth){
+        if(node==null)return "Нет дополнительных проверок";if(depth>maxDepth)return "Неподдерживаемая группа";
+        if(node.has("group")){JSONArray children=node.optJSONArray("children");if(children==null)return "Неподдерживаемая группа";List<String> parts=new ArrayList<>();for(JSONObject child:objects(children))parts.add(describeCondition(child,depth+1));return "("+android.text.TextUtils.join(" "+optionLabel(array(conditions,"groups"),node.opt("group"))+" ",parts)+")";}
         return leafSupported()?describeParams(array(conditions,"leaf"),node):"Неподдерживаемая проверка";
     }
     String describeAction(JSONObject spec){
