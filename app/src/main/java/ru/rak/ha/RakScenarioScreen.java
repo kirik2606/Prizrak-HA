@@ -15,18 +15,30 @@ final class RakScenarioScreen {
     volatile int generation;
     volatile RakApiSession session;
     Dialog dialog;LinearLayout body;ScrollView scroll;TextView notice;String nextNotice="";
-    JSONObject caps=new JSONObject();
+    JSONObject caps=new JSONObject();RakScenarioSchema catalog;
     final Map<String,String> names=new HashMap<>();
     RakScenarioScreen(CloudScreen c){this.c=c;}
     MainActivity a(){return c.a;}
     boolean busy(){return running.get();}
     boolean permitted(String p){return RakApiVehicle.permitted(caps,"scenario."+p);}
     boolean management(){return RakApiVehicle.available(caps,"scenario_management_available");}
+    boolean catalogAllowed(JSONObject current){return RakApiVehicle.available(current,"scenario_management_available")&&(RakApiVehicle.permitted(current,"scenario.create")||RakApiVehicle.permitted(current,"scenario.read"));}
+    RakScenarioSchema fresh(RakApiSession s,JSONObject current)throws Exception{
+        if(RakScenarioSchema.mode(current)!=RakScenarioSchema.DYNAMIC||!catalogAllowed(current))throw new SecurityException();
+        return s.scenarioSchema();
+    }
+    void requireMode(JSONObject current,int expected){if(RakScenarioSchema.mode(current)!=expected)throw new SecurityException();}
+    // Return the common list entry for unknown schema versions: never guess the spec format.
+    JSONObject listEntry(RakApiSession s,String id)throws Exception{
+        JSONArray rows=s.scenarios().getJSONArray("scenarios");
+        for(int i=0;i<rows.length();i++){JSONObject row=rows.optJSONObject(i);if(row!=null&&id.equals(row.opt("scenario_id")))return row;}
+        throw new IllegalArgumentException("Scenario no longer available");
+    }
     boolean available(){return !c.a.demo()&&!OnlineSettings.direct(c.p)&&c.ready&&
             (RakApiVehicle.permitted(c.rakCaps,"scenario.read")||RakApiVehicle.available(c.rakCaps,"scenario_management_available"));}
     boolean valid(int g){return generation==g&&c.active&&c.attached&&a().resumed&&!a().gate.locked&&!OnlineSettings.direct(c.p);}
     void close(){
-        generation++;RakApiSession s=session;if(s!=null)s.close();Dialog old=dialog;dialog=null;body=null;scroll=null;notice=null;nextNotice="";
+        generation++;RakApiSession s=session;if(s!=null)s.close();Dialog old=dialog;dialog=null;body=null;scroll=null;notice=null;nextNotice="";catalog=null;
         if(old!=null)old.dismiss();
     }
     void open(){
@@ -91,10 +103,13 @@ final class RakScenarioScreen {
         },this::list);
     }
     void list(JSONObject data){
-        clear();feedback(nextNotice,false);nextNotice="";note("Автоматизации хранятся и выполняются в HA. Телефон не является планировщиком.");
+        clear();catalog=null;feedback(nextNotice,false);nextNotice="";note("Автоматизации хранятся и выполняются в HA. Телефон не является планировщиком.");
         note(RakApiVehicle.available(caps,"scenarios_available")?"Автономное исполнение разрешено HA; условия и доступность команды проверяются на сервере.":"Автономное исполнение не разрешено или недоступно в HA.");
         button("Обновить",false,this::load);
-        if(management()&&permitted("create"))button("Создать сценарий",true,this::createForm);
+        if(management()&&permitted("create")){
+            if(RakScenarioSchema.mode(caps)==RakScenarioSchema.UNSUPPORTED)note("Версия конструктора HA не поддерживается этим приложением.");
+            else if(data.optJSONArray("scenarios")!=null)button("Создать сценарий",true,this::createForm);
+        }
         if(permitted("read"))button("Результаты сценариев",false,()->results(""));
         if(!management()){note("Управление сценариями не делегировано в HA или недоступно.");return;}
         if(!permitted("read")){note("Нет права просмотра списка.");return;}
@@ -130,17 +145,47 @@ final class RakScenarioScreen {
             default:return "Неподдерживаемый триггер";
         }
     }
-    void detail(String id){request(false,"read",(s,current)->s.scenario(id),row->{
+    void detail(String id){
+      java.util.concurrent.atomic.AtomicReference<RakScenarioSchema> schema=new java.util.concurrent.atomic.AtomicReference<>();
+      request(false,"read",(s,current)->{
+          int mode=RakScenarioSchema.mode(current);
+          if(mode==RakScenarioSchema.LEGACY)return s.scenario(id);
+          if(mode==RakScenarioSchema.DYNAMIC){schema.set(fresh(s,current));return s.scenarioDynamic(id);}
+          return listEntry(s,id);
+      },row->{
+        catalog=schema.get();int mode=RakScenarioSchema.mode(caps);RakScenarioSchema shown=catalog;
         clear();button("‹ Список сценариев",false,this::load);
         text(names.containsKey(id)?names.get(id):"Сценарий");note(enabled(row)+" · "+execution(row));
         JSONObject spec=row.optJSONObject("spec");boolean supported=Boolean.TRUE.equals(row.opt("supported"))&&spec!=null;
-        if(supported){text("Действие: "+action(spec.optString("action")));text("Триггер: "+trigger(spec.optJSONObject("trigger")));text("Условия: "+condition(spec.optJSONObject("conditions")));if("stop".equals(spec.optString("action")))note("Дополнительная обязательная защита отмены автозапуска: RPM > 0, замок закрыт, охрана включена, скорость 0.");}
-        else note("Сценарий изменён в HA и не представим в поддерживаемой модели Android.");
+        boolean editable=false;
+        if(mode==RakScenarioSchema.DYNAMIC&&supported&&shown!=null){
+            try{
+                text("Действие: "+shown.describeAction(spec));text("Когда: "+shown.describeTrigger(spec.optJSONObject("trigger")));
+                text("При каких условиях: "+shown.describeCondition(spec.optJSONObject("conditions")));
+                editable=shown.supportsSpec(spec,true);
+                if(!editable)note("Часть конфигурации недоступна или не поддерживается; копирование и включение отключены.");
+            }catch(RuntimeException invalid){note("Содержимое сценария не поддерживается.");}
+        }else if(mode==RakScenarioSchema.LEGACY&&supported){
+            text("Действие: "+action(spec.optString("action")));text("Триггер: "+trigger(spec.optJSONObject("trigger")));text("Условия: "+condition(spec.optJSONObject("conditions")));
+            if("stop".equals(spec.optString("action")))note("Дополнительная обязательная защита отмены автозапуска: RPM > 0, замок закрыт, охрана включена, скорость 0.");
+            try{RakScenarioSpec.validate(spec);editable=true;}catch(Exception invalid){}
+        }else note("Сценарий или версия схемы не поддерживаются этим приложением.");
+        final boolean allowed=editable;
         note("Редактирование существующего сценария — только в Home Assistant.");
-        if(management()&&permitted("create")&&supported)button("Копировать выключенным",false,()->copy(id));
+        if(management()&&permitted("create")&&allowed)button("Копировать выключенным",false,()->copy(id,mode,shown,spec));
         if(management()&&permitted("control")){
             if(!Boolean.FALSE.equals(row.opt("enabled")))button("Выключить",false,()->confirm("Выключить сценарий?","Будущие автоматические запуски этого сценария будут отключены.",()->mutate("control",(s,current)->s.setScenarioEnabled(id,false,true))));
-            if(supported&&Boolean.FALSE.equals(row.opt("enabled")))button("Включить",true,()->confirm("Включить автоматизацию HA?","Сценарий может выполнять команду без телефона при разрешении HA и выполнении условий. Не запускайте двигатель в закрытых помещениях.",()->mutate("control",(s,current)->s.setScenarioEnabled(id,true,true))));
+            if(allowed&&Boolean.FALSE.equals(row.opt("enabled"))){
+                if(mode==RakScenarioSchema.DYNAMIC){
+                    String warning=shown.warning(spec.optString("action"));
+                    if(!warning.trim().isEmpty())button("Включить",true,()->confirm("Включить автоматизацию HA?",warning+"\n\nАвтоматизация будет выполняться в HA без телефона.",()->mutate("control",(s,current)->{
+                        RakScenarioSchema fresh=fresh(s,current);JSONObject latest=s.scenarioDynamic(id);
+                        requireUnchanged(latest,spec,fresh);
+                        if(!warning.equals(fresh.warning(spec.optString("action"))))throw new SecurityException();
+                        return s.enableDynamic(id,true);
+                    })));
+                }else if(mode==RakScenarioSchema.LEGACY)button("Включить",true,()->confirm("Включить автоматизацию HA?","Сценарий может выполнять команду без телефона при разрешении HA и выполнении условий. Не запускайте двигатель в закрытых помещениях.",()->mutate("control",(s,current)->{requireMode(current,mode);return s.setScenarioEnabled(id,true,true);})));
+            }
         }
         if(management()&&permitted("delete"))button("Удалить",false,()->confirm("Удалить сценарий?","Будет удалена нативная автоматизация HA. Изменение необратимо.",()->mutate("delete",(s,current)->s.deleteScenario(id,true))));
     });}
@@ -148,25 +193,78 @@ final class RakScenarioScreen {
         int g=generation;new UiDialog(a()).setTitle(title).setMessage(message).setNegativeButton("Отмена",null).setPositiveButton("Подтвердить",(d,k)->{if(valid(g)&&dialog!=null)task.run();}).show();
     }
     void mutate(String permission,Operation op){request(true,permission,op,result->{nextNotice="HA подтвердил изменение сценария";load();});}
-    void copy(String id){
+    static void requireUnchanged(JSONObject row,JSONObject old,RakScenarioSchema schema)throws Exception{
+        JSONObject latest=row.optJSONObject("spec");
+        if(!Boolean.TRUE.equals(row.opt("supported"))||latest==null||!sameJson(latest,old))throw new SecurityException();
+        schema.validate(latest,true);
+    }
+    static boolean sameJson(Object a,Object b){
+        if(a instanceof JSONObject&&b instanceof JSONObject){JSONObject x=(JSONObject)a,y=(JSONObject)b;if(x.length()!=y.length())return false;
+            for(java.util.Iterator<String> it=x.keys();it.hasNext();){String k=it.next();if(!y.has(k)||!sameJson(x.opt(k),y.opt(k)))return false;}return true;}
+        if(a instanceof JSONArray&&b instanceof JSONArray){JSONArray x=(JSONArray)a,y=(JSONArray)b;if(x.length()!=y.length())return false;for(int i=0;i<x.length();i++)if(!sameJson(x.opt(i),y.opt(i)))return false;return true;}
+        return a==null?b==null:RakScenarioSchema.equal(a,b);
+    }
+    void copy(String id,int mode,RakScenarioSchema shown,JSONObject spec){
         EditText name=new EditText(a());name.setSingleLine(true);name.setSaveEnabled(false);name.setText((names.containsKey(id)?names.get(id):"Сценарий")+" · копия");a().styleField(name);
         int g=generation;new UiDialog(a()).setTitle("Название новой копии").setView(name).setMessage("Копия будет выключена.").setNegativeButton("Отмена",null).setPositiveButton("Создать",(d,k)->{
-            if(!valid(g)||dialog==null)return;try{String n=RakScenarioSpec.name(name.getText().toString().trim());mutate("create",(s,current)->{if(!RakApiVehicle.permitted(current,"scenario.read"))throw new SecurityException();JSONObject result=s.copyScenario(id,n,true);if(!Boolean.FALSE.equals(result.opt("enabled")))throw new IllegalStateException();return result;});}catch(Exception e){feedback("Проверьте название",true);}
+            if(!valid(g)||dialog==null)return;try{
+                String n=name.getText().toString().trim();
+                if(mode==RakScenarioSchema.DYNAMIC)shown.validateValue(shown.name,n,new JSONObject(),true);else RakScenarioSpec.name(n);
+                mutate("create",(s,current)->{
+                    if(!RakApiVehicle.permitted(current,"scenario.read"))throw new SecurityException();
+                    requireMode(current,mode);JSONObject result;
+                    if(mode==RakScenarioSchema.DYNAMIC){RakScenarioSchema fresh=fresh(s,current);requireUnchanged(s.scenarioDynamic(id),spec,fresh);result=s.copyDynamic(id,n,fresh,true);}
+                    else result=s.copyScenario(id,n,true);
+                    if(!Boolean.FALSE.equals(result.opt("enabled")))throw new IllegalStateException();return result;
+                });
+            }catch(Exception e){feedback("Проверьте название",true);}
         }).show();
     }
     void createForm(){
+        java.util.concurrent.atomic.AtomicReference<RakScenarioSchema> schema=new java.util.concurrent.atomic.AtomicReference<>();
+        request(false,"create",(s,current)->{
+            if(!RakApiVehicle.available(current,"scenario_management_available"))throw new SecurityException();
+            int mode=RakScenarioSchema.mode(current);if(mode==RakScenarioSchema.DYNAMIC)schema.set(fresh(s,current));
+            else if(mode!=RakScenarioSchema.LEGACY)throw new SecurityException();
+            return new JSONObject();
+        },unused->{
+            catalog=schema.get();
+            if(RakScenarioSchema.mode(caps)==RakScenarioSchema.DYNAMIC)dynamicForm(catalog);else legacyForm();
+        });
+    }
+    void dynamicForm(RakScenarioSchema schema){
+        clear();feedback("",false);button("‹ Список сценариев",false,this::load);
+        try{
+            RakDynamicScenarioEditor editor=new RakDynamicScenarioEditor(c,body,schema);
+            button("Сохранить сценарий",true,()->{
+                try{
+                    JSONObject spec=editor.spec();confirm("Создать сценарий?","Он будет создан в HA выключенным.",()->mutate("create",(s,current)->{
+                        RakScenarioSchema fresh=fresh(s,current);JSONObject result=s.createDynamic(spec,fresh,true);
+                        if(!Boolean.FALSE.equals(result.opt("enabled")))throw new IllegalStateException();return result;
+                    }));
+                }catch(Exception invalid){feedback("Заполните обязательные поля, выберите доступные варианты и проверьте ограничения.",true);}
+            });
+        }catch(RuntimeException invalid){feedback("Каталог HA не поддерживается.",true);}
+    }
+    void legacyForm(){
         clear();feedback("",false);button("‹ Список сценариев",false,this::load);RakScenarioEditor editor=new RakScenarioEditor(c,body);
         button("Сохранить сценарий",true,()->{
-            try{JSONObject spec=editor.spec();confirm("Создать сценарий?","Он будет создан в HA и останется выключенным до отдельного подтверждения включения.",()->mutate("create",(s,current)->{JSONObject result=s.createScenario(spec,true);if(!Boolean.FALSE.equals(result.opt("enabled")))throw new IllegalStateException();return result;}));}
+            try{JSONObject spec=editor.spec();confirm("Создать сценарий?","Он будет создан в HA и останется выключенным до отдельного подтверждения включения.",()->mutate("create",(s,current)->{requireMode(current,RakScenarioSchema.LEGACY);JSONObject result=s.createScenario(spec,true);if(!Boolean.FALSE.equals(result.opt("enabled")))throw new IllegalStateException();return result;}));}
             catch(Exception e){feedback(editor.triggerType.getSelectedItemPosition()>=RakScenarioEditor.TRIGGERS.length?"Выберите событие запуска.":"Проверьте название, время, дни недели, диапазоны и условия.",true);}
         });
     }
-    void results(String before){request(false,"read",(s,current)->s.scenarioResults(before),data->{
+    void results(String before){
+      java.util.concurrent.atomic.AtomicReference<RakScenarioSchema> schema=new java.util.concurrent.atomic.AtomicReference<>();
+      request(false,"read",(s,current)->{
+          if(RakScenarioSchema.mode(current)==RakScenarioSchema.DYNAMIC&&catalogAllowed(current))try{schema.set(fresh(s,current));}catch(IllegalArgumentException unsupported){}
+          return s.scenarioResults(before);
+      },data->{
+        catalog=schema.get();int mode=RakScenarioSchema.mode(caps);
         clear();button("‹ Список сценариев",false,this::load);note("Результаты попыток автоматизации HA. Отправка не доказывает физического выполнения.");
         JSONArray rows=data.optJSONArray("rows");if(rows==null){note("Некорректный ответ HA.");return;}
         if(rows.length()==0)note("Нет результатов.");
         for(int i=0;i<rows.length();i++){JSONObject row=rows.optJSONObject(i);if(row==null)continue;String id=row.optString("scenario_id"),name=names.get(id),at=row.optString("at");try{at=java.time.OffsetDateTime.parse(at).atZoneSameInstant(java.time.ZoneId.systemDefault()).format(java.time.format.DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm:ss"));}catch(Exception ignored){}
-            text((name==null?"Сценарий":name)+" · "+action(row.optString("action")));note(at+" · "+RakApiVehicle.result(row));
+            text((name==null?"Сценарий":name)+" · "+(catalog!=null?catalog.actionLabel(row.optString("action")):mode==RakScenarioSchema.LEGACY?action(row.optString("action")):"Неизвестное действие"));note(at+" · "+RakApiVehicle.result(row));
         }
         Object next=data.opt("next_before");
         if(next instanceof String&&!next.equals(before))try{String cursor=RakApiWire.uuid((String)next);button("Следующая страница",false,()->results(cursor));}catch(Exception ignored){}
