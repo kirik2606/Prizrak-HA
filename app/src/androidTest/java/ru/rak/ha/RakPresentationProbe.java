@@ -130,30 +130,13 @@ final class RakPresentationProbe {
                         }
                     }finally{c.states.put(rpm,saved);c.clearAction();a.dismissBanner();}
                 }
-                // Build an actual native scenario form; no mutation from this test.
-                LinearLayout form=a.vertical();
-                RakScenarioEditor editor=new RakScenarioEditor(c,form);
+                // Shared spacing remains part of the current dynamic scenario UI.
                 LinearLayout spacing=a.vertical();
-                android.widget.Button first=editor.button(spacing,"Первый",()->{});
-                android.widget.Button second=editor.button(spacing,"Второй",()->{});
+                android.widget.Button first=a.button("Первый",false),second=a.button("Второй",false);
+                RakScenarioScreen.addSpacedButton(a,spacing,first);
+                RakScenarioScreen.addSpacedButton(a,spacing,second);
                 require(((LinearLayout.LayoutParams)second.getLayoutParams()).topMargin>=a.dp(DesignTokens.GAP),"dynamic scenario button gap");
                 require(((LinearLayout.LayoutParams)first.getLayoutParams()).width==-1,"scenario button width");
-                editor.name.setText("Synthetic UI form");
-                editor.at.setText("08:30");editor.days[0].setChecked(true);
-                JSONObject spec=editor.spec();
-                require("start".equals(spec.getString("action")),"form action");
-                require("08:30".equals(spec.getJSONObject("trigger").getString("at")),"form time");
-                require(spec.isNull("conditions"),"empty conditions");
-                editor.resetTrigger();
-                boolean missing=false;try{editor.spec();}catch(IllegalArgumentException invalid){missing=true;}
-                require(missing,"reset trigger cannot be saved");
-                editor.triggerType.setSelection(0);editor.trigger(0);
-                RakScenarioEditor.Group group=editor.conditions;
-                RakScenarioEditor.Leaf leaf=editor.new Leaf(group.children,group);group.nodes.add(leaf);group.refresh();
-                LinearLayout header=(LinearLayout)leaf.box.getChildAt(0);
-                require("Удалить проверку".contentEquals(header.getChildAt(1).getContentDescription()),"accessible removal cross");
-                header.getChildAt(1).performClick();
-                require(group.nodes.isEmpty()&&group.children.getChildCount()==0,"cross removes condition");
             });
             if(!restricted){
                 AtomicReference<HistoryClient.Reader> reader=new AtomicReference<>();

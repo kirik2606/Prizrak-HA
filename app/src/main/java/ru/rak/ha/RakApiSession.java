@@ -152,31 +152,19 @@ final class RakApiSession implements AutoCloseable {
         return call("scenario.enable_dynamic",new JSONObject().put("scenario_id",RakApiWire.uuid(id)));
     }
     JSONObject scenarios() throws Exception { return call("scenario.list", null); }
-    JSONObject scenario(String id) throws Exception {
-        return call("scenario.get", new JSONObject().put("scenario_id", RakApiWire.uuid(id)));
-    }
     JSONObject scenarioResults(String before) throws Exception {
         if (before == null) throw new IllegalArgumentException("Invalid scenario cursor");
         return call("scenario.results", new JSONObject().put("before", before.isEmpty() ? "" : RakApiWire.uuid(before)));
     }
 
     // Only explicit user intent may invoke these methods; no retry or queue lives here.
-    JSONObject createScenario(JSONObject spec, boolean confirmed) throws Exception {
-        requireConfirmation(confirmed);
-        RakScenarioSpec.validate(spec);
-        return call("scenario.create", new JSONObject().put("spec", spec));
-    }
-    JSONObject copyScenario(String id, String name, boolean confirmed) throws Exception {
-        requireConfirmation(confirmed);
-        return call("scenario.copy", new JSONObject().put("scenario_id", RakApiWire.uuid(id)).put("name", RakScenarioSpec.name(name)));
-    }
     JSONObject deleteScenario(String id, boolean confirmed) throws Exception {
         requireConfirmation(confirmed);
         return call("scenario.delete", new JSONObject().put("scenario_id", RakApiWire.uuid(id)).put("confirm", true));
     }
-    JSONObject setScenarioEnabled(String id, boolean enabled, boolean confirmed) throws Exception {
+    JSONObject disableScenario(String id, boolean confirmed) throws Exception {
         requireConfirmation(confirmed);
-        return call(enabled ? "scenario.enable" : "scenario.disable", new JSONObject().put("scenario_id", RakApiWire.uuid(id)));
+        return call("scenario.disable", new JSONObject().put("scenario_id", RakApiWire.uuid(id)));
     }
 
     private static String action(String action) {

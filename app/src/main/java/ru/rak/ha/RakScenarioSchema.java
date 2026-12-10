@@ -12,14 +12,14 @@ import java.util.Set;
 
 /** Version 1 descriptive catalog. No execution, entity IDs, or service dispatch. All writes are revalidated by HA. */
 final class RakScenarioSchema {
-    static final int LEGACY=0, DYNAMIC=1, UNSUPPORTED=-1;
+    static final int DYNAMIC=1, UNSUPPORTED=-1;
     static final int MAX_ITEMS=128, MAX_TEXT=4096;
     private static final Set<String> TYPES=new HashSet<>(Arrays.asList("string","integer","number","boolean","time","enum","multi_enum","field","field_operator","field_value"));
     final JSONObject name,conditions;
     final Map<String,JSONObject> fields=new LinkedHashMap<>(),triggers=new LinkedHashMap<>(),actions=new LinkedHashMap<>();
     final int maxScenarios,maxConditions,maxDepth;
     static int mode(JSONObject caps){
-        if(!caps.has("scenario_schema_version"))return LEGACY;
+        if(!caps.has("scenario_schema_version"))return UNSUPPORTED;
         Object v=caps.opt("scenario_schema_version");
         return v instanceof Integer&&(Integer)v==1?DYNAMIC:UNSUPPORTED;
     }

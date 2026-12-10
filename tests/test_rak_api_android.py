@@ -43,7 +43,7 @@ def encoded(qr):
 
 def main():
     server = os.environ["RAK_SERVER_VERSION"]
-    assert server in ("1.0.0", "1.0.1", "1.0.2", "1.0.3", "1.0.4", "1.0.5", "1.0.6")
+    assert server == "1.0.6"
     # await_startup explicitly refuses an already-onboarded HA.
     await_startup()
     admin = create_owner()["access_token"]
@@ -60,7 +60,7 @@ def main():
     pair = menu(admin, entry, "pair")
     permissions = ["vehicle_read", "vehicle_history", "vehicle_location", "vehicle_events", "command_start",
                    "scenario_read", "scenario_create", "scenario_delete", "scenario_control"]
-    form = submit(admin, pair, {"permissions": permissions, "trusted": True}, OPTIONS) if server == "1.0.0" else pair
+    form = pair
     qr = json.loads(next(f for f in form["data_schema"] if f["name"] == "qr")["selector"]["qr_code"]["data"])
     wrong = ec.generate_private_key(ec.SECP256R1()).public_key().public_bytes(
         serialization.Encoding.DER, serialization.PublicFormat.SubjectPublicKeyInfo)
@@ -70,14 +70,12 @@ def main():
     proof = run("pair", qr=encoded(qr))
     run("before_approval")
     assert submit(admin, form, {"code": proof["code"]}, OPTIONS)["reason"] == "pairing_complete"
-    # 1.0.0 grants selected permissions at pairing; newer versions grant all initially.
-    if server != "1.0.0":
-        phone = submit(admin, menu(admin, entry, "phones"), {"client": proof["client_id"]}, OPTIONS)
-        assert submit(admin, phone, {"permissions": permissions, "revoke": False, "confirm": True}, OPTIONS)["reason"] == "phone_saved"
+    phone = submit(admin, menu(admin, entry, "phones"), {"client": proof["client_id"]}, OPTIONS)
+    assert submit(admin, phone, {"permissions": permissions, "revoke": False, "confirm": True}, OPTIONS)["reason"] == "phone_saved"
     run("sensor_types")
     run("read", speed=0)
-    run("sensor_contract", server=server)
-    run("schema_mode", server=server)
+    run("sensor_contract")
+    run("schema_mode")
     run("routes_prepare")
     # Simulate the local route disappearing while the WSS origin remains reachable.
     subprocess.run(["adb", "reverse", "--remove", "tcp:8123"], check=True)
@@ -93,13 +91,13 @@ def main():
     run("command")
     counts = ws_call(admin, type="rak_ha_foundation_lab/press_counts")["result"]
     assert counts == {"synthetic-a:autolaunch_on": 1}
-    if server == "1.0.0":
-        grant = menu(admin, entry, "native_management")
-        assert submit(admin, grant, {"allow": True, "confirm": True}, OPTIONS)["reason"] == "native_management_granted"
     run("scenarios")
     # Inspect the actual disabled HA automation created from Android's stop spec.
     # User OR must be separate from the mandatory server-side AND; no autonomous
     # grant or actual trigger is issued by this disposable test.
+    # Grant stop only for the dynamic stop rule; never grant autonomous execution.
+    phone = submit(admin, menu(admin, entry, "phones"), {"client": proof["client_id"]}, OPTIONS)
+    assert submit(admin, phone, {"permissions": permissions + ["command_stop"], "revoke": False, "confirm": True}, OPTIONS)["reason"] == "phone_saved"
     seed = run("native_stop_seed")
     scenario_id = seed["scenario_id"]
     assert str(UUID(scenario_id)) == scenario_id
@@ -131,21 +129,20 @@ def main():
     assert submit(admin, phone, {"permissions": restricted, "revoke": False, "confirm": True}, OPTIONS)["reason"] == "phone_saved"
     run("restricted_presentation")
     assert ws_call(admin, type="rak_ha_foundation_lab/press_counts")["result"] == counts
-    if server in ("1.0.4", "1.0.5", "1.0.6"):
-        # The unmodified HA gateway permits only 30 connection starts per 60 seconds.
-        # The legacy/full suite already consumes most of that budget. Separate the
-        # additional dynamic suite by a complete admission window; no retries, no
-        # server patch, no change to the client or the assertions.
-        subprocess.run(["adb", "shell", "am", "force-stop", "ru.rak.ha"], check=True)
-        print("Isolated dynamic suite: separate gateway admission window", flush=True)
-        time.sleep(61)
-        run("dynamic_restricted")
-        phone = submit(admin, menu(admin, entry, "phones"), {"client": proof["client_id"]}, OPTIONS)
-        full = permissions + ["command_guard_on", "command_guard_off", "command_stop"]
-        assert submit(admin, phone, {"permissions": full, "revoke": False, "confirm": True}, OPTIONS)["reason"] == "phone_saved"
-        run("dynamic_wire")
-        run("dynamic_ui")
-        assert ws_call(admin, type="rak_ha_foundation_lab/press_counts")["result"] == counts
+    # The unmodified HA gateway permits only 30 connection starts per 60 seconds.
+    # The preceding suite already consumes most of that budget. Separate the
+    # additional dynamic suite by a complete admission window; no retries, no
+    # server patch, no change to the client or the assertions.
+    subprocess.run(["adb", "shell", "am", "force-stop", "ru.rak.ha"], check=True)
+    print("Isolated dynamic suite: separate gateway admission window", flush=True)
+    time.sleep(61)
+    run("dynamic_restricted")
+    phone = submit(admin, menu(admin, entry, "phones"), {"client": proof["client_id"]}, OPTIONS)
+    full = permissions + ["command_guard_on", "command_guard_off", "command_stop"]
+    assert submit(admin, phone, {"permissions": full, "revoke": False, "confirm": True}, OPTIONS)["reason"] == "phone_saved"
+    run("dynamic_wire")
+    run("dynamic_ui")
+    assert ws_call(admin, type="rak_ha_foundation_lab/press_counts")["result"] == counts
     phones = menu(admin, entry, "phones")
     phone = submit(admin, phones, {"client": proof["client_id"]}, OPTIONS)
     assert submit(admin, phone, {"permissions": [], "revoke": True, "confirm": True}, OPTIONS)["reason"] == "phone_saved"

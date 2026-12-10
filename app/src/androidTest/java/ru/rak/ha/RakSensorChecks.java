@@ -11,13 +11,12 @@ final class RakSensorChecks {
         return new JSONObject().put("value",value).put("quality",quality).put("unit",unit)
             .put("ha_observed_at","2026-01-01T10:00:00Z").put("vehicle_measured_at",JSONObject.NULL);
     }
-    static void server(android.content.Context c,String version)throws Exception{
-        boolean expanded=!"1.0.0".equals(version)&&!"1.0.1".equals(version);
+    static void server(android.content.Context c)throws Exception{
         try(RakApiSession s=RakApiSession.connect(c,RakApiProfiles.active(c))){
             JSONObject state=s.state().getJSONObject("fields"),location=s.location().getJSONObject("fields");
-            require(state.length()==(expanded?34:21)&&location.length()==7);
+            require(state.length()==34&&location.length()==7);
             require("0.0".equals(RakApiVehicle.value("speed",state.getJSONObject("speed")))||Double.parseDouble(RakApiVehicle.value("speed",state.getJSONObject("speed")))==0);
-            if(expanded){
+            {
                 require("SYNTHETIC-synthetic-a".equals(RakApiVehicle.value("serial_no",state.getJSONObject("serial_no"))));
                 require("On".equals(RakApiVehicle.value("driver_seat_heating",state.getJSONObject("driver_seat_heating"))));
                 require("Off".equals(RakApiVehicle.value("mirror_heating",state.getJSONObject("mirror_heating"))));
@@ -28,11 +27,11 @@ final class RakSensorChecks {
                 require(Double.parseDouble(RakApiVehicle.value("latitude",location.getJSONObject("latitude")))==52);
                 require("unknown".equals(RakApiVehicle.value("fuel_level",state.getJSONObject("fuel_level"))));
                 require("unknown".equals(RakApiVehicle.value("hood",state.getJSONObject("hood"))));
-            }else require(!state.has("serial_no"));
+            }
             JSONObject snapshot=s.subscribe("state");require(snapshot.getJSONObject("fields").length()==state.length());
             s.events();s.unsubscribe();
             java.time.Instant end=java.time.Instant.now();
-            if(expanded)for(String key:new String[]{"serial_no","sim_balance","driver_seat_heating","last_update"}){
+            for(String key:new String[]{"serial_no","sim_balance","driver_seat_heating","last_update"}){
                 JSONObject reply=s.history(key,end.minusSeconds(300),end);require(key.equals(reply.optString("field"))&&reply.has("points"));
             }
             s.finish();

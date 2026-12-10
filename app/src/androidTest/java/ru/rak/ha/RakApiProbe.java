@@ -191,7 +191,7 @@ public final class RakApiProbe extends Instrumentation {
             } else if ("sensor_types".equals(mode)) {
                 RakSensorChecks.run();
             } else if ("sensor_contract".equals(mode)) {
-                RakSensorChecks.server(context,args.getString("server"));
+                RakSensorChecks.server(context);
             } else if ("wrong_pin".equals(mode) || "wrong_server".equals(mode)) {
                 RakConnectionLog.clear(context);
                 boolean rejected = false;
@@ -390,13 +390,14 @@ public final class RakApiProbe extends Instrumentation {
                 RakDynamicScenarioChecks.ui(this,context);
             } else if ("schema_mode".equals(mode)) {
                 try(RakApiSession s=RakApiSession.connect(context,RakApiProfiles.active(context))){
-                    require(RakScenarioSchema.mode(s.capabilities())==(java.util.Arrays.asList("1.0.0","1.0.1","1.0.2","1.0.3").contains(args.getString("server"))?RakScenarioSchema.LEGACY:RakScenarioSchema.DYNAMIC));
+                    require(RakScenarioSchema.mode(s.capabilities())==RakScenarioSchema.DYNAMIC);
                 }
             } else if ("scenarios".equals(mode)) {
                 RakApiIdentity.Profile profile = RakApiProfiles.active(context);
                 local(profile);
                 try (RakApiSession session = RakApiSession.connect(context, profile)) {
                     require(session.capabilities().getBoolean("scenario_management_available"));
+                    RakScenarioSchema schema=session.scenarioSchema();
                     require(session.scenarios().getJSONArray("scenarios").length() == 0);
                     // No autonomous grant is issued by the harness. Even an enabled test rule cannot send.
                     JSONObject spec = new JSONObject().put("name", "Synthetic Android scenario")
@@ -404,21 +405,21 @@ public final class RakApiProbe extends Instrumentation {
                                     .put("weekdays", new JSONArray().put(0)))
                             .put("conditions", JSONObject.NULL).put("action", "start");
                     JSONObject invalid = new JSONObject(spec.toString()).put("conditions", new JSONObject()
-                            .put("field", "rpm").put("operator", "eq").put("value", 0));
+                            .put("field", "unknown_synthetic_field").put("operator", "eq").put("value", 0));
                     boolean rejected = false;
-                    try { session.createScenario(invalid, true); }
+                    try { session.createDynamic(invalid, schema, true); }
                     catch (IllegalArgumentException expected) { rejected = true; }
                     require(rejected && session.scenarios().getJSONArray("scenarios").length() == 0);
-                    JSONObject created = session.createScenario(spec, true);
+                    JSONObject created = session.createDynamic(spec, schema, true);
                     String id = created.getString("scenario_id");
                     require(!created.getBoolean("enabled"));
-                    require(session.scenario(id).getBoolean("supported"));
-                    JSONObject copied = session.copyScenario(id, "Synthetic copy", true);
+                    require(session.scenarioDynamic(id).getBoolean("supported"));
+                    JSONObject copied = session.copyDynamic(id, "Synthetic copy", schema, true);
                     String copy = copied.getString("scenario_id");
                     require(!copy.equals(id) && !copied.getBoolean("enabled"));
                     session.deleteScenario(copy, true);
-                    require(session.setScenarioEnabled(id, true, true).getBoolean("enabled"));
-                    require(!session.setScenarioEnabled(id, false, true).getBoolean("enabled"));
+                    require(session.enableDynamic(id, true).getBoolean("enabled"));
+                    require(!session.disableScenario(id, true).getBoolean("enabled"));
                     session.deleteScenario(id, true);
                     require(session.scenarios().getJSONArray("scenarios").length() == 0);
                     session.scenarioResults("");
@@ -433,10 +434,10 @@ public final class RakApiProbe extends Instrumentation {
                             .put(new JSONObject().put("field","ignition").put("operator","eq").put("value",false))
                             .put(new JSONObject().put("field","connection").put("operator","eq").put("value",true))))
                         .put("action","stop");
-                    JSONObject created=session.createScenario(spec,true);
+                    JSONObject created=session.createDynamic(spec,session.scenarioSchema(),true);
                     require(!created.getBoolean("enabled"));
                     String id=created.getString("scenario_id");
-                    require(session.scenario(id).getBoolean("supported"));
+                    require(session.scenarioDynamic(id).getBoolean("supported"));
                     result.putString("scenario_id",id);
                 }
             } else if ("native_stop_edited".equals(mode)) {
@@ -444,7 +445,7 @@ public final class RakApiProbe extends Instrumentation {
                 local(profile);
                 try(RakApiSession session=RakApiSession.connect(context,profile)){
                     String id=RakApiWire.uuid(args.getString("scenario_id"));
-                    JSONObject observed=session.scenario(id);
+                    JSONObject observed=session.scenarioDynamic(id);
                     require(observed.getBoolean("supported")&&!observed.getBoolean("enabled"));
                     JSONObject spec=observed.getJSONObject("spec");
                     require("Synthetic HA edit".equals(spec.getString("name")));
