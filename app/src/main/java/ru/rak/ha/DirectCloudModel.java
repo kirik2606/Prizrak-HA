@@ -1,0 +1,113 @@
+package ru.rak.ha;
+
+import org.json.*;
+import java.util.*;
+
+/** Typed projection of the RAK Car provider contracts. Unknown never becomes zero or off. */
+final class DirectCloudModel {
+ static final String PANDORA="pandora",STARLINE="starline",ZONT="zont";
+ static final String[] ACTIONS={"guard_on","guard_off","autolaunch_on","autolaunch_off"};
+ static final class Vehicle {
+  final String id,name;final JSONObject state;final Set<String> commands;
+  Vehicle(String id,String name,JSONObject state,Set<String> commands){
+   this.id=id;this.name=name;this.state=state;this.commands=Collections.unmodifiableSet(new HashSet<>(commands));
+  }
+ }
+ static JSONObject obj(Object... pairs)throws JSONException{JSONObject result=new JSONObject();for(int i=0;i<pairs.length;i+=2)result.put((String)pairs[i],pairs[i+1]);return result;}
+ static JSONObject object(JSONObject row,String key){JSONObject v=row.optJSONObject(key);return v==null?new JSONObject():v;}
+ static String id(Object raw){String s=raw instanceof String||raw instanceof Number?String.valueOf(raw):"";return s.matches("[1-9][0-9]{0,17}")?s:"";}
+ static String name(JSONObject row,String key,String fallback){Object raw=row.opt(key);if(!(raw instanceof String))return fallback;String s=((String)raw).trim();return s.isEmpty()||s.length()>128||s.matches("(?s).*[\\p{Cntrl}].*")?fallback:s;}
+ static Double numeric(Object raw,boolean strings){
+  if(!(raw instanceof Number)&&!(strings&&raw instanceof String&&((String)raw).matches("-?[0-9]+(?:\\.[0-9]+)?")))return null;
+  try{double v=Double.parseDouble(raw.toString());return Double.isFinite(v)?v:null;}catch(RuntimeException invalid){return null;}
+ }
+ static void number(JSONObject out,String dest,Object raw,boolean strings,double min,double max)throws JSONException{
+  Double v=numeric(raw,strings);if(v!=null&&v>=min&&v<=max)out.put(dest,v);
+ }
+ static void number(JSONObject out,String dest,JSONObject from,String field,boolean strings)throws JSONException{number(out,dest,from.opt(field),strings,-Double.MAX_VALUE,Double.MAX_VALUE);}
+ static Boolean bool(Object raw){return raw instanceof Boolean?(Boolean)raw:null;}
+ static Boolean bitBoolean(Object raw){if(raw instanceof Boolean)return (Boolean)raw;if(raw instanceof Number||raw instanceof String){String s=String.valueOf(raw);if("0".equals(s))return false;if("1".equals(s))return true;}return null;}
+ static void toggle(JSONObject out,String field,Boolean value,String on,String off)throws JSONException{if(value!=null)out.put(field,value?on:off);}
+ static void guard(JSONObject out,Boolean armed)throws JSONException{
+  if(armed!=null){toggle(out,"guard",armed,"SafeGuardOn","SafeGuardOff");toggle(out,"central_lock",armed,"Close","Open");out.put("central_lock_source","derived_from_guard");}
+ }
+ static void coords(JSONObject out,Object x,Object y,boolean strings)throws JSONException{
+  Double lat=numeric(x,strings),lon=numeric(y,strings);if(lat!=null&&lon!=null&&lat>=-90&&lat<=90&&lon>=-180&&lon<=180)out.put("geo",obj("lat",lat,"lon",lon));
+ }
+ static boolean contains(JSONArray a,String value){if(a!=null)for(int i=0;i<a.length();i++)if(value.equals(a.opt(i)))return true;return false;}
+ static boolean feature(JSONObject features,String name){Object v=features.opt(name);return Boolean.TRUE.equals(v)||v instanceof Number&&((Number)v).doubleValue()>0;}
+ static void guardCommands(Set<String> s){s.add("guard_on");s.add("guard_off");}
+ static void engineCommands(Set<String> s){s.add("autolaunch_on");s.add("autolaunch_off");}
+ static Vehicle starline(JSONObject raw,boolean owned)throws JSONException{
+  String id=id(raw.opt("device_id"));Boolean online=bitBoolean(raw.opt("status"));if(id.isEmpty()||online==null)return null;
+  JSONObject state=new JSONObject(),car=object(raw,"car_state");Set<String> commands=new HashSet<>();
+  toggle(state,"connection_state",online,"Connected","Disconnected");
+  guard(state,bool(car.opt("arm")));toggle(state,"ignition_switch",bool(car.opt("run")),"EngineOn","EngineOff");
+  toggle(state,"hood",bool(car.opt("hood")),"Open","Close");toggle(state,"trunk",bool(car.opt("trunk")),"Open","Close");
+  toggle(state,"alarm",bool(car.opt("alarm")),"On","Off");toggle(state,"parking_brake",bool(car.opt("hbrake")),"On","Off");
+  if(bool(car.opt("door"))!=null)state.put("doors",car.opt("door"));
+  number(state,"accum_voltage",raw.opt("battery"),false,0,100);number(state,"inside_temp",raw,"ctemp",false);number(state,"engine_temp",raw,"etemp",false);
+  JSONObject position=object(raw,"position");coords(state,position.opt("x"),position.opt("y"),false);
+  Double sats=numeric(position.opt("sat_qty"),false);if(sats!=null&&sats>=0)state.put("geo_ext",obj("gnss_sat_used",sats));
+  Double gsm=numeric(raw.opt("gsm_lvl"),false);if(online&&gsm!=null&&gsm>=1&&gsm<=30)state.put("gsm_level",(gsm-1)*10/29);
+  JSONObject balance=object(object(raw,"balance"),"active");Double b=numeric(balance.opt("value"),false);if(b!=null)state.put("balance",obj("value",b));
+  if(owned&&contains(raw.optJSONArray("functions"),"state")){
+   if(bool(car.opt("arm"))!=null)guardCommands(commands);
+   if(bool(car.opt("ign"))!=null)engineCommands(commands);
+  }
+  return new Vehicle(id,name(raw,"alias","Автомобиль StarLine"),state,commands);
+ }
+ static Vehicle zont(JSONObject raw,JSONObject modern)throws JSONException{
+  String id=id(raw.has("id")?raw.opt("id"):raw.opt("device_id"));if(id.isEmpty())return null;
+  JSONObject info=object(modern,"device_info");String model=name(info,"model",name(raw,"devtype","")),widget=name(info,"widget_type",name(raw,"widget_type",""));
+  if(!"ztc".equals(widget)&&!model.toUpperCase(Locale.ROOT).startsWith("ZTC-"))return null;
+  JSONObject state=new JSONObject(),io=object(raw,"io");Set<String> commands=new HashSet<>();
+  toggle(state,"connection_state",bool(modern.opt("online")),"Connected","Disconnected");
+  Object arm=io.opt("guard-state");if("enabled".equals(arm)||"disabled".equals(arm)){guard(state,"enabled".equals(arm));guardCommands(commands);}
+  toggle(state,"hood",bool(io.opt("hood")),"Open","Close");toggle(state,"trunk",bool(io.opt("trunk")),"Open","Close");
+  toggle(state,"ignition_switch",bool(io.opt("ignition-state")),"EngineOn","EngineOff");
+  for(String key:new String[]{"engine-state","doors","siren"}){Boolean value=bool(io.opt(key));if(value!=null)state.put("engine-state".equals(key)?"engine_running":key,value);}
+  if(Boolean.TRUE.equals(object(io,"auto-ignition").opt("available")))engineCommands(commands);
+  JSONArray assignments=object(raw,"temperature_conf").optJSONArray("assignments"),readings=io.optJSONArray("temperature");
+  if(assignments!=null&&readings!=null)for(int i=0;i<Math.min(assignments.length(),readings.length());i++){
+   JSONObject reading=readings.optJSONObject(i);String slot=assignments.optString(i);
+   String field="cabin".equals(slot)?"inside_temp":"engine".equals(slot)?"engine_temp":"outside".equals(slot)?"outside_temp":"";
+   if(reading!=null&&!field.isEmpty()&&"ok".equals(reading.opt("state")))number(state,field,reading,"value",false);
+  }
+  JSONObject gsm=object(io,"gsm-state");Double level=numeric(gsm.opt("level"),false);if(level!=null&&level>=0&&level<=31)state.put("gsm_level",level*10/31);
+  String operator=name(gsm,"operator","");if(!operator.isEmpty())state.put("sim_1_vendor",operator);
+  Double balance=numeric(io.opt("balance-value"),false);if(balance!=null)state.put("balance",obj("value",balance));
+  return new Vehicle(id,name(raw,"name",name(modern,"name","Автомобиль ZONT")),state,commands);
+ }
+ static Long bits(Object raw){if(!(raw instanceof Number)&&!(raw instanceof String))return null;String s=String.valueOf(raw);if(!s.matches("[0-9]{1,19}"))return null;try{return Long.parseLong(s);}catch(NumberFormatException e){return null;}}
+ static boolean bit(long n,int bit){return (n&(1L<<bit))!=0;}
+ static Vehicle pandora(JSONObject raw,JSONObject stats)throws JSONException{
+  String id=id(raw.opt("id"));if(id.isEmpty()||!"alarm".equals(raw.opt("type")))return null;
+  JSONObject state=new JSONObject();Set<String> commands=new HashSet<>();
+  if(stats!=null){
+   toggle(state,"connection_state",bitBoolean(stats.opt("online")),"Connected","Disconnected");
+   String[][] fields={{"accum_voltage","voltage"},{"inside_temp","cabin_temp"},{"outside_temp","out_temp"},{"engine_temp","engine_temp"},{"rpm","engine_rpm"},{"speed","speed"},{"route","mileage"}};
+   for(String[] pair:fields){double min=Arrays.asList("rpm","speed","route","accum_voltage").contains(pair[0])?0:-Double.MAX_VALUE;number(state,pair[0],stats.opt(pair[1]),true,min,Double.MAX_VALUE);}
+   coords(state,stats.opt("x"),stats.opt("y"),true);number(state,"fuel_percent",stats.opt("fuel"),true,0,100);
+   Long mask=bits(stats.opt("bit_state_1"));if(mask!=null){
+    guard(state,bit(mask,0));toggle(state,"alarm",bit(mask,1),"On","Off");
+    state.put("engine_running",bit(mask,2));toggle(state,"ignition_switch",bit(mask,3),"EngineOn","EngineOff");
+    String[] doors={"driver_door","front_pass_door","rear_left_door","rear_right_door","trunk","hood"};
+    for(int i=0;i<doors.length;i++)toggle(state,doors[i],bit(mask,21+i),"Open","Close");
+    guardCommands(commands);
+    JSONObject features=object(raw,"features");if(feature(features,"autostart")&&!feature(features,"no_autorun"))engineCommands(commands);
+   }
+  }
+  return new Vehicle(id,name(raw,"name","Автомобиль Pandora"),state,commands);
+ }
+ static JSONObject zontCommand(String id,String action)throws JSONException{
+  if(id(id).isEmpty()||!Arrays.asList(ACTIONS).contains(action))throw new IllegalArgumentException("Invalid command");
+  if(action.startsWith("guard_"))return obj("device_id",Long.parseLong(id),"portname","guard-state","type","string","value",action.endsWith("_on")?"enabled":"disabled");
+  return obj("device_id",Long.parseLong(id),"portname","auto-ignition","type","auto-ignition","value",obj("state",action.endsWith("_on")?"engine":"disabled"));
+ }
+ static JSONObject starlineCommand(String action)throws JSONException{
+  if(!Arrays.asList(ACTIONS).contains(action))throw new IllegalArgumentException("Invalid command");
+  String field=action.startsWith("guard_")?"arm":"ign";return obj("type",field,field,action.endsWith("_on")?1:0);
+ }
+ static int pandoraCommand(String action){switch(action){case "guard_on":return 1;case "guard_off":return 2;case "autolaunch_on":return 4;case "autolaunch_off":return 8;default:throw new IllegalArgumentException("Invalid command");}}
+}

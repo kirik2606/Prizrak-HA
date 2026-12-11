@@ -1,0 +1,167 @@
+package ru.rak.ha;
+
+import android.os.SystemClock;
+import okhttp3.*;
+import org.json.*;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.time.ZonedDateTime;
+import java.time.format.DateTimeFormatter;
+import java.util.*;
+import java.util.concurrent.TimeUnit;
+
+/** Experimental cloud API transport. One session, no redirects, no automatic command replay. */
+final class DirectCloudApi implements AutoCloseable {
+ static final String STAR_ID="https://id.starline.ru/apiV3/",STAR_API="https://developer.starline.ru/json/",ZONT_API="https://my.zont.online/api/",PANDORA_API="https://pro.p-on.ru/";
+ static final MediaType JSON=MediaType.parse("application/json");
+ static final OkHttpClient HTTP=new OkHttpClient.Builder().connectTimeout(8,TimeUnit.SECONDS).readTimeout(8,TimeUnit.SECONDS).callTimeout(10,TimeUnit.SECONDS).retryOnConnectionFailure(false).followRedirects(false).followSslRedirects(false).build();
+ static final Map<String,Long> COOLDOWN=new HashMap<>();
+ static final class Failure extends IOException {
+  final boolean auth,limited;Failure(String message,boolean auth,boolean limited){super(message);this.auth=auth;this.limited=limited;}
+ }
+ static final class Reply {
+  final Object value;final Headers headers;
+  Reply(Object value,Headers headers){this.value=value;this.headers=headers;}
+  JSONObject object()throws Failure{if(!(value instanceof JSONObject))throw new Failure("Неожиданный ответ сервиса",false,false);return (JSONObject)value;}
+  JSONArray array()throws Failure{if(!(value instanceof JSONArray))throw new Failure("Неожиданный список устройств",false,false);return (JSONArray)value;}
+ }
+ final String provider;volatile Call active;volatile boolean closed;JSONObject credentials;final Map<String,DirectCloudModel.Vehicle> vehicles=new LinkedHashMap<>();
+ DirectCloudApi(String provider,JSONObject credentials)throws JSONException{
+  if(!Arrays.asList(DirectCloudModel.PANDORA,DirectCloudModel.STARLINE,DirectCloudModel.ZONT).contains(provider))throw new IllegalArgumentException("Unknown provider");
+  this.provider=provider;this.credentials=new JSONObject(credentials.toString());
+ }
+ static long cooldown(String provider){synchronized(COOLDOWN){return Math.max(0,COOLDOWN.getOrDefault(provider,0L)-SystemClock.elapsedRealtime());}}
+ static long retryAfter(String header){try{long n=Long.parseLong(header);return Math.max(1000,Math.min(86400000L,Math.multiplyExact(n,1000)));}catch(Exception ignored){}
+  try{return Math.max(1000,Math.min(86400000L,ZonedDateTime.parse(header,DateTimeFormatter.RFC_1123_DATE_TIME).toInstant().toEpochMilli()-System.currentTimeMillis()));}catch(Exception ignored){return 3600000L;}}
+ void limit(long millis){synchronized(COOLDOWN){COOLDOWN.put(provider,Math.max(COOLDOWN.getOrDefault(provider,0L),SystemClock.elapsedRealtime()+millis));}}
+ static String digest(String algorithm,String value)throws Exception{byte[] hash=MessageDigest.getInstance(algorithm).digest(value.getBytes(StandardCharsets.UTF_8));StringBuilder out=new StringBuilder();for(byte b:hash)out.append(String.format(Locale.ROOT,"%02x",b&255));return out.toString();}
+ static String secret(JSONObject o,String key)throws Failure{Object v=o.opt(key);if(!(v instanceof String)||((String)v).isEmpty()||((String)v).length()>4096||((String)v).matches("(?s).*[\\p{Cntrl}].*"))throw new Failure("Отсутствуют данные авторизации",true,false);return (String)v;}
+ static String numericId(Object raw)throws Failure{String id=DirectCloudModel.id(raw);if(id.isEmpty())throw new Failure("Некорректный идентификатор",false,false);return id;}
+ static HttpUrl url(String base,String path,String... query)throws Failure{
+  HttpUrl root=HttpUrl.parse(base+path);if(root==null||!root.isHttps())throw new Failure("Некорректный адрес сервиса",false,false);
+  HttpUrl.Builder b=root.newBuilder();for(int i=0;i<query.length;i+=2)b.addQueryParameter(query[i],query[i+1]);return b.build();
+ }
+ static RequestBody json(JSONObject value){return RequestBody.create(JSON,value.toString());}
+ static RequestBody form(String... fields){FormBody.Builder b=new FormBody.Builder();for(int i=0;i<fields.length;i+=2)b.add(fields[i],fields[i+1]);return b.build();}
+ Reply request(HttpUrl url,RequestBody body,Map<String,String> headers)throws Exception{
+  if(closed)throw new Failure("Подключение закрыто",false,false);
+  if(cooldown(provider)>0)throw new Failure("Ограничение частоты запросов",false,true);
+  Request.Builder request=new Request.Builder().url(url).header("Accept","application/json");
+  for(Map.Entry<String,String> h:headers.entrySet())request.header(h.getKey(),h.getValue());
+  if(body!=null)request.post(body);else request.get();
+  Call call=HTTP.newCall(request.build());active=call;
+  if(closed){call.cancel();throw new Failure("Подключение закрыто",false,false);}
+  try(Response response=call.execute()){
+   int code=response.code();
+   if(code==429){limit(retryAfter(response.header("Retry-After")));throw new Failure("Сервис ограничил запросы",false,true);}
+   if(code==401||code==403)throw new Failure("Требуется повторная авторизация",true,false);
+   if(!response.isSuccessful()||response.body()==null)throw new Failure("Сервис недоступен",false,false);
+   ResponseBody preview=response.peekBody(2_000_001);byte[] bytes=preview.bytes();
+   if(bytes.length>2_000_000)throw new Failure("Слишком большой ответ сервиса",false,false);
+   Object value;
+   try{JSONTokener tokener=new JSONTokener(new String(bytes,StandardCharsets.UTF_8));value=tokener.nextValue();if(tokener.nextClean()!=0)throw new JSONException("Trailing data");}
+   catch(JSONException invalid){throw new Failure("Некорректный ответ сервиса",false,false);}
+   finally{Arrays.fill(bytes,(byte)0);}
+   return new Reply(value,response.headers());
+  }catch(Failure e){throw e;}catch(IOException e){throw new Failure("Ошибка соединения с сервисом",false,false);}
+  finally{if(active==call)active=null;}
+ }
+ JSONObject checkedStar(Reply reply)throws Failure{
+  JSONObject o=reply.object();Object raw=o.opt("code");String code=raw instanceof Number||raw instanceof String?String.valueOf(raw):"";
+  if("401".equals(code)||"403".equals(code))throw new Failure("Требуется повторная авторизация",true,false);
+  if("429".equals(code)){limit(3600000);throw new Failure("Ограничение частоты запросов",false,true);}
+  if(!"200".equals(code))throw new Failure("StarLine отклонил запрос",false,false);return o;
+ }
+ static JSONObject starDesc(JSONObject value)throws Failure{JSONObject desc=value.optJSONObject("desc");if(desc==null)throw new Failure("StarLine отклонил авторизацию",true,false);return desc;}
+ String starApplication(String appId,String appSecret)throws Exception{
+  JSONObject first=request(url(STAR_ID,"application/getCode/","appId",appId,"secret",digest("MD5",appSecret)),null,Collections.emptyMap()).object();
+  if(!"1".equals(String.valueOf(first.opt("state"))))throw new Failure("StarLine отклонил ключ приложения",true,false);
+  String code=secret(starDesc(first),"code");
+  JSONObject second=request(url(STAR_ID,"application/getToken/","appId",appId,"secret",digest("MD5",appSecret+code)),null,Collections.emptyMap()).object();
+  if(!"1".equals(String.valueOf(second.opt("state"))))throw new Failure("StarLine отклонил ключ приложения",true,false);
+  return secret(starDesc(second),"token");
+ }
+ static final class StarChallenge {
+  final String type,value,url;StarChallenge(String type,String value,String url){this.type=type;this.value=value;this.url=url;}
+ }
+ StarChallenge starLogin(String appToken,String username,String password,String sms,String sid,String captcha)throws Exception{
+  FormBody.Builder data=new FormBody.Builder().add("login",username).add("pass",digest("SHA-1",password));
+  if(sms!=null&&!sms.isEmpty())data.add("smsCode",sms);
+  if(sid!=null&&captcha!=null&&!captcha.isEmpty())data.add("captchaSid",sid).add("captchaCode",captcha);
+  JSONObject reply=request(url(STAR_ID,"user/login/","token",appToken),data.build(),Collections.emptyMap()).object(),desc=starDesc(reply);
+  if("1".equals(String.valueOf(reply.opt("state")))&&desc.opt("user_token") instanceof String)return new StarChallenge("complete",secret(desc,"user_token"),"");
+  if(desc.has("phone"))return new StarChallenge("mfa","","");
+  if(desc.opt("captchaSid") instanceof String){
+   String link=secret(desc,"captchaImg");HttpUrl captchaUrl=HttpUrl.parse(link);
+   if(captchaUrl==null||!"id.starline.ru".equals(captchaUrl.host())||!captchaUrl.encodedPath().startsWith("/apiV3/captcha/")||!captchaUrl.username().isEmpty()||!captchaUrl.password().isEmpty()||captchaUrl.fragment()!=null)throw new Failure("Неподдерживаемая CAPTCHA",true,false);
+   return new StarChallenge("captcha",secret(desc,"captchaSid"),captchaUrl.newBuilder().scheme("https").port(443).build().toString());
+  }
+  throw new Failure("StarLine отклонил авторизацию",true,false);
+ }
+ JSONObject starExchange(String slid)throws Exception{
+  HttpUrl endpoint=url(STAR_API,"v2/auth.slid");Reply reply=request(endpoint,json(DirectCloudModel.obj("slid_token",slid)),Collections.emptyMap());JSONObject data=checkedStar(reply);
+  Cookie token=null;for(Cookie cookie:Cookie.parseAll(endpoint,reply.headers))if("slnet".equals(cookie.name()))token=cookie;
+  if(token==null||token.value().isEmpty())throw new Failure("StarLine не вернул сессию",true,false);
+  long expiry=token.persistent()?token.expiresAt():System.currentTimeMillis()+4*3600000L;
+  return DirectCloudModel.obj("provider",provider,"slid",slid,"slnet",token.value(),"account",numericId(data.opt("user_id")),"expires",expiry);
+ }
+ void renewStar()throws Exception{
+  if(credentials.optLong("expires",0)>System.currentTimeMillis()+120000)return;
+  JSONObject newer=starExchange(secret(credentials,"slid"));
+  if(!secret(credentials,"account").equals(secret(newer,"account")))throw new Failure("Учётная запись изменилась",true,false);
+  credentials=newer;
+ }
+ JSONObject star(String path,JSONObject body)throws Exception{
+  renewStar();return checkedStar(request(url(STAR_API,path),body==null?null:json(body),Collections.singletonMap("Cookie","slnet="+secret(credentials,"slnet"))));
+ }
+ JSONObject zont(String path,JSONObject body)throws Exception{
+  Map<String,String> headers=new HashMap<>();headers.put("X-ZONT-Client",secret(credentials,"client_email"));headers.put("X-ZONT-Token",secret(credentials,"token"));
+  JSONObject o=request(url(ZONT_API,path),body==null?null:json(body),headers).object();
+  if(!Boolean.TRUE.equals(o.opt("ok")))throw new Failure("ZONT отклонил запрос",false,false);return o;
+ }
+ JSONObject zontToken(String user,String password,String contact)throws Exception{
+  Map<String,String> headers=new HashMap<>();headers.put("X-ZONT-Client",contact);headers.put("Authorization",Credentials.basic(user,password,StandardCharsets.UTF_8));
+  JSONObject o=request(url(ZONT_API,"get_authtoken"),json(DirectCloudModel.obj("client_name","RAK HA")),headers).object();
+  if(Boolean.FALSE.equals(o.opt("ok")))throw new Failure("ZONT отклонил авторизацию",true,false);
+  return DirectCloudModel.obj("provider",provider,"account",user,"client_email",contact,"token",secret(o,"token"));
+ }
+ JSONObject pandoraLogin(String username,String password,String ownToken)throws Exception{
+  JSONObject data=request(url(PANDORA_API,"api/users/login"),form("login",username,"password",password,"lang","ru","v","3","utc_offset","0","access_token",ownToken),Collections.emptyMap()).object();
+  return DirectCloudModel.obj("provider",provider,"account",numericId(data.opt("user_id")),"token",ownToken);
+ }
+ JSONArray pandoraDevices()throws Exception{return request(url(PANDORA_API,"api/devices","access_token",secret(credentials,"token")),null,Collections.emptyMap()).array();}
+ JSONObject pandoraUpdates()throws Exception{return request(url(PANDORA_API,"api/updates","ts","-1","access_token",secret(credentials,"token")),null,Collections.emptyMap()).object();}
+ List<DirectCloudModel.Vehicle> read()throws Exception{
+  if(!provider.equals(credentials.opt("provider")))throw new Failure("Подключение другого производителя",true,false);
+  LinkedHashMap<String,DirectCloudModel.Vehicle> result=new LinkedHashMap<>();
+  if(DirectCloudModel.STARLINE.equals(provider)){
+   JSONObject data=star("v2/user/"+numericId(credentials.opt("account"))+"/user_info",null);
+   JSONArray own=data.optJSONArray("devices"),shared=data.optJSONArray("shared_devices");
+   if(own==null||shared==null)throw new Failure("Некорректный список StarLine",false,false);
+   for(JSONArray group:new JSONArray[]{own,shared})for(int i=0;i<group.length();i++){
+    JSONObject raw=group.optJSONObject(i);if(raw==null)continue;DirectCloudModel.Vehicle v=DirectCloudModel.starline(raw,group==own);if(v!=null&&!result.containsKey(v.id))result.put(v.id,v);
+   }
+  }else if(DirectCloudModel.ZONT.equals(provider)){
+   JSONArray modern=zont("widget/v3/devices",null).optJSONArray("devices"),legacy=zont("devices",DirectCloudModel.obj("load_io",true)).optJSONArray("devices");
+   if(modern==null||legacy==null)throw new Failure("Некорректный список ZONT",false,false);
+   Map<String,JSONObject> byId=new HashMap<>();for(int i=0;i<modern.length();i++){JSONObject raw=modern.optJSONObject(i);if(raw!=null)byId.put(DirectCloudModel.id(raw.opt("id")),raw);}
+   for(int i=0;i<legacy.length();i++){JSONObject raw=legacy.optJSONObject(i);if(raw==null)continue;String id=DirectCloudModel.id(raw.has("id")?raw.opt("id"):raw.opt("device_id"));DirectCloudModel.Vehicle v=DirectCloudModel.zont(raw,byId.getOrDefault(id,new JSONObject()));if(v!=null)result.put(v.id,v);}
+  }else{
+   JSONArray devices=pandoraDevices();JSONObject stats=pandoraUpdates().optJSONObject("stats");if(stats==null)stats=new JSONObject();
+   for(int i=0;i<devices.length();i++){JSONObject raw=devices.optJSONObject(i);if(raw==null)continue;DirectCloudModel.Vehicle v=DirectCloudModel.pandora(raw,stats.optJSONObject(DirectCloudModel.id(raw.opt("id"))));if(v!=null)result.put(v.id,v);}
+  }
+  vehicles.clear();vehicles.putAll(result);return new ArrayList<>(result.values());
+ }
+ /** The selected device must have been observed in this session. Acknowledgement isn't execution. */
+ boolean send(String id,String action)throws Exception{
+  DirectCloudModel.Vehicle v=vehicles.get(id);
+  if(v==null||!v.commands.contains(action)||!"Connected".equals(v.state.opt("connection_state")))throw new Failure("Команда недоступна",false,false);
+  numericId(id);
+  if(DirectCloudModel.STARLINE.equals(provider)){star("v1/device/"+id+"/set_param",DirectCloudModel.starlineCommand(action));return true;}
+  if(DirectCloudModel.ZONT.equals(provider)){zont("set_io_port",DirectCloudModel.zontCommand(id,action));return false;}
+  JSONObject reply=request(url(PANDORA_API,"api/devices/command","access_token",secret(credentials,"token")),form("id",id,"command",String.valueOf(DirectCloudModel.pandoraCommand(action))),Collections.emptyMap()).object();
+  JSONObject actions=reply.optJSONObject("action_result");return actions!=null&&"sent".equals(actions.opt(id));
+ }
+ @Override public void close(){closed=true;Call call=active;if(call!=null)call.cancel();}
+}

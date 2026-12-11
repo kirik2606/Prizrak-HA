@@ -246,7 +246,7 @@ public final class RakApiProbe extends Instrumentation {
                 RakDiagnosticChecks.run(context);
                 diagnosticUi(context);
             } else if ("sensor_types".equals(mode)) {
-                RakSensorChecks.run();
+                RakSensorChecks.run();DirectCloudChecks.run();
             } else if ("sensor_contract".equals(mode)) {
                 RakSensorChecks.server(context,args.getString("server",""));
             } else if ("rak_car_pair".equals(mode)) {
