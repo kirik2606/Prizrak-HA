@@ -278,7 +278,7 @@ for job, end in (("build", "safety-and-lint"), ("android-api-v2", "signed-upgrad
 assert "needs: [release-needed, safety-and-lint]" in workflow
 
 # Full release gates are mandatory; no skipped-job workaround or cross-run APK reuse.
-assert "needs: [release-needed, history-secrets, safety-and-lint, android-api-v2, signed-upgrade]" in workflow
+assert "needs: [release-needed, history-secrets, safety-and-lint, dependency-review, android-api-v2, signed-upgrade]" in workflow
 assert "needs: [release-needed, safety-and-lint, history-secrets]" in workflow
 assert "needs.release-needed.outputs.publish == 'true' || needs.release-needed.outputs.scope == 'full'" in workflow
 assert "python3 tests/test_ci_scope.py" in workflow
@@ -314,6 +314,11 @@ assert "scenario.create_dynamic" not in dynamic and "call_service" not in dynami
 for obsolete in ("1.0.0", "1.0.1", "1.0.2", "1.0.3", "1.0.4", "1.0.5", "1.0.6"):
     assert "server: '" + obsolete + "'" not in workflow
 assert workflow.count("server: '2.0.0'") == 4
+assert workflow.count("server: '2.0.1rc2'") == 4
+assert "de78115662e8c65e9249064a1f259c723d2f61f9" in workflow
+assert "refs/heads/rc/dynamic-sensors-tecel" in workflow
+assert "--prerelease --latest=false" in workflow
+assert "github.event_name != 'pull_request'" in workflow
 
 # 4.7.4: offline export, route isolation and secret-free diagnostics.
 connection_log=(java/"RakConnectionLog.java").read_text()
