@@ -33,6 +33,7 @@ final class RakCarReadProbe {
             require(summary.getBoolean("read_available")&&summary.getInt("state_fields")==34,"diagnostic counters");
             s.finish();
         }
+        require(AppUpdates.prefs(c).edit().putBoolean("auto_check",false).putBoolean("auto_download",false).commit(),"disable updates");
         MainActivity a=(MainActivity)i.startActivitySync(new Intent(c,MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
         try{
             AtomicBoolean ready=new AtomicBoolean();long until=SystemClock.elapsedRealtime()+25000;
