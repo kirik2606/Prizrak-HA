@@ -56,7 +56,7 @@ final class VehicleProfiles {
   a.root.addView(a.text("Активен один автомобиль. Виджеты следуют активному профилю; перед командой проверьте название автомобиля. PIN, оформление и ограничения Tecel общие.",13,MainActivity.MUTED));
  }
  static void rename(MainActivity a){if(!allowed(a))return;String before=token(a.prefs);EditText name=new EditText(a);name.setSingleLine(true);name.setText(label(a.prefs,active(a.prefs)));a.styleField(name);new UiDialog(a).setTitle("Название автомобиля").setView(name).setNegativeButton("Отмена",null).setPositiveButton("Сохранить",(d,k)->{if(!allowed(a)||!current(a.prefs,before))return;String n=name.getText().toString().trim();if(n.isEmpty()||n.length()>80){a.notice("Введите название до 80 символов");return;}if(a.prefs.edit().putString(TITLE,n).commit())manage(a);else a.notice("Не удалось сохранить название");}).show();}
- static void add(MainActivity a){if(!allowed(a)||ids(a.prefs).size()>=LIMIT){a.notice("Достигнут лимит автомобилей");return;}
+ static void add(MainActivity a){if(!allowed(a))return;if(ids(a.prefs).size()>=LIMIT){a.notice("Достигнут лимит автомобилей");return;}
   String before=token(a.prefs);EditText name=new EditText(a);name.setSingleLine(true);name.setHint("Название автомобиля");name.setText("Автомобиль "+(ids(a.prefs).size()+1));a.styleField(name);LinearLayout form=a.vertical();form.addView(name);
   new UiDialog(a).setTitle("Новый автомобиль").setView(form).setNegativeButton("Отмена",null).setPositiveButton("Далее",(d,k)->{
    if(!allowed(a)||!current(a.prefs,before))return;String n=name.getText().toString().trim();if(n.isEmpty()||n.length()>80){a.notice("Введите название до 80 символов");return;}
@@ -74,7 +74,7 @@ final class VehicleProfiles {
    synchronized(RakApiProfiles.class){synchronized(SecureStorage.class){ok=swap(a.prefs,target,name,source);}}
    a.cloud=new CloudScreen(a);a.smsArrival.highest=-1;a.smsArrival.sender="";a.lastMainPage="";a.restorePage=a.defaultPage();VehicleWidgets.clear(a);
   }
-  if(!ok){a.notice("Не удалось сменить автомобиль");a.restoreScreen();a.startUnlocked();return;}
+  if(!ok){a.restoreScreen();a.startUnlocked();a.notice("Не удалось сменить автомобиль");return;}
   if(name!=null||!a.haConfigured()){if(OnlineSettings.direct(a.prefs))OnlineSettings.tecel(a);else a.cloud.settings();}
   else a.cloud.show();a.startUnlocked();
  }

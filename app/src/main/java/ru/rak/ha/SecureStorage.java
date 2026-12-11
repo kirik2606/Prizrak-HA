@@ -112,7 +112,7 @@ final class SecureStorage {
   SharedPreferences p=prefs(c);boolean legacy=false;
   for(Kind k:Kind.values()){
    boolean unbound=false,bound=false,unknown=false;for(String pre:VehicleProfiles.credentialPrefixes(p)){if(!p.contains(pre+k.cipher)&&!p.contains(pre+k.iv))continue;String value=p.getString(pre+k.cipher,"");if(!modern(value)){legacy=true;unknown=true;}else if(bound(value))bound=true;else unbound=true;}
-   if(!unknown){if(!unbound)try{store().deleteEntry(k.alias(false));}catch(Exception ignored){}if(!bound)try{store().deleteEntry(k.alias(true));}catch(Exception ignored){}}
+   if(!unknown&&(unbound||bound)){if(!unbound)try{store().deleteEntry(k.alias(false));}catch(Exception ignored){}if(!bound)try{store().deleteEntry(k.alias(true));}catch(Exception ignored){}}
   }
   if(!legacy)try{store().deleteEntry(LEGACY);}catch(Exception ignored){}
  }
