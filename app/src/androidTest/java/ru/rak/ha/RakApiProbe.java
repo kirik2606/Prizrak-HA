@@ -248,7 +248,7 @@ public final class RakApiProbe extends Instrumentation {
             } else if ("sensor_types".equals(mode)) {
                 RakSensorChecks.run();
             } else if ("sensor_contract".equals(mode)) {
-                RakSensorChecks.server(context);
+                RakSensorChecks.server(context,args.getString("server",""));
             } else if ("reject_old_qr".equals(mode)) {
                 boolean rejected=false;try{invitation();}catch(IllegalArgumentException expected){rejected=true;}
                 require(rejected&&!RakApiProfiles.configured(SecureStorage.prefs(context)));
