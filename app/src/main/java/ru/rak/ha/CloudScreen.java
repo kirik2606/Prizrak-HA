@@ -251,7 +251,7 @@ final class CloudScreen {
  void tecelEntity(String domain,String device,String key)throws JSONException{String id=tecelId(domain,device,key);entities.put(id,obj("entity_id",id,"unique_id","tecel_"+device+"_"+key,"device_id",device,"platform","prizrak"));}
  String tecelTimestamp(){tecelClock=Math.max(System.currentTimeMillis(),tecelClock+1);java.text.SimpleDateFormat f=new java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'",Locale.US);f.setTimeZone(TimeZone.getTimeZone("UTC"));return f.format(new Date(tecelClock));}
  void tecelState(String domain,String device,String key,String value,String unit,String stamp)throws JSONException{String id=tecelId(domain,device,key);JSONObject old=states.get(id);String changed=old!=null&&value.equals(old.optString("state"))?old.optString("last_changed",stamp):stamp;JSONObject attrs=obj("unit_of_measurement",unit);states.put(id,obj("entity_id",id,"state",value,"attributes",attrs,"last_changed",changed,"last_updated",stamp));}
- void updateTecelExtras(String device,JSONObject full,JSONObject patch,Map<String,Long> fields,long now)throws JSONException{
+ void updateTecelExtras(String device,JSONObject full,JSONObject patch,Map<String,Long> fields,long now)throws Exception{
   TecelTelemetry.clearAbsentSim2(full);
   for(TecelTelemetry.Definition d:TecelTelemetry.DEFINITIONS){
    String id=d.id(device);
@@ -530,13 +530,13 @@ final class CloudScreen {
  boolean dashboardGroupExpanded(int group){return p.getBoolean(groupPreference(group),true);}
  final HashMap<Integer,View> dashboardHeaders=new HashMap<>();
  final HashMap<Integer,LinearLayout> dashboardGroups=new HashMap<>();
- LinearLayout addDashboardGroup(int group,int count,String[] representative,int margin){
+ LinearLayout addDashboardGroup(int group,int count,int margin){
   String key=groupPreference(group),title=DASHBOARD_GROUPS[group];
   LinearLayout header=new LinearLayout(a);header.setGravity(Gravity.CENTER_VERTICAL);
   header.setMinimumHeight(a.dp(48));header.setPadding(a.dp(12),a.dp(8),a.dp(12),a.dp(8));
   header.setBackground(a.panel(MainActivity.PANEL,DesignTokens.CARD));
   LinearLayout.LayoutParams hp=new LinearLayout.LayoutParams(-1,-2);hp.setMargins(margin,a.dp(DesignTokens.GAP),margin,margin);data.addView(header,hp);
-  ImageView icon=new ImageView(a);icon.setImageResource(metricIcon(representative));icon.setColorFilter(MainActivity.ACCENT);
+  ImageView icon=new ImageView(a);icon.setImageResource(new int[]{R.drawable.ic_map_pin,R.drawable.ic_lock,R.drawable.ic_heat,R.drawable.ic_gauge,R.drawable.ic_temperature,R.drawable.ic_signal,R.drawable.ic_satellite,R.drawable.ic_nav_inbox,R.drawable.ic_gauge}[group]);icon.setColorFilter(MainActivity.ACCENT);
   header.addView(icon,new LinearLayout.LayoutParams(a.dp(20),a.dp(20)));
   TextView label=a.text(title,15,MainActivity.TEXT);label.setTypeface(null,Typeface.BOLD);label.setPadding(a.dp(10),0,a.dp(6),0);
   header.addView(label,new LinearLayout.LayoutParams(0,-2,1));
@@ -569,7 +569,7 @@ final class CloudScreen {
    if(count==0)continue;
    for(JSONObject e:ss){String[] m=metric(e);if(sensorGroup(e)!=group)continue;
     String id=e.optString("entity_id");JSONObject s=displayState(id);String value=dashboardValue(e,s,m);boolean muted=displayStale(id)||"—".equals(value);
-    if(n==0)body=addDashboardGroup(group,count,m,cardMargin);
+    if(n==0)body=addDashboardGroup(group,count,cardMargin);
     if(n%columns==0){row=new LinearLayout(a);row.setBaselineAligned(false);body.addView(row);}LinearLayout card=a.vertical();GradientDrawable bg=new GradientDrawable();bg.setColor(MainActivity.PANEL);bg.setCornerRadius(a.dp(DesignTokens.CARD));card.setBackground(bg);card.setPadding(a.dp(9),a.dp(5),a.dp(9),a.dp(5));card.setMinimumHeight(a.dp(70));
     ImageView im=new ImageView(a);im.setImageResource(metricIcon(m));im.setColorFilter(muted?MainActivity.MUTED:MainActivity.ACCENT);card.addView(im,new LinearLayout.LayoutParams(a.dp(18),a.dp(18)));TextView val=a.text(value,19,muted?MainActivity.MUTED:MainActivity.TEXT);val.setTypeface(null,Typeface.BOLD);card.addView(val);animateMetric(val,"all:"+id,muted);TextView title=a.text(dashboardLabel(e,s,m),12,MainActivity.MUTED);card.addView(title);dashboardRows.put(id,val);dashboardLabels.put(id,title);dashboardIcons.put(id,im);LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-2,1);lp.setMargins(cardMargin,cardMargin,cardMargin,cardMargin);row.addView(card,lp);if(HistoryScreen.sensorAllowed(this)&&!RakSensorCatalog.extra(id))card.setOnClickListener(v->HistoryScreen.sensor(this,id));n++;
    }if(n%columns!=0)for(int i=n%columns;i<columns;i++){LinearLayout.LayoutParams filler=new LinearLayout.LayoutParams(0,1,1);int margin=a.dp(DesignTokens.CARD_MARGIN);filler.setMargins(margin,0,margin,0);row.addView(new View(a),filler);}
