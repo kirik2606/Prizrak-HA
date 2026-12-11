@@ -4,10 +4,10 @@ import org.json.JSONObject;
 
 /** One foreground session tied to profile, provider, vehicle and cloud generation. */
 final class ExternalCloudSession implements AutoCloseable {
- final CloudScreen c;final DirectCloudApi api;final String profile,provider,device;final int generation;
+ final CloudScreen c;final DirectCloudApi api;final String profile,provider,device,cipher,iv;final int generation;
  volatile boolean closed,busy;long lastRead;final Runnable poll=this::refresh;
- ExternalCloudSession(CloudScreen c)throws Exception{this.c=c;profile=VehicleProfiles.token(c.p);provider=OnlineSettings.source(c.p);device=c.selected;generation=c.gen;api=new DirectCloudApi(provider,new JSONObject(SecureStorage.readText(c.a,SecureStorage.Kind.EXTERNAL)));}
- boolean current(){return !closed&&c.active&&c.gen==generation&&VehicleProfiles.current(c.p,profile)&&provider.equals(OnlineSettings.source(c.p))&&device.equals(c.selected);}
+ ExternalCloudSession(CloudScreen c)throws Exception{this.c=c;profile=VehicleProfiles.token(c.p);provider=OnlineSettings.source(c.p);device=c.selected;generation=c.gen;cipher=c.p.getString("external_cipher","");iv=c.p.getString("external_iv","");api=new DirectCloudApi(provider,new JSONObject(SecureStorage.readText(c.a,SecureStorage.Kind.EXTERNAL,cipher,iv)));}
+ boolean current(){return !closed&&c.active&&c.gen==generation&&VehicleProfiles.current(c.p,profile)&&provider.equals(OnlineSettings.source(c.p))&&device.equals(c.selected)&&device.equals(c.p.getString("cloud_device",""))&&cipher.equals(c.p.getString("external_cipher",""))&&iv.equals(c.p.getString("external_iv",""));}
  void schedule(long delay){c.ui.removeCallbacks(poll);if(current())c.ui.postDelayed(poll,Math.max(delay,DirectCloudApi.cooldown(provider)));}
  void refresh(){if(!current()||busy)return;long wait=Math.max(DirectCloudApi.cooldown(provider),lastRead+10000-SystemClock.elapsedRealtime());if(wait>0){schedule(wait);return;}read(false);}
  void read(boolean confirming){if(!current()||busy)return;busy=true;lastRead=SystemClock.elapsedRealtime();new Thread(()->{
@@ -16,7 +16,7 @@ final class ExternalCloudSession implements AutoCloseable {
  },"external-read").start();}
  void next(boolean confirming){if(!current())return;c.ui.removeCallbacks(poll);if(confirming&&c.pendingAction!=null&&SystemClock.elapsedRealtime()+5000<c.pendingAction.deadline){c.ui.postDelayed(()->read(true),5000);return;}schedule("zont".equals(provider)?300000:120000);}
  void command(String id,String key){if(!current()||busy||!device.equals(id)||DirectCloudApi.cooldown(provider)>0){c.endAction(false,"Команда не отправлена","Подключение занято");return;}busy=true;c.ui.removeCallbacks(poll);
-  new Thread(()->{try{if(!current())return;api.send(id,key);}catch(Exception ignored){/* Delivery is uncertain; never resend. */}finally{c.ui.post(()->{busy=false;if(!current())return;if(c.pendingAction!=null&&SystemClock.elapsedRealtime()+5000<c.pendingAction.deadline)c.ui.postDelayed(()->read(true),5000);else schedule(120000);});}},"external-command").start();
+  new Thread(()->{try{if(!current()||!LegalScreen.accepted(c.p)||SecureStorage.deviceLocked(c.a))return;api.send(id,key);}catch(Exception ignored){/* Delivery is uncertain; never resend. */}finally{c.ui.post(()->{busy=false;if(!current())return;if(c.pendingAction!=null&&SystemClock.elapsedRealtime()+5000<c.pendingAction.deadline)c.ui.postDelayed(()->read(true),5000);else schedule(120000);});}},"external-command").start();
  }
  @Override public void close(){closed=true;c.ui.removeCallbacks(poll);api.close();}
 }

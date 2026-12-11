@@ -22,7 +22,9 @@ for f in (root / ".github/workflows").glob("*.yml"):
     for ref in re.findall(r"uses:\s*[^\s@]+@([^\s#]+)", f.read_text()):
         assert re.fullmatch(r"[a-f0-9]{40}", ref), (f.name, ref)
 online = (java / "OnlineSettings.java").read_text()
-assert "confirmTecel(a,()->switchSourceNow(a,true))" in online
+assert 'confirmTecel(a,()->switchSourceNow(a,"tecel"))' in online
+assert 'OnlineSettings.external(settings)||DemoSession.enabled(c)' in (java / "WidgetCommand.java").read_text()
+assert "SecureStorage.Kind.EXTERNAL" in (java / "ExternalSettings.java").read_text()
 assert "confirmTecel(a,()->tecel(a))" in online
 assert "https://tecel.ru/terms.html" in online and "https://tecel.ru/privacy.html" in online
 assert 'SmsAddress.selection(aliases.length),aliases,"date DESC"' in (java / "MainActivity.java").read_text()
