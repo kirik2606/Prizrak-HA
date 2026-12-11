@@ -173,6 +173,17 @@ final class RakPresentationProbe {
                 require(c.dashboardRows.containsKey(extra)&&"42 %".equals(c.dashboardRows.get(extra).getText().toString()),"dynamic numeric row");
                 require(c.dashboardRows.containsKey(code)&&"0001".equals(c.dashboardRows.get(code).getText().toString()),"dynamic text row");
                 require(c.dashboardGroup(c.metric(c.entities.get(extra)))==7,"other sensors category");
+                android.view.View groupHeader=c.dashboardHeaders.get(7);
+                require(groupHeader!=null&&c.dashboardGroups.get(7).getVisibility()==android.view.View.VISIBLE,"initial category");
+                groupHeader.performClick();
+                require(c.dashboardGroups.get(7).getVisibility()==android.view.View.GONE&&!c.dashboardGroupExpanded(7),"category collapse");
+                c.renderDashboard();
+                require(c.dashboardHeaders.get(7)==groupHeader&&c.dashboardGroups.get(7).getVisibility()==android.view.View.GONE,"category retained on update");
+                c.dashboardLayout="";c.renderDashboard();
+                require(c.dashboardGroups.get(7).getVisibility()==android.view.View.GONE,"category retained on rebuild");
+                c.dashboardHeaders.get(7).performClick();
+                require(c.dashboardGroups.get(7).getVisibility()==android.view.View.VISIBLE&&c.dashboardGroupExpanded(7),"category reopen");
+                c.p.edit().remove(c.groupPreference(7)).commit();
                 require(!c.snapshot.entities.containsKey(extra)&&!c.snapshot.values.containsKey(code),"extras not persisted");
                 c.p.edit().putStringSet(c.visibilityPref(),new java.util.HashSet<>(Collections.singleton(extra))).commit();
                 c.renderDashboard();
