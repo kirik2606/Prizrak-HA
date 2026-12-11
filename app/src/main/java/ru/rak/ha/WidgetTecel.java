@@ -71,7 +71,7 @@ final class WidgetTecel implements TecelClient.Listener {
   finish("Автомобиль не найден в Tecel",false);
  }
  long fieldAt(String key){Long at=fieldTimes.get(key);return at==null?0:at;}
- boolean fresh(String key){long at=fieldAt(key);return VehicleSafety.fresh(at,SystemClock.elapsedRealtime())&&("connection".equals(key)||at>=fieldAt("@connection"));}
+ boolean fresh(String key){long at=fieldAt(key);return VehicleSafety.fresh(at,SystemClock.elapsedRealtime());}
  long[] criticalTimes(){long now=SystemClock.elapsedRealtime(),wall=System.currentTimeMillis();return new long[]{fresh("guard")?VehicleSafety.wallTime(fieldAt("guard"),now,wall):0,fresh("rpm")?VehicleSafety.wallTime(fieldAt("rpm"),now,wall):0,fresh("connection")?VehicleSafety.wallTime(fieldAt("connection"),now,wall):0};}
  String value(String key){
   if(!fresh(key))return "unknown";

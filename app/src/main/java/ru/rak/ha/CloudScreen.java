@@ -305,7 +305,7 @@ final class CloudScreen {
   });tecel.start();
  }
  long fieldAt(String device,String key){HashMap<String,Long> fields=tecelFields.get(device);Long at=fields==null?null:fields.get(key);return at==null?0:at;}
- boolean fieldFresh(String key){long at=fieldAt(selected,key);return VehicleSafety.fresh(at,SystemClock.elapsedRealtime())&&("connection".equals(key)||at>=fieldAt(selected,"@connection"));}
+ boolean fieldFresh(String key){long at=fieldAt(selected,key);return VehicleSafety.fresh(at,SystemClock.elapsedRealtime());}
  String tecelFreshnessSignature(){StringBuilder signature=new StringBuilder(selected);Map<String,Long> fields=tecelFields.get(selected);if(fields!=null)for(String key:new TreeSet<>(fields.keySet()))signature.append(':').append(key).append('=').append(fieldFresh(key));return signature.toString();}
  long[] criticalTimes(){long now=SystemClock.elapsedRealtime(),wall=System.currentTimeMillis();return new long[]{fieldFresh("guard")?VehicleSafety.wallTime(fieldAt(selected,"guard"),now,wall):0,fieldFresh("rpm")?VehicleSafety.wallTime(fieldAt(selected,"rpm"),now,wall):0,fieldFresh("connection")?VehicleSafety.wallTime(fieldAt(selected,"connection"),now,wall):0};}
  boolean tecelFresh(){return a.demo()||fieldFresh("connection");}

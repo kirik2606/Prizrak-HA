@@ -26,9 +26,10 @@ final class RakCarReadProbe {
             require(RakApiVehicle.available(caps,"vehicle_data_available")&&RakSensorCatalog.enabled(caps),"RAK Car read grant");
             require(!RakApiVehicle.available(caps,"commands_available"),"read only");
             JSONObject reply=s.stateExtended(),fields=reply.getJSONObject("fields"),battery=fields.getJSONObject("battery_voltage");
-            require(stale?battery.isNull("value")&&"unavailable".equals(battery.optString("quality"))&&battery.getDouble("last_known_value")==13.1:battery.getDouble("value")==13.1&&"unverified".equals(battery.optString("quality"))&&!battery.has("last_known_value"),"RAK Car battery wire");
-            require(stale?"unknown".equals(RakApiVehicle.value("battery_voltage",battery)):Double.parseDouble(RakApiVehicle.value("battery_voltage",battery))==13.1,"RAK Car Android decode");
-            if(!stale)require(RakSensorCatalog.parse(reply).stream().anyMatch(x->x.id.equals("sensor.rak_extra_future_metric")&&Double.parseDouble(x.value)==42),"live dynamic catalog");
+            require(battery.getDouble("value")==13.1&&"unverified".equals(battery.optString("quality"))&&!battery.has("last_known_value"),"RAK Car battery retained after 24h");
+            require(Double.parseDouble(RakApiVehicle.value("battery_voltage",battery))==13.1,"RAK Car Android decode");
+            require("on".equals(RakApiVehicle.value("connection",fields.optJSONObject("connection"))),"known connection retained");
+            require(RakSensorCatalog.parse(reply).stream().anyMatch(x->x.id.equals("sensor.rak_extra_future_metric")&&Double.parseDouble(x.value)==42),"live dynamic catalog");
             JSONObject summary=RakTelemetrySummary.of(caps,fields,new JSONObject(),reply);
             require(summary.getBoolean("read_available")&&summary.getInt("state_fields")==34,"diagnostic counters");
             s.finish();
@@ -41,10 +42,10 @@ final class RakCarReadProbe {
             require(ready.get(),"RAK Car dashboard ready");
             ui(()->{
                 CloudScreen cloud=a.cloud;cloud.render();String value=cloud.stateOf("sensor","battery_voltage");
-                require(stale?"unknown".equals(value):Double.parseDouble(value)==13.1,"RAK Car live model");
+                require(Double.parseDouble(value)==13.1,"RAK Car live model");
                 String slot=cloud.slotValue("battery_voltage",true);
                 require(slot.contains("13,1")||slot.contains("13.1"),"RAK Car visible battery");
-                require(!stale||cloud.displayStale(RakApiVehicle.id("battery_voltage")),"last-known clearly stale");
+                require(!cloud.displayStale(RakApiVehicle.id("battery_voltage"))&&"on".equals(cloud.stateOf("binary_sensor","connection")),"no age-only stale UI");
                 require(cloud.command("autolaunch_on")==null&&!cloud.usableCommand(2),"read only dashboard");
                 if(!stale){cloud.renderDashboard();require(cloud.dashboardRows.containsKey("sensor.rak_extra_future_metric"),"real extra row");}
             });

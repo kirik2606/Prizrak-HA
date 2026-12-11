@@ -84,7 +84,32 @@
         "37.0"
       ],
       "previous_apk": "5.2.1",
-      "backward_compatibility": "Only candidate rc4 with separate last_known_value; RAK Car 1.0.0 synthetic contract, pending full CI and actual device check #23",
+      "backward_compatibility": "CI 48772643893 passed; owner reported field expiry and command usability regression on real car #23",
+      "rak_car": [
+        {
+          "version": "1.0.0",
+          "revision": "b3edfbcf685eb258b5cb1e7b96e8f07ffcc2efcf",
+          "verification": "synthetic public entity contract; live cloud not exercised"
+        }
+      ]
+    },
+    "5.2.3": {
+      "version_code": 101,
+      "channel": "prerelease",
+      "integration": [
+        {
+          "version": "2.0.1rc5",
+          "revision": "0aeae49bfb0dd529ce51d83fd5ad95f98333f933"
+        }
+      ],
+      "android_api": [
+        "29",
+        "35",
+        "36",
+        "37.0"
+      ],
+      "previous_apk": "5.2.2",
+      "backward_compatibility": "Owner-approved current stack only; no age expiry of known source values; pending CI",
       "rak_car": [
         {
           "version": "1.0.0",

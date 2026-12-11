@@ -145,7 +145,7 @@ def await_ha_ready(admin):
 def main():
     global local_origin, alternate_origin, unavailable_origin, changed_ip_origin
     server = os.environ["RAK_SERVER_VERSION"]
-    assert server == "2.0.1rc4"
+    assert server == "2.0.1rc5"
     # Ledger must be newly created and empty before any synthetic operation.
     assert_press_counts({}, "initial")
     # await_startup explicitly refuses an already-onboarded HA.
@@ -334,9 +334,11 @@ def main():
         expect("POST", fixture_path, 200, token=admin, body={"state": row["state"], "attributes": {**row["attributes"], "quality": "unverified", "last_known": False, "field_observed_at": datetime.now(timezone.utc).isoformat()}})
     run("rak_car_fresh")
     subprocess.run(["adb", "shell", "am", "force-stop", "ru.rak.ha"], check=True)
-    path = "/api/states/sensor.rak_car_rak_only_battery_voltage"
-    old = expect("GET", path, 200, token=admin)
-    expect("POST", path, 200, token=admin, body={"state": old["state"], "attributes": {**old["attributes"], "quality": "stale", "last_known": True, "field_observed_at": (datetime.now(timezone.utc)-timedelta(seconds=150)).isoformat()}})
+    # Simulate a long parked car and aged connection/command fields.
+    for domain, key in (("sensor", "battery_voltage"), ("sensor", "future_metric"), ("sensor", "speed"), ("sensor", "rpm"), ("binary_sensor", "connection"), ("binary_sensor", "guard")):
+        path = f"/api/states/{domain}.rak_car_rak_only_{key}"
+        old = expect("GET", path, 200, token=admin)
+        expect("POST", path, 200, token=admin, body={"state": old["state"], "attributes": {**old["attributes"], "quality": "stale", "last_known": True, "field_observed_at": (datetime.now(timezone.utc)-timedelta(hours=24)).isoformat()}})
     run("rak_car_stale")
     assert_press_counts(counts, "rak_car_read_only")
 
