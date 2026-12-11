@@ -312,7 +312,14 @@ def main():
     flow = start(admin, "rak_ha")
     choice = next(row for row in selection(flow) if row["label"] == "rak-only · RAK Car Integration")
     assert submit(admin, flow, {"vehicle": choice["value"], "external_url": ""})["type"] == "create_entry"
-    entry_car = next(e["entry_id"] for e in loaded(admin, "rak_ha") if e["entry_id"] != entry)
+    for _ in range(60):
+        car_entries = [e for e in loaded(admin, "rak_ha") if e["entry_id"] != entry]
+        if car_entries:
+            entry_car = car_entries[0]["entry_id"]
+            break
+        time.sleep(0.5)
+    else:
+        raise AssertionError("RAK Car gateway entry did not load")
     form_car = menu(admin, entry_car, "pair")
     qr_car = json.loads(next(f for f in form_car["data_schema"] if f["name"] == "qr")["selector"]["qr_code"]["data"])
     proof_car = run("rak_car_pair", qr=encoded(qr_car))
@@ -321,8 +328,8 @@ def main():
     assert submit(admin, phone_car, {"permissions": ["vehicle_read", "vehicle_location"], "revoke": False, "confirm": True}, OPTIONS)["reason"] == "phone_saved"
     from datetime import datetime, timedelta, timezone
     # Refresh the synthetic per-field timestamps just before reading; never age by HA poll time.
-    for key in ("battery_voltage", "future_metric", "speed", "rpm"):
-        fixture_path = "/api/states/sensor.rak_car_rak_only_" + key
+    for domain, key in (("sensor", "battery_voltage"), ("sensor", "future_metric"), ("sensor", "speed"), ("sensor", "rpm"), ("binary_sensor", "connection")):
+        fixture_path = f"/api/states/{domain}.rak_car_rak_only_{key}"
         row = expect("GET", fixture_path, 200, token=admin)
         expect("POST", fixture_path, 200, token=admin, body={"state": row["state"], "attributes": {**row["attributes"], "quality": "unverified", "last_known": False, "field_observed_at": datetime.now(timezone.utc).isoformat()}})
     run("rak_car_fresh")
