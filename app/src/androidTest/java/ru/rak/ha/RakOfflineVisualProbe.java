@@ -14,10 +14,25 @@ final class RakOfflineVisualProbe {
     final Context context;
     RakOfflineVisualProbe(Instrumentation i, Context c){instrumentation=i;context=c;}
     static void require(boolean value){if(!value)throw new AssertionError("Offline visual assertion");}
-    void ui(Runnable check){
+    // Bounded method-only stack before the input watchdog fires.
+    void ui(Runnable check){ui("readiness",check);}
+    void ui(String stage,Runnable check){
         AtomicReference<Throwable> error=new AtomicReference<>();
-        instrumentation.runOnMainSync(()->{try{check.run();}catch(Throwable failure){error.set(failure);}});
-        if(error.get()!=null)throw new AssertionError("Offline UI",error.get());
+        AtomicBoolean finished=new AtomicBoolean();
+        Thread main=android.os.Looper.getMainLooper().getThread();
+        Thread watchdog=new Thread(()->{
+            try{Thread.sleep(3000);}catch(InterruptedException ignored){return;}
+            if(!finished.get()){
+                android.util.Log.w("RakOfflineVisual","Slow UI stage: "+stage);
+                StackTraceElement[] frames=main.getStackTrace();
+                for(int n=0;n<Math.min(24,frames.length);n++)
+                    android.util.Log.w("RakOfflineVisual",frames[n].getClassName()+"."+frames[n].getMethodName()+":"+frames[n].getLineNumber());
+            }
+        },"offline-visual-watchdog");
+        watchdog.setDaemon(true);watchdog.start();
+        try{instrumentation.runOnMainSync(()->{try{check.run();}catch(Throwable failure){error.set(failure);}});}
+        finally{finished.set(true);watchdog.interrupt();}
+        if(error.get()!=null)throw new AssertionError("Offline UI: "+stage,error.get());
     }
     void safeFrame(MainActivity a){
         if(android.os.Build.VERSION.SDK_INT<35)return;
@@ -46,18 +61,21 @@ final class RakOfflineVisualProbe {
             }
             require(ready.get());
             instrumentation.waitForIdleSync();
-            ui(()->{
+            ui("dashboard",()->{
                 safeFrame(a);
                 a.cloud.render();
                 require("cloud".equals(a.page)&&a.cloud.diagram!=null&&a.cloud.actions!=null);
                 require(a.serviceButton!=null&&a.serviceButton.getVisibility()==View.VISIBLE);
                 require(a.scenarioButton!=null&&a.scenarioButton.getVisibility()==View.GONE);
+            });
+            instrumentation.waitForIdleSync();
+            ui("settings",()->{
                 a.settings();
                 require("settings".equals(a.page)&&a.root.getChildCount()>0);
             });
             instrumentation.waitForIdleSync();
             ui(()->safeFrame(a));
-            ui(()->{
+            ui("return-dashboard",()->{
                 a.cloud.show();
                 require("cloud".equals(a.page)&&a.cloud.diagram!=null);
             });
