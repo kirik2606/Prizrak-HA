@@ -37,7 +37,30 @@ final class RakSensorChecks {
             s.finish();
         }
     }
+    static JSONObject catalogRow(String key,String kind,Object value,Object unit)throws Exception{
+        return field(value,"unverified",unit).put("id",key).put("name","Synthetic "+key).put("kind",kind).put("category","other");
+    }
+    static void catalogChecks()throws Exception{
+        org.json.JSONArray rows=new org.json.JSONArray();
+        rows.put(catalogRow("future_metric","number",42,"%"));
+        rows.put(catalogRow("fault_code","text","0001",JSONObject.NULL));
+        rows.put(catalogRow("stale_metric","number",99,JSONObject.NULL).put("quality","unavailable"));
+        rows.put(catalogRow("speed","number",50,JSONObject.NULL));
+        rows.put(catalogRow("bad/key","text","bad",JSONObject.NULL));
+        rows.put(catalogRow("duplicate","number",1,JSONObject.NULL));
+        rows.put(catalogRow("duplicate","number",2,JSONObject.NULL));
+        JSONObject response=new JSONObject().put("sensor_catalog_version",1).put("sensors",rows);
+        java.util.ArrayList<RakSensorCatalog.Sensor> result=RakSensorCatalog.parse(response);
+        require(result.size()==3);
+        require(result.get(0).id.equals("sensor.rak_extra_future_metric")&&result.get(0).value.equals("42")&&result.get(0).unit.equals("%"));
+        require(result.get(1).value.equals("0001")&&result.get(1).kind.equals("text"));
+        require(result.get(2).value.equals("unknown"));
+        require(!RakApiVehicle.knownField("future_metric")&&RakSensorCatalog.extra(result.get(0).id));
+        require(RakSensorCatalog.parse(new JSONObject()).isEmpty());
+        require(!RakSensorCatalog.enabled(new JSONObject())&&RakSensorCatalog.enabled(response));
+    }
     static void run()throws Exception{
+        catalogChecks();
         require(RakApiVehicle.STATE.length==34&&RakApiVehicle.LOCATION.length==7);
         HashSet<String> fields=new HashSet<>(Arrays.asList(RakApiVehicle.STATE));fields.addAll(Arrays.asList(RakApiVehicle.LOCATION));require(fields.size()==41);
         for(String key:fields){

@@ -190,6 +190,9 @@ final class CloudScreen {
   catch(Exception e){rakFailure("Проверьте настройки RAK HA",true,false);}
  }
  void rakSnapshot(JSONObject caps,JSONObject state,JSONObject location,boolean external,long received,boolean full){
+  rakSnapshot(caps,state,location,Collections.emptyList(),external,received,full);
+ }
+ void rakSnapshot(JSONObject caps,JSONObject state,JSONObject location,java.util.List<RakSensorCatalog.Sensor> extras,boolean external,long received,boolean full){
   if(!active||a.gate==null||a.gate.locked||OnlineSettings.direct(p))return;
   try{
    boolean permissionsChanged=!rakCaps.toString().equals(caps.toString());
@@ -199,6 +202,10 @@ final class CloudScreen {
    devices.put(selected,obj("id",selected,"name","Автомобиль"));
    if(RakApiVehicle.available(caps,"vehicle_data_available"))for(String key:RakApiVehicle.STATE)if(state.has(key))rakField(key,state.optJSONObject(key));
    if(RakApiVehicle.available(caps,"location_available"))for(String key:RakApiVehicle.LOCATION)if(location.has(key))rakField(key,location.optJSONObject(key));
+   if(RakApiVehicle.available(caps,"vehicle_data_available")&&RakSensorCatalog.enabled(caps))for(RakSensorCatalog.Sensor sensor:extras){
+    entities.put(sensor.id,obj("entity_id",sensor.id,"unique_id",sensor.id,"device_id",selected,"platform","rak_v1","name",sensor.name,"catalog_kind",sensor.kind));
+    states.put(sensor.id,sensor.presentation());
+   }
    // These are view-model keys only; the server receives logical action names, never button/entity IDs.
    for(String key:KEYS)if(RakApiVehicle.permittedCommand(caps,RakApiVehicle.action(key))){
     String id="button.rak_v1_"+key;entities.put(id,obj("entity_id",id,"unique_id",id,"device_id",selected,"platform","rak_v1"));states.put(id,obj("entity_id",id,"state","available"));
@@ -335,16 +342,17 @@ final class CloudScreen {
   ArrayList<String> ids=new ArrayList<>(),labels=new ArrayList<>();
   for(String key:RakApiVehicle.STATE)ids.add(RakApiVehicle.id(key));
   for(String key:RakApiVehicle.LOCATION)ids.add(RakApiVehicle.id(key));
+  ArrayList<String> extraIds=new ArrayList<>();for(JSONObject e:entities.values())if(belongs(e)&&RakSensorCatalog.extra(e.optString("entity_id")))extraIds.add(e.optString("entity_id"));Collections.sort(extraIds);ids.addAll(extraIds);
   boolean[] checked=new boolean[ids.size()+1];labels.add("Скрывать датчики без текущих показаний");checked[0]=p.getBoolean(pref+":hide_missing",false);
-  for(int i=0;i<ids.size();i++){String id=ids.get(i),key=RakApiVehicle.field(id);String[] spec=metricSpec(key);
+  for(int i=0;i<ids.size();i++){String id=ids.get(i);boolean extra=RakSensorCatalog.extra(id);String key=extra?id:RakApiVehicle.field(id);String[] spec=extra?null:metricSpec(key);
    JSONObject e=entities.get(id);String suffix=!ready?" · нет текущих данных":e==null?" · не получен":missingSensor(e)?" · нет показаний":"";
-   labels.add((spec==null?key:spec[1])+suffix);checked[i+1]=!hidden.contains(id);
+   labels.add((extra&&e!=null?label(e,states.get(id)):spec==null?key:spec[1])+suffix);checked[i+1]=!hidden.contains(id);
   }
   new UiDialog(a).setTitle("Датчики автомобиля").setMessage("Включённые датчики показываются в списке. Временное отсутствие показаний не означает отсутствие оборудования. Настройка не отключает чтение, карту, виджеты или защиту команд.")
    .setMultiChoiceItems(labels.toArray(new String[0]),checked,(d,i,on)->checked[i]=on)
    .setNegativeButton("Отмена",null).setPositiveButton("Сохранить",(d,k)->{
     if(!attached||!a.resumed||a.gate.locked||!scope.equals(metricScope()))return;
-    Set<String> next=new HashSet<>();for(int i=0;i<ids.size();i++)if(!checked[i+1])next.add(ids.get(i));
+    Set<String> next=new HashSet<>(hidden);for(int i=0;i<ids.size();i++){next.remove(ids.get(i));if(!checked[i+1])next.add(ids.get(i));}
     p.edit().putStringSet(pref,next).putBoolean(pref+":hide_missing",checked[0]).apply();render();
    }).show();
  }
@@ -424,7 +432,7 @@ final class CloudScreen {
  {"driver_seat_heating","Подогрев водителя","5","sensor"},{"front_pass_seat_heating","Подогрев пассажира","5","sensor"},{"rear_left_seat_heating","Подогрев задний левый","5","sensor"},{"rear_right_seat_heating","Подогрев задний правый","5","sensor"},{"front_window_heating","Обогрев лобового стекла","5","sensor"},{"rear_window_heating","Обогрев заднего стекла","5","sensor"},{"mirror_heating","Обогрев зеркал","5","sensor"},{"wheel_heating","Обогрев руля","5","sensor"},
  {"connection","Связь с автомобилем","6","binary_sensor"},{"last_device_exchange_time","Последний обмен с авто","6","sensor"},{"last_update","Обновление данных","6","sensor"},{"serial_no","Серийный номер","6","sensor"},{"latitude","Широта","3","sensor"},{"longitude","Долгота","3","sensor"}
  };
- String[] metric(JSONObject e){String id=e.optString("entity_id"),uid=e.optString("unique_id");String[] found=null;for(String[] m:METRICS){if(id.startsWith(m[3]+".")&&(uid.endsWith("_"+m[0])||id.endsWith("_"+m[0]))&&(found==null||m[0].length()>found[0].length()))found=m;}return found;}
+ String[] metric(JSONObject e){String id=e.optString("entity_id"),uid=e.optString("unique_id");if(RakSensorCatalog.extra(id))return null;String[] found=null;for(String[] m:METRICS){if(id.startsWith(m[3]+".")&&(uid.endsWith("_"+m[0])||id.endsWith("_"+m[0]))&&(found==null||m[0].length()>found[0].length()))found=m;}return found;}
  boolean valid(String s){return s!=null&&!s.trim().isEmpty()&&!"unknown".equalsIgnoreCase(s)&&!"unavailable".equalsIgnoreCase(s)&&!"null".equalsIgnoreCase(s)&&!"none".equalsIgnoreCase(s);}
  String metricValue(JSONObject s,String[] m){String v=s.optString("state","");if(m!=null&&RakApiVehicle.textField(m[0])){if(RakApiVehicle.timeField(m[0]))try{return java.time.OffsetDateTime.parse(v).atZoneSameInstant(java.time.ZoneId.systemDefault()).format(java.time.format.DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm:ss"));}catch(java.time.DateTimeException ignored){}return v;}if(m!=null&&"binary_sensor".equals(m[3])){
   if(!"on".equals(v)&&!"off".equals(v))return v;boolean on="on".equals(v);String k=m[0];
@@ -461,6 +469,7 @@ final class CloudScreen {
  static final String[] DASHBOARD_GROUPS={"Навигация","Безопасность и двери","Комфорт и обогрев","Показатели автомобиля","Температура","Мобильная связь","Дополнительные данные GPS","Другие датчики","Информация об автомобиле"};
  int dashboardGroup(String[] m){if(m==null)return 7;switch(Integer.parseInt(m[2])){case 0:return 3;case 1:return 4;case 2:return 5;case 3:return Arrays.asList("gps","satellites","latitude","longitude").contains(m[0])?0:6;case 4:return 1;case 5:return 2;case 6:return 8;default:return 7;}}
  String dashboardValue(JSONObject e,JSONObject s,String[] m){if(s==null||!valid(s.optString("state","")))return "—";String raw=s.optString("state","");
+  if(RakSensorCatalog.extra(e.optString("entity_id"))&&"text".equals(e.optString("catalog_kind")))return raw;
   if(m!=null&&"odometer".equals(m[0])){JSONObject at=s.optJSONObject("attributes");String u=at==null?"":at.optString("unit_of_measurement","");java.math.BigDecimal km=ServicePolicy.odometer(raw,u,"prizrak".equals(e.optString("platform"))&&e.optString("unique_id").matches("prizrak_.+_odometer"));if(km!=null)return ServiceScreen.km(km)+" км";}if(m!=null)return metricValue(s,m);
   String id=e.optString("entity_id");if(id.startsWith("binary_sensor.")){if("on".equals(raw))return "Вкл.";if("off".equals(raw))return "Выкл.";}
   if(id.startsWith("device_tracker.")){if("home".equals(raw))return "Дома";if("not_home".equals(raw))return "Вне дома";}
@@ -479,7 +488,7 @@ final class CloudScreen {
     String id=e.optString("entity_id");JSONObject s=displayState(id);String value=dashboardValue(e,s,m);boolean muted=displayStale(id)||"—".equals(value);
     if(n==0){TextView heading=a.text(DASHBOARD_GROUPS[group],17,MainActivity.ACCENT);heading.setPadding(a.dp(4),a.dp(6),0,a.dp(2));data.addView(heading);}
     if(n%columns==0){row=new LinearLayout(a);row.setBaselineAligned(false);data.addView(row);}LinearLayout card=a.vertical();GradientDrawable bg=new GradientDrawable();bg.setColor(MainActivity.PANEL);bg.setCornerRadius(a.dp(DesignTokens.CARD));card.setBackground(bg);card.setPadding(a.dp(9),a.dp(5),a.dp(9),a.dp(5));card.setMinimumHeight(a.dp(70));
-    ImageView im=new ImageView(a);im.setImageResource(metricIcon(m));im.setColorFilter(muted?MainActivity.MUTED:MainActivity.ACCENT);card.addView(im,new LinearLayout.LayoutParams(a.dp(18),a.dp(18)));TextView val=a.text(value,19,muted?MainActivity.MUTED:MainActivity.TEXT);val.setTypeface(null,Typeface.BOLD);card.addView(val);animateMetric(val,"all:"+id,muted);TextView title=a.text(m==null?label(e,s):m[1],12,MainActivity.MUTED);card.addView(title);dashboardRows.put(id,val);dashboardLabels.put(id,title);dashboardIcons.put(id,im);LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-2,1);lp.setMargins(cardMargin,cardMargin,cardMargin,cardMargin);row.addView(card,lp);if(HistoryScreen.sensorAllowed(this))card.setOnClickListener(v->HistoryScreen.sensor(this,id));n++;
+    ImageView im=new ImageView(a);im.setImageResource(metricIcon(m));im.setColorFilter(muted?MainActivity.MUTED:MainActivity.ACCENT);card.addView(im,new LinearLayout.LayoutParams(a.dp(18),a.dp(18)));TextView val=a.text(value,19,muted?MainActivity.MUTED:MainActivity.TEXT);val.setTypeface(null,Typeface.BOLD);card.addView(val);animateMetric(val,"all:"+id,muted);TextView title=a.text(m==null?label(e,s):m[1],12,MainActivity.MUTED);card.addView(title);dashboardRows.put(id,val);dashboardLabels.put(id,title);dashboardIcons.put(id,im);LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-2,1);lp.setMargins(cardMargin,cardMargin,cardMargin,cardMargin);row.addView(card,lp);if(HistoryScreen.sensorAllowed(this)&&!RakSensorCatalog.extra(id))card.setOnClickListener(v->HistoryScreen.sensor(this,id));n++;
    }if(n%columns!=0)for(int i=n%columns;i<columns;i++){LinearLayout.LayoutParams filler=new LinearLayout.LayoutParams(0,1,1);int margin=a.dp(DesignTokens.CARD_MARGIN);filler.setMargins(margin,0,margin,0);row.addView(new View(a),filler);}
    visible+=n;if(group==0&&n>0){mapAdded=true;Button map=DashboardButtons.map(a,mapCoordinates()!=null);LinearLayout.LayoutParams mapParams=new LinearLayout.LayoutParams(-1,-2);mapParams.setMargins(cardMargin,cardMargin,cardMargin,cardMargin);data.addView(map,mapParams);map.setOnClickListener(v->{double[] coordinates=mapCoordinates();if(coordinates!=null){if(a.demo())DemoSession.map(a);else VehicleMap.open(a,coordinates);}});}
   }
