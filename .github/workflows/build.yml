@@ -30,9 +30,9 @@ jobs:
             exit 0
           fi
           tags="$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[].tag_name')"
-          if grep -Fxq 'v5.2.0' <<< "$tags"; then
+          if grep -Fxq 'v5.2.1' <<< "$tags"; then
             echo "publish=false" >> "$GITHUB_OUTPUT"
-            echo "Release v5.2.0 already exists; no signing or publication will be performed."
+            echo "Release v5.2.1 already exists; no signing or publication will be performed."
           else
             # Every new revision of the explicitly designated first-party RC
             # branch must pass the full gates again. PRs and main cannot publish.
@@ -71,7 +71,7 @@ jobs:
           cd "$RUNNER_TEMP/rak-build/release"
           sha256sum --check SHA256SUMS
           test "$(cat source-sha)" = "$GITHUB_SHA"
-          cp RAK-HA-v5.2.0-licenses.md RAK-HA-v5.2.0-sbom.json "$GITHUB_WORKSPACE/"
+          cp RAK-HA-v5.2.1-licenses.md RAK-HA-v5.2.1-sbom.json "$GITHUB_WORKSPACE/"
           if [ ! -d "$ANDROID_HOME/build-tools/36.0.0" ]; then
             "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'build-tools;36.0.0'
           fi
@@ -87,9 +87,9 @@ jobs:
           printf '%s' "${SIGNING_SECRET#*:}" | base64 --decode > "$ks"
           unset SIGNING_SECRET
           "$ANDROID_HOME/build-tools/36.0.0/zipalign" -f -p 4 "$RUNNER_TEMP/rak-build/release/candidate.apk" "$RUNNER_TEMP/rak-aligned.apk"
-          "$ANDROID_HOME/build-tools/36.0.0/apksigner" sign --ks "$ks" --ks-type PKCS12 --ks-key-alias prizrak --ks-pass env:SIGNING_PW --key-pass env:SIGNING_PW --out RAK-HA-v5.2.0.apk "$RUNNER_TEMP/rak-aligned.apk"
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" sign --ks "$ks" --ks-type PKCS12 --ks-key-alias prizrak --ks-pass env:SIGNING_PW --key-pass env:SIGNING_PW --out RAK-HA-v5.2.1.apk "$RUNNER_TEMP/rak-aligned.apk"
           unset SIGNING_PW
-          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose --print-certs RAK-HA-v5.2.0.apk | tee "$RUNNER_TEMP/rak-cert.txt"
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose --print-certs RAK-HA-v5.2.1.apk | tee "$RUNNER_TEMP/rak-cert.txt"
           grep -qi '0dc7a026cbf77b4f229e4c8c3eb811d2df7fc4e97e7e809f413b1baf6186d3ef' "$RUNNER_TEMP/rak-cert.txt"
       - name: Publish signed APK to GitHub Releases
         env:
@@ -97,7 +97,7 @@ jobs:
         run: |
           set -euo pipefail
           test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/rc/dynamic-sensors-tecel" --jq .object.sha)" = "$GITHUB_SHA"
-          gh release create v5.2.0 RAK-HA-v5.2.0.apk RAK-HA-v5.2.0-licenses.md RAK-HA-v5.2.0-sbom.json --title 'RAK HA v5.2.0 (RC)' --notes 'Тестовый пререлиз: расширенный каталог датчиков, Tecel, раскрывающиеся категории, первичная загрузка. Ручная установка. Проверка с реальным автомобилем ещё не проведена. Не стабильный релиз.' --target "$GITHUB_SHA" --prerelease --latest=false
+          gh release create v5.2.1 RAK-HA-v5.2.1.apk RAK-HA-v5.2.1-licenses.md RAK-HA-v5.2.1-sbom.json --title 'RAK HA v5.2.1 (RC)' --notes 'Исправление 5.2.0: возвращена фирменная заставка с полным первым циклом, в том числе при наличии кэша. Ручная установка; тестовый пререлиз. Реальный автомобиль не проверялся.' --target "$GITHUB_SHA" --prerelease --latest=false
   safety-and-lint:
     needs: release-needed
     runs-on: ubuntu-latest
@@ -175,7 +175,7 @@ jobs:
           report = root / "app/build/generated/dependencyNotices/assets/DEPENDENCY_NOTICES.md"
           bom = json.loads((root / "app/build/reports/rak/sbom.json").read_text())
           assert bom["bomFormat"] == "CycloneDX" and bom["components"]
-          assert bom["metadata"]["component"]["version"] == "5.2.0"
+          assert bom["metadata"]["component"]["version"] == "5.2.1"
           assert "REVIEW REQUIRED" not in report.read_text()
           with zipfile.ZipFile("app/build/outputs/apk/release/app-release-unsigned.apk") as apk:
               assert apk.read("assets/DEPENDENCY_NOTICES.md") == report.read_bytes()
@@ -183,8 +183,8 @@ jobs:
                   assert apk.read("assets/" + name) == (root / name).read_bytes()
           print("Verified dependency notices in APK and SBOM:", len(bom["components"]), "components")
           PY
-          cp app/build/generated/dependencyNotices/assets/DEPENDENCY_NOTICES.md RAK-HA-v5.2.0-licenses.md
-          cp app/build/reports/rak/sbom.json RAK-HA-v5.2.0-sbom.json
+          cp app/build/generated/dependencyNotices/assets/DEPENDENCY_NOTICES.md RAK-HA-v5.2.1-licenses.md
+          cp app/build/reports/rak/sbom.json RAK-HA-v5.2.1-sbom.json
       - name: Audit resolved dependencies against OSV (advisory)
         continue-on-error: true
         run: python3 tests/audit_dependencies.py app/build/reports/rak/sbom.json
@@ -194,9 +194,9 @@ jobs:
           out="$RUNNER_TEMP/rak-build/release"
           mkdir -p "$out"
           cp app/build/outputs/apk/release/app-release-unsigned.apk "$out/candidate.apk"
-          cp RAK-HA-v5.2.0-licenses.md RAK-HA-v5.2.0-sbom.json "$out/"
+          cp RAK-HA-v5.2.1-licenses.md RAK-HA-v5.2.1-sbom.json "$out/"
           printf '%s\n' "$GITHUB_SHA" > "$out/source-sha"
-          (cd "$out"; sha256sum candidate.apk RAK-HA-v5.2.0-licenses.md RAK-HA-v5.2.0-sbom.json source-sha > SHA256SUMS)
+          (cd "$out"; sha256sum candidate.apk RAK-HA-v5.2.1-licenses.md RAK-HA-v5.2.1-sbom.json source-sha > SHA256SUMS)
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: rak-release-unsigned-${{ github.run_id }}
@@ -226,8 +226,8 @@ jobs:
           mapfile -t probes < <(find app/build/outputs/apk/androidTest/release -name '*.apk' -type f)
           test "${#probes[@]}" -eq 1
           cp "${probes[0]}" "$upgrade/probe-unsigned.apk"
-          curl --fail --location --silent --show-error --output "$upgrade/previous.apk" 'https://github.com/kirik2606/RAK-HA/releases/download/v5.1.0/RAK-HA-v5.1.0.apk'
-          echo "5dd1d75b4748302fb78e4cdb5f2412d4695aa512fc40cdc49ca72c4eb88a5361  $upgrade/previous.apk" | sha256sum --check
+          curl --fail --location --silent --show-error --output "$upgrade/previous.apk" 'https://github.com/kirik2606/RAK-HA/releases/download/v5.2.0/RAK-HA-v5.2.0.apk'
+          echo "3f0cbf9fea38d8c10d73165cb2609fe55004a77cd0ec0dc64cd96f13026d2006  $upgrade/previous.apk" | sha256sum --check
           printf '%s\n' "$GITHUB_SHA" > "$upgrade/source-sha"
           (cd "$upgrade"; sha256sum probe-unsigned.apk previous.apk source-sha > SHA256SUMS)
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
@@ -468,7 +468,7 @@ jobs:
             (cd "$RUNNER_TEMP/rak-build/$kind"; sha256sum --check SHA256SUMS; test "$(cat source-sha)" = "$GITHUB_SHA")
           done
           cp "$RUNNER_TEMP/rak-build/upgrade/previous.apk" "$RUNNER_TEMP/rak-previous.apk"
-          echo "5dd1d75b4748302fb78e4cdb5f2412d4695aa512fc40cdc49ca72c4eb88a5361  $RUNNER_TEMP/rak-previous.apk" | sha256sum --check
+          echo "3f0cbf9fea38d8c10d73165cb2609fe55004a77cd0ec0dc64cd96f13026d2006  $RUNNER_TEMP/rak-previous.apk" | sha256sum --check
           if [ ! -d "$ANDROID_HOME/build-tools/36.0.0" ]; then
             "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'build-tools;36.0.0'
           fi

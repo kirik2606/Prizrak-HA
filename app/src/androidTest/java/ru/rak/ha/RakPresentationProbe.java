@@ -53,6 +53,13 @@ final class RakPresentationProbe {
             ui(()->{
                 CloudScreen c=a.cloud;
                 require(c.diagram!=null&&c.actions!=null,"native dashboard");
+                // A cached cold-start path must still attach the branded cover.
+                require(c.hasDisplayCache(),"startup cache exists");
+                c.stopStartup();c.startupSeen=false;c.startStartup();
+                StartupCover cover=c.startup;
+                require(cover!=null&&!cover.disposed&&cover.getParent()==a.bannerHost&&c.startupSeen,"cached startup cover attached");
+                c.startStartup();require(c.startup==cover,"no duplicate startup cover");
+                c.stopStartup();require(cover.disposed&&cover.getParent()==null,"startup cover removed");
                 c.render();
                 require(a.scenarioButton!=null&&a.serviceButton!=null&&a.scenarioButton.getParent()==a.serviceButton.getParent(),"adjacent header actions");
                 require(a.scenarioButton.getVisibility()==(c.scenarios.available()?View.VISIBLE:View.GONE),"header respects scenario permissions");

@@ -105,6 +105,13 @@ final class RakSensorChecks {
     }
     static void run()throws Exception{
         catalogChecks();tecelChecks();
+        require(!StartupCover.canClose(1199,true,true,true));
+        require(StartupCover.canClose(1200,true,true,true));
+        require(!StartupCover.canClose(1200,false,true,true));
+        require(!StartupCover.canClose(1200,true,false,true));
+        require(StartupCover.canClose(120,true,true,false));
+        require(!StartupCover.canClose(5999,false,false,true));
+        require(StartupCover.canClose(6000,false,false,true));
         require(RakApiVehicle.STATE.length==34&&RakApiVehicle.LOCATION.length==7);
         HashSet<String> fields=new HashSet<>(Arrays.asList(RakApiVehicle.STATE));fields.addAll(Arrays.asList(RakApiVehicle.LOCATION));require(fields.size()==41);
         for(String key:fields){

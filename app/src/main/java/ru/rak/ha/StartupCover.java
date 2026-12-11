@@ -22,10 +22,14 @@ final class StartupCover extends View {
  final Runnable tick=new Runnable(){@Override public void run(){
   if(disposed||closing||!isAttachedToWindow())return;
   long now=SystemClock.uptimeMillis(),elapsed=now-started;
-  if((resolved&&layoutReady(now))||elapsed>=MAX_WAIT_MS){finish();return;}
+  if(canClose(elapsed,resolved,resolved&&layoutReady(now),MotionUi.enabled())){finish();return;}
   progress=(elapsed%CYCLE_MS)/(float)CYCLE_MS;
   invalidate();if(MotionUi.enabled())postOnAnimation(this);else postDelayed(this,50);
  }};
+ // A fast or cached launch still shows one complete animation when motion is enabled.
+ static boolean canClose(long elapsed,boolean resolved,boolean stable,boolean motion){
+  return elapsed>=MAX_WAIT_MS||resolved&&stable&&(!motion||elapsed>=CYCLE_MS);
+ }
  StartupCover(MainActivity a,View content,FoldPanes dashboard){
   super(a);hiddenContent=content;panes=dashboard;previousAccessibility=content.getImportantForAccessibility();content.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
   shield=layer(R.drawable.ic_brand_fill,DesignTokens.tint(MainActivity.PANEL,MainActivity.ACCENT,8));
