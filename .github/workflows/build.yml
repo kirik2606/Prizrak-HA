@@ -355,16 +355,16 @@ jobs:
         include:
           - api: 29
             server: '2.0.1rc4'
-            revision: 760d29a8e138e6e9192f6fb1862789022b7072cf
+            revision: 34ea4ddbd5e5934386316fded83a2d2272d1297d
           - api: 35
             server: '2.0.1rc4'
-            revision: 760d29a8e138e6e9192f6fb1862789022b7072cf
+            revision: 34ea4ddbd5e5934386316fded83a2d2272d1297d
           - api: 36
             server: '2.0.1rc4'
-            revision: 760d29a8e138e6e9192f6fb1862789022b7072cf
+            revision: 34ea4ddbd5e5934386316fded83a2d2272d1297d
           - api: '37.0'
             server: '2.0.1rc4'
-            revision: 760d29a8e138e6e9192f6fb1862789022b7072cf
+            revision: 34ea4ddbd5e5934386316fded83a2d2272d1297d
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
