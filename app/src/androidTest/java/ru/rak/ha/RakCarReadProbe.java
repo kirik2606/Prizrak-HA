@@ -47,7 +47,32 @@ final class RakCarReadProbe {
                 require(slot.contains("13,1")||slot.contains("13.1"),"RAK Car visible battery");
                 require(!cloud.displayStale(RakApiVehicle.id("battery_voltage"))&&"on".equals(cloud.stateOf("binary_sensor","connection")),"no age-only stale UI");
                 require(cloud.command("autolaunch_on")==null&&!cloud.usableCommand(2),"read only dashboard");
-                if(!stale){cloud.renderDashboard();require(cloud.dashboardRows.containsKey("sensor.rak_extra_future_metric"),"real extra row");}
+                String extra="sensor.rak_extra_future_metric",text="sensor.rak_extra_heater_state";
+                require(cloud.slotOptions().containsAll(java.util.Arrays.asList(extra,text,"connection","guard","sim_balance","last_update","gnss_speed","altitude")),"full catalog for slots");
+                require(cloud.slotValue(extra,false).startsWith("42")&&"Off".equals(cloud.slotValue(text,true)),"typed extra formatting");
+                for(boolean car:new boolean[]{true,false}){
+                    int count=car?CloudScreen.CAR_DEFAULTS.length:CloudScreen.HERO_COUNT;
+                    for(int n=0;n<count;n++){
+                        String pref=cloud.slotPref(car,n);
+                        cloud.p.edit().putString(pref,extra).apply();
+                        require(extra.equals(cloud.slotKey(car,n)),"extra selectable in every slot");
+                        cloud.p.edit().putString(pref,text).apply();
+                        require("Off".equals(cloud.slotValue(cloud.slotKey(car,n),car)),"text selectable in every slot");
+                        cloud.p.edit().putString(pref,"sensor.rak_extra_temporarily_missing").apply();
+                        require("sensor.rak_extra_temporarily_missing".equals(cloud.slotKey(car,n))&&"—".equals(cloud.slotValue(cloud.slotKey(car,n),car)),"missing selection retained");
+                        cloud.p.edit().remove(pref).apply();
+                    }
+                }
+                cloud.p.edit().putStringSet(cloud.visibilityPref(),java.util.Collections.singleton(extra)).apply();
+                require(cloud.slotOptions().contains(extra),"list visibility does not restrict explicit slots");
+                cloud.p.edit().remove(cloud.visibilityPref()).apply();
+                try{
+                    cloud.entities.put("sensor.synthetic_other_car",cloud.obj("entity_id","sensor.synthetic_other_car","device_id","other"));
+                    cloud.entities.put("button.synthetic",cloud.obj("entity_id","button.synthetic","device_id",cloud.selected));
+                    require(!cloud.slotOptions().contains("sensor.synthetic_other_car")&&!cloud.slotOptions().contains("button.synthetic"),"vehicle and read-only domains");
+                }catch(Exception e){throw new AssertionError(e);}
+                finally{cloud.entities.remove("sensor.synthetic_other_car");cloud.entities.remove("button.synthetic");}
+                if(!stale){cloud.renderDashboard();require(cloud.dashboardRows.containsKey(extra),"real extra row");}
             });
         }finally{i.runOnMainSync(a::finish);i.waitForIdleSync();}
     }

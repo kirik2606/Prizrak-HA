@@ -332,7 +332,9 @@ assert len(actual_matrix) == len(expected_matrix) and set(actual_matrix) == expe
 assert current["previous_apk"] in compatibility["releases"]
 assert "releases/download/v" + current["previous_apk"] + "/RAK-HA-v" + current["previous_apk"] + ".apk" in workflow
 assert "refs/heads/rc/dynamic-sensors-tecel" in workflow
-assert "--prerelease --latest=false" in workflow
+assert "--latest=true" in workflow and "--prerelease --latest=false" not in workflow
+assert "for(JSONObject e:displayEntities())if(slotSensor(e))" in cloud and "slotAllowed(" not in cloud
+assert "slotOptionKey(e)" in cloud and "dashboardValue(e,s,m)" in cloud
 assert "github.event_name != 'pull_request'" in workflow
 
 # 4.7.4: offline export, route isolation and secret-free diagnostics.
