@@ -94,30 +94,30 @@ final class SecureStorage {
  /** Stage all replacements, verify, then commit once. Old data and keys remain on any failure. */
  static synchronized void migrate(Context c,boolean downgrade,SharedPreferences.Editor ed)throws Exception{
   SharedPreferences p=prefs(c);boolean desired=protectedMode(c);
-  for(Kind k:Kind.values()){
-   if(!present(p,k))continue;String value=p.getString(k.cipher,""),iv=p.getString(k.iv,"");boolean target=SecretEnvelope.target(desired,bound(value),downgrade);
+  for(String pre:VehicleProfiles.credentialPrefixes(p))for(Kind k:Kind.values()){
+   String ck=pre+k.cipher,ik=pre+k.iv;if(!p.contains(ck)&&!p.contains(ik))continue;String value=p.getString(ck,""),iv=p.getString(ik,"");boolean target=SecretEnvelope.target(desired,bound(value),downgrade);
    if((target||bound(value))&&deviceLocked(c))throw new UserNotAuthenticatedException();
-   if(modern(value)&&bound(value)==target){if(bound(value))checkAccess(c,k);continue;}
-   byte[] plain=decrypt(k,value,iv);try{encrypt(c,k,target,plain).write(ed,k);}finally{Arrays.fill(plain,(byte)0);}
+   if(modern(value)&&bound(value)==target){if(bound(value)){byte[] proof=decrypt(k,value,iv);Arrays.fill(proof,(byte)0);}continue;}
+   byte[] plain=decrypt(k,value,iv);try{Encoded encoded=encrypt(c,k,target,plain);ed.putString(ck,encoded.cipher).putString(ik,encoded.iv);}finally{Arrays.fill(plain,(byte)0);}
   }
   if(!ed.commit())throw new GeneralSecurityException("Credential migration not committed");
   cleanup(c);
  }
  static synchronized void prepare(Context c)throws Exception{
   // Even an empty protected profile must establish a current Android authorization before new credentials are saved.
-  if(protectedMode(c)){if(deviceLocked(c))throw new UserNotAuthenticatedException();Cipher proof=Cipher.getInstance("AES/GCM/NoPadding");try{proof.init(Cipher.ENCRYPT_MODE,key(c,Kind.HA,true));}catch(KeyPermanentlyInvalidatedException e){if(present(prefs(c),Kind.HA))throw e;store().deleteEntry(Kind.HA.alias(true));proof.init(Cipher.ENCRYPT_MODE,key(c,Kind.HA,true));}byte[] bytes=proof.doFinal(new byte[0]);Arrays.fill(bytes,(byte)0);}
+  if(protectedMode(c)){if(deviceLocked(c))throw new UserNotAuthenticatedException();Cipher proof=Cipher.getInstance("AES/GCM/NoPadding");try{proof.init(Cipher.ENCRYPT_MODE,key(c,Kind.HA,true));}catch(KeyPermanentlyInvalidatedException e){if(VehicleProfiles.anyCredential(prefs(c),Kind.HA))throw e;store().deleteEntry(Kind.HA.alias(true));proof.init(Cipher.ENCRYPT_MODE,key(c,Kind.HA,true));}byte[] bytes=proof.doFinal(new byte[0]);Arrays.fill(bytes,(byte)0);}
   migrate(c,false,prefs(c).edit());
  }
  static synchronized void cleanup(Context c){
   SharedPreferences p=prefs(c);boolean legacy=false;
   for(Kind k:Kind.values()){
-   String value=p.getString(k.cipher,"");if(present(p,k)&&!modern(value))legacy=true;
-   if(modern(value))try{store().deleteEntry(k.alias(!bound(value)));}catch(Exception ignored){}
+   boolean unbound=false,bound=false,unknown=false;for(String pre:VehicleProfiles.credentialPrefixes(p)){if(!p.contains(pre+k.cipher)&&!p.contains(pre+k.iv))continue;String value=p.getString(pre+k.cipher,"");if(!modern(value)){legacy=true;unknown=true;}else if(bound(value))bound=true;else unbound=true;}
+   if(!unknown&&(unbound||bound)){if(!unbound)try{store().deleteEntry(k.alias(false));}catch(Exception ignored){}if(!bound)try{store().deleteEntry(k.alias(true));}catch(Exception ignored){}}
   }
   if(!legacy)try{store().deleteEntry(LEGACY);}catch(Exception ignored){}
  }
  static synchronized void delete(Context c,Kind k){
-  if(present(prefs(c),k))return;
+  if(VehicleProfiles.anyCredential(prefs(c),k))return;
   try{KeyStore ks=store();ks.deleteEntry(k.alias(false));ks.deleteEntry(k.alias(true));}catch(Exception ignored){}
   cleanup(c);
  }

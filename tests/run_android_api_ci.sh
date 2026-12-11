@@ -19,6 +19,7 @@ cleanup() {
     docker stats --no-stream --format 'HA resource usage: {{.MemUsage}}; CPU {{.CPUPerc}}' rak-ha-foundation-lab || true
     free -m || true
     adb logcat -b crash -d -v threadtime || true
+    adb logcat -d -v threadtime -s RakOfflineVisual:W || true
     if [[ -f "$RUNNER_TEMP/rak-route/fixture.log" ]]; then
       tail -n 100 "$RUNNER_TEMP/rak-route/fixture.log"
     fi

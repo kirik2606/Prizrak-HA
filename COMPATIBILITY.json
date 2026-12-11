@@ -142,6 +142,31 @@
           "verification": "synthetic public entity contract; live cloud not exercised"
         }
       ]
+    },
+    "5.2.5-rc.1": {
+      "version_code": 103,
+      "channel": "prerelease",
+      "integration": [
+        {
+          "version": "2.0.1",
+          "revision": "a37a468e91040d02d48f2a2a76bb7d8b20018e88"
+        }
+      ],
+      "android_api": [
+        "29",
+        "35",
+        "36",
+        "37.0"
+      ],
+      "previous_apk": "5.2.4",
+      "backward_compatibility": "Owner approved first multi-vehicle candidate; unchanged Integration 2.0.1 exact pin and RAK Car 1.0.0; manual RC installation; signed upgrade with isolated credentials",
+      "rak_car": [
+        {
+          "version": "1.0.0",
+          "revision": "b3edfbcf685eb258b5cb1e7b96e8f07ffcc2efcf",
+          "verification": "synthetic public entity contract; live cloud not exercised"
+        }
+      ]
     }
   }
 }

@@ -1,0 +1,81 @@
+package ru.rak.ha;
+
+import android.content.Context;
+import android.content.SharedPreferences;
+import android.widget.EditText;
+import android.widget.LinearLayout;
+import java.util.*;
+
+/** One atomic active projection; archived credentials remain encrypted with their original purpose. */
+final class VehicleProfiles {
+ static final String PRIMARY="primary", ACTIVE="vehicle_profile_active", IDS="vehicle_profile_ids", EPOCH="vehicle_profile_epoch";
+ static final String PREFIX="vehicle_profile_archive:", TITLE="vehicle_profile_title";
+ static final int LIMIT=16;
+ private static final Set<String> KEYS=new HashSet<>(Arrays.asList(
+  TITLE,"online_source","cloud_device","ha_device","tecel_device","cloud_name","tecel_name",
+  "cloud_cipher","cloud_iv","tecel_cipher","tecel_iv","rak_pair_cipher","rak_pair_iv","rak_pending_cipher","rak_pending_iv",
+  "cloud_wifi_names","cloud_url","cloud_backup_url","cloud_http","number","cipher","iv","legacy","sms_contact_number","sms_contact_name",
+  "parameters_expanded","hold_to_send"));
+ static String active(SharedPreferences p){return p.getString(ACTIVE,PRIMARY);}
+ static String token(SharedPreferences p){return active(p)+":"+p.getLong(EPOCH,0);}
+ static String token(Context c){return token(SecureStorage.prefs(c));}
+ static boolean current(SharedPreferences p,String token){return token!=null&&token.equals(token(p));}
+ static String prefix(String id){return PREFIX+id+":";}
+ static boolean validId(String id){return PRIMARY.equals(id)||id!=null&&id.matches("[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}");}
+ static ArrayList<String> ids(SharedPreferences p){TreeSet<String> list=new TreeSet<>(p.getStringSet(IDS,Collections.emptySet()));list.add(PRIMARY);list.add(active(p));list.removeIf(id->!validId(id));ArrayList<String> result=new ArrayList<>(list);result.remove(PRIMARY);result.add(0,PRIMARY);return result;}
+ static String key(SharedPreferences p,String id,String name){return active(p).equals(id)?name:prefix(id)+name;}
+ static String source(SharedPreferences p,String id){return p.getString(key(p,id,"online_source"),"ha");}
+ static String label(SharedPreferences p,String id){String name=p.getString(key(p,id,TITLE),"");if(name.isEmpty())name=p.getString(key(p,id,"tecel".equals(source(p,id))?"tecel_name":"cloud_name"),"");return name.isEmpty()?(PRIMARY.equals(id)?"Автомобиль 1":"Автомобиль"):name;}
+ static String scope(SharedPreferences p){String id=active(p);return PRIMARY.equals(id)?"":"profile:"+id+":";}
+ static List<String> credentialPrefixes(SharedPreferences p){ArrayList<String> out=new ArrayList<>();out.add("");for(String id:ids(p))if(!id.equals(active(p)))out.add(prefix(id));return out;}
+ static boolean anyCredential(SharedPreferences p,SecureStorage.Kind k){for(String pre:credentialPrefixes(p))if(p.contains(pre+k.cipher)||p.contains(pre+k.iv))return true;return false;}
+ static void put(SharedPreferences.Editor ed,String key,Object value){
+  if(value instanceof String)ed.putString(key,(String)value);else if(value instanceof Boolean)ed.putBoolean(key,(Boolean)value);else if(value instanceof Integer)ed.putInt(key,(Integer)value);else if(value instanceof Long)ed.putLong(key,(Long)value);else if(value instanceof Float)ed.putFloat(key,(Float)value);else if(value instanceof Set){Set<String> copy=new HashSet<>();for(Object o:(Set<?>)value)if(o instanceof String)copy.add((String)o);else throw new IllegalArgumentException("Profile preference type");ed.putStringSet(key,copy);}else if(value==null)ed.remove(key);else throw new IllegalArgumentException("Profile preference type");
+ }
+ /** Single commit; no plaintext is read or copied. Existing primary profile stays backward compatible. */
+ static boolean swap(SharedPreferences p,String target,String newName,String newSource){
+  String old=active(p);ArrayList<String> known=ids(p);boolean create=newName!=null;
+  if(!validId(target)||target.equals(old)||create&&(known.contains(target)||known.size()>=LIMIT||newName.trim().isEmpty()||!Arrays.asList("ha","tecel").contains(newSource))||!create&&!known.contains(target))return false;
+  Map<String,?> all=p.getAll();SharedPreferences.Editor ed=p.edit();
+  for(String k:KEYS){put(ed,prefix(old)+k,all.get(k));put(ed,k,create?null:all.get(prefix(target)+k));ed.remove(prefix(target)+k);}
+  if(create){known.add(target);ed.putString(TITLE,newName.trim()).putString("online_source",newSource);}
+  return ed.putStringSet(IDS,new HashSet<>(known)).putString(ACTIVE,target).putLong(EPOCH,p.getLong(EPOCH,0)+1).putBoolean("onboarding_seen",true).commit();
+ }
+ static boolean allowed(MainActivity a){return a.resumed&&a.gate!=null&&!a.gate.locked&&!a.demo()&&LegalScreen.accepted(a.prefs);}
+ static void choose(MainActivity a){
+  if(!allowed(a))return;ArrayList<String> ids=ids(a.prefs);ArrayList<String> rows=new ArrayList<>();String before=token(a.prefs);
+  for(String id:ids)rows.add((id.equals(active(a.prefs))?"✓  ":"")+label(a.prefs,id)+" · "+("tecel".equals(source(a.prefs,id))?"Tecel":"HA"));
+  rows.add("Добавить автомобиль");new UiDialog(a).setTitle("Выберите автомобиль").setItems(rows.toArray(new String[0]),(d,n)->{
+   if(!allowed(a)||!current(a.prefs,before))return;if(n==ids.size())add(a);else if(!ids.get(n).equals(active(a.prefs)))switchTo(a,ids.get(n),null,null);
+  }).setNegativeButton("Отмена",null).show();
+ }
+ static void manage(MainActivity a){if(a.gate==null||a.gate.locked||a.demo()||!LegalScreen.accepted(a.prefs))return;a.base("vehicle_profiles","Автомобили","Отдельные подключения и настройки");a.settingsBack(()->a.settings());
+  for(String id:ids(a.prefs))a.settingsEntry(label(a.prefs,id),("tecel".equals(source(a.prefs,id))?"Tecel":"Home Assistant")+(id.equals(active(a.prefs))?" · выбран":""),R.drawable.ic_nav_car,()->{if(id.equals(active(a.prefs)))OnlineSettings.show(a);else switchTo(a,id,null,null);});
+  a.settingsEntry("Добавить автомобиль","Новая учётная запись или сопряжение HA",R.drawable.ic_nav_car,()->add(a));
+  a.settingsEntry("Название текущего автомобиля",label(a.prefs,active(a.prefs)),R.drawable.ic_nav_settings,()->rename(a));
+  a.root.addView(a.text("Активен один автомобиль. Виджеты следуют активному профилю; перед командой проверьте название автомобиля. PIN, оформление и ограничения Tecel общие.",13,MainActivity.MUTED));
+ }
+ static void rename(MainActivity a){if(!allowed(a))return;String before=token(a.prefs);EditText name=new EditText(a);name.setSingleLine(true);name.setText(label(a.prefs,active(a.prefs)));a.styleField(name);new UiDialog(a).setTitle("Название автомобиля").setView(name).setNegativeButton("Отмена",null).setPositiveButton("Сохранить",(d,k)->{if(!allowed(a)||!current(a.prefs,before))return;String n=name.getText().toString().trim();if(n.isEmpty()||n.length()>80){a.notice("Введите название до 80 символов");return;}if(a.prefs.edit().putString(TITLE,n).commit())manage(a);else a.notice("Не удалось сохранить название");}).show();}
+ static void add(MainActivity a){if(!allowed(a))return;if(ids(a.prefs).size()>=LIMIT){a.notice("Достигнут лимит автомобилей");return;}
+  String before=token(a.prefs);EditText name=new EditText(a);name.setSingleLine(true);name.setHint("Название автомобиля");name.setText("Автомобиль "+(ids(a.prefs).size()+1));a.styleField(name);LinearLayout form=a.vertical();form.addView(name);
+  new UiDialog(a).setTitle("Новый автомобиль").setView(form).setNegativeButton("Отмена",null).setPositiveButton("Далее",(d,k)->{
+   if(!allowed(a)||!current(a.prefs,before))return;String n=name.getText().toString().trim();if(n.isEmpty()||n.length()>80){a.notice("Введите название до 80 символов");return;}
+   new UiDialog(a).setTitle("Способ подключения").setItems(new String[]{"Home Assistant","Tecel"},(dd,i)->{if(!allowed(a)||!current(a.prefs,before))return;Runnable create=()->{if(allowed(a)&&current(a.prefs,before))switchTo(a,UUID.randomUUID().toString(),n,i==0?"ha":"tecel");};if(i==1)OnlineSettings.confirmTecel(a,create);else create.run();}).setNegativeButton("Отмена",null).show();
+  }).show();
+ }
+ static void switchTo(MainActivity a,String target,String name,String source){
+  if(!allowed(a)||!OnlineSettings.canSwitch(a)||a.cloud.pairing.busy.get()||a.cloud.pairing.permissionInFlight||a.cloud.rakCommand!=null||WidgetRead.running.get()||a.pendingCode!=null||a.smsContactPicking){a.notice("Дождитесь завершения операции");return;}
+  boolean ok;
+  synchronized(WidgetCommand.lock){if(WidgetCommand.sending.get()||WidgetCommand.appCommand.get()||WidgetCommand.busy(a)||WidgetRead.running.get())return;
+   a.cloud.pause();a.cloud.detach();a.pendingCode=null;a.pendingLabel=null;a.widgetAction="";a.widgetDevice="";a.widgetTimer.removeCallbacks(a.widgetTimeout);a.clearSmsNotices();a.dismissBanner();
+   if(a.observing){a.getContentResolver().unregisterContentObserver(a.observer);a.observing=false;}
+   for(android.app.Dialog dialog:new ArrayList<>(a.dialogs))dialog.dismiss();a.dialogs.clear();
+   TecelClient.SHARED_AUTH.clear();VehicleWidgets.clear(a);
+   synchronized(RakApiProfiles.class){synchronized(SecureStorage.class){ok=swap(a.prefs,target,name,source);}}
+   a.cloud=new CloudScreen(a);a.smsArrival.highest=-1;a.smsArrival.sender="";a.lastMainPage="";a.restorePage=a.defaultPage();VehicleWidgets.clear(a);
+  }
+  if(!ok){a.restoreScreen();a.startUnlocked();a.notice("Не удалось сменить автомобиль");return;}
+  if(name!=null||!a.haConfigured()){if(OnlineSettings.direct(a.prefs))OnlineSettings.tecel(a);else a.cloud.settings();}
+  else a.cloud.show();a.startUnlocked();
+ }
+}

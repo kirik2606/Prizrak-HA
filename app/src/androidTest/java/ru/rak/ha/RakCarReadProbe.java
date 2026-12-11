@@ -41,7 +41,7 @@ final class RakCarReadProbe {
             while(SystemClock.elapsedRealtime()<until){ui(()->ready.set(a.cloud.ready&&a.cloud.attached&&a.resumed));if(ready.get())break;Thread.sleep(150);}
             require(ready.get(),"RAK Car dashboard ready");
             ui(()->{
-                CloudScreen cloud=a.cloud;cloud.render();String value=cloud.stateOf("sensor","battery_voltage");
+                CloudScreen cloud=a.cloud;cloud.render();require(cloud.name.isClickable(),"vehicle name selector");int dialogs=a.dialogs.size();require(cloud.name.performClick()&&a.dialogs.size()>dialogs,"vehicle picker opens from dashboard title");for(android.app.Dialog dialog:new java.util.ArrayList<>(a.dialogs))dialog.dismiss();String value=cloud.stateOf("sensor","battery_voltage");
                 require(Double.parseDouble(value)==13.1,"RAK Car live model");
                 String slot=cloud.slotValue("battery_voltage",true);
                 require(slot.contains("13,1")||slot.contains("13.1"),"RAK Car visible battery");

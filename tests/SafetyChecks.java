@@ -87,3 +87,4 @@ public final class SafetyChecks {
   System.out.println("RAK safety checks passed: "+checked);
  }
 }
+

@@ -16,7 +16,7 @@ final class OnlineSettings {
  static String name(SharedPreferences p){return direct(p)?"Tecel · экспериментально":"Home Assistant";}
  static JSONObject credentials(Context c)throws Exception{byte[] bytes=SecureStorage.read(c,SecureStorage.Kind.TECEL);try{return bytes.length==0?new JSONObject():new JSONObject(new String(bytes,java.nio.charset.StandardCharsets.UTF_8));}finally{java.util.Arrays.fill(bytes,(byte)0);}}
  static void store(MainActivity a,SharedPreferences.Editor ed,String login,String password)throws Exception{byte[] bytes=new JSONObject().put("login",login).put("password",password).toString().getBytes(java.nio.charset.StandardCharsets.UTF_8);SecureStorage.write(a,ed,SecureStorage.Kind.TECEL,bytes);}
- static boolean canSwitch(MainActivity a){if(a.cloud.scenarios.busy()||a.cloud.pendingAction!=null||WidgetCommand.busy(a)||WidgetCommand.appCommand.get()||WidgetRead.running.get()&&direct(a.prefs)){a.notice("Дождитесь завершения команды");return false;}return true;}
+ static boolean canSwitch(MainActivity a){if(a.cloud.scenarios.busy()||a.cloud.pendingAction!=null||WidgetCommand.busy(a)||WidgetCommand.appCommand.get()||WidgetRead.running.get()||a.cloud.pairing.busy.get()||a.cloud.rakCommand!=null){a.notice("Дождитесь завершения команды");return false;}return true;}
  static void select(MainActivity a,SharedPreferences.Editor ed,boolean direct,boolean changed)throws Exception{
   boolean old=direct(a.prefs);a.cloud.pause();if(old!=direct){ed.putString(old?"tecel_device":"ha_device",a.prefs.getString("cloud_device",""));ed.putString("cloud_device",changed?"":a.prefs.getString(direct?"tecel_device":"ha_device",""));}else if(changed)ed.remove("cloud_device");
   ed.putString("online_source",direct?"tecel":"ha").putBoolean("onboarding_seen",true);if(!ed.commit())throw new Exception();SecureStorage.cleanup(a);if(changed)DashboardSnapshot.clearSource(a,direct);a.cloud.resetSource();VehicleWidgets.clear(a);if(a.resumed)a.cloud.resume();a.cloud.show();
@@ -40,10 +40,11 @@ final class OnlineSettings {
    if(a.haConfigured()){if(a.resumed)a.cloud.resume();show(a);}else if(direct)tecel(a);else a.cloud.settings();
   }catch(Exception e){a.notice("Не удалось сменить источник");}
  }
- static void show(MainActivity a){a.base("online_settings","Онлайн-подключение","Один активный источник");a.settingsBack(()->a.settings());
+ static void show(MainActivity a){a.base("online_settings","Онлайн-подключение",VehicleProfiles.label(a.prefs,VehicleProfiles.active(a.prefs)));a.settingsBack(()->a.settings());
+  a.settingsEntry("Выбрать автомобиль","Сохранённые профили",R.drawable.ic_nav_car,()->VehicleProfiles.choose(a));
   boolean direct=direct(a.prefs);int from=a.root.getChildCount();a.root.addView(a.text("Активный источник: "+name(a.prefs),15,MainActivity.TEXT));
   Button change=a.button(direct?"Переключить на Home Assistant":"Переключить на Tecel",false);a.root.addView(change);change.setOnClickListener(v->{if(!direct){switchSource(a,true);return;}new UiDialog(a).setTitle("Переключить на Home Assistant?").setMessage("Текущее онлайн-подключение будет остановлено. Сохранённые настройки останутся на устройстве.").setNegativeButton("Отмена",null).setPositiveButton("Переключить",(d,k)->switchSource(a,false)).show();});
-  a.root.addView(a.text("Одновременно работает один источник. Настройки другого источника недоступны до переключения. SMS — отдельный резервный способ.",13,MainActivity.MUTED));a.wrapCard(from,"Режим работы",R.drawable.ic_signal);
+  a.root.addView(a.text("Для этого автомобиля работает один источник. Для другой машины добавьте отдельный профиль. SMS — резервный способ текущего профиля.",13,MainActivity.MUTED));a.wrapCard(from,"Режим работы",R.drawable.ic_signal);
   if(direct)a.settingsEntry("Настройки Tecel",saved(a.prefs)?"Логин · пароль · автомобиль":"Подключение не настроено",R.drawable.ic_signal,()->tecel(a));
   else a.settingsEntry("Настройки Home Assistant",haSaved(a.prefs)?"Сопряжение · локальный и внешний адрес":"Подключение не настроено",R.drawable.ic_signal,()->a.cloud.settings());
   from=a.root.getChildCount();a.root.addView(a.text("HA поддерживает сессию на сервере. Tecel подключается с телефона напрямую по неофициальному протоколу. В прямом режиме виджеты подключаются к Tecel для чтения и подтверждённых команд без открытия главного экрана.",13,MainActivity.MUTED));a.wrapCard(from,"О подключениях",R.drawable.ic_guard_status);

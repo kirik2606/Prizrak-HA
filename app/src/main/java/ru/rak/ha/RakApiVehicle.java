@@ -112,16 +112,16 @@ final class RakApiVehicle {
     static final class Access {
         final Context context;
         final SharedPreferences prefs;
-        final String cipher,iv,selected;
+        final String cipher,iv,selected,vehicleProfile;
         Access(Context c,String requested) {
             context=c.getApplicationContext();prefs=SecureStorage.prefs(context);
             cipher=prefs.getString(SecureStorage.Kind.RAK_PAIR.cipher,"");
             iv=prefs.getString(SecureStorage.Kind.RAK_PAIR.iv,"");
-            selected=requested;
+            selected=requested;vehicleProfile=VehicleProfiles.token(prefs);
             if (!current()) throw new IllegalStateException("RAK HA pairing unavailable");
         }
         boolean current() {
-            return !DemoSession.enabled(context) && LegalScreen.accepted(prefs) && !OnlineSettings.direct(prefs)
+            return VehicleProfiles.current(prefs,vehicleProfile) && !DemoSession.enabled(context) && LegalScreen.accepted(prefs) && !OnlineSettings.direct(prefs)
                     && selected!=null && selected.startsWith("rak-v1:") && selected.equals(prefs.getString("cloud_device",""))
                     && !cipher.isEmpty() && !iv.isEmpty()
                     && cipher.equals(prefs.getString(SecureStorage.Kind.RAK_PAIR.cipher,""))

@@ -332,8 +332,8 @@ actual_matrix = re.findall(r"(?m)^          - api: '?([\d.]+)'?\n            ser
 assert len(actual_matrix) == len(expected_matrix) and set(actual_matrix) == expected_matrix, "CI matrix differs from COMPATIBILITY.json"
 assert current["previous_apk"] in compatibility["releases"]
 assert "releases/download/v" + current["previous_apk"] + "/RAK-HA-v" + current["previous_apk"] + ".apk" in workflow
-assert "refs/heads/rc/dynamic-sensors-tecel" in workflow
-assert "--latest=true" in workflow and "--prerelease --latest=false" not in workflow
+assert "refs/heads/rc/" + version in workflow
+assert ("--prerelease --latest=false" in workflow and "--latest=true" not in workflow) if "-rc." in version else ("--latest=true" in workflow and "--prerelease --latest=false" not in workflow)
 assert "for(JSONObject e:displayEntities())if(slotSensor(e))" in cloud and "slotAllowed(" not in cloud
 assert "slotOptionKey(e)" in cloud and "dashboardValue(e,s,m)" in cloud
 assert "github.event_name != 'pull_request'" in workflow
@@ -373,3 +373,13 @@ assert "registerDefaultNetworkCallback" in cloud and "unregisterNetworkCallback"
 assert "onLinkPropertiesChanged" in cloud and "onCapabilitiesChanged" in cloud
 assert "ACCESS_FINE_LOCATION" not in (app/"src/main/AndroidManifest.xml").read_text()
 assert "ACCESS_COARSE_LOCATION" not in (app/"src/main/AndroidManifest.xml").read_text()
+
+# Active profile isolation and RC channel checks.
+vehicles=(java/"VehicleProfiles.java").read_text()
+assert "putString(ACTIVE,target).putLong(EPOCH" in vehicles and "synchronized(SecureStorage.class)" in vehicles
+assert "VehicleProfiles.credentialPrefixes(p)" in storage and "VehicleProfiles.anyCredential" in storage
+assert "VehicleProfiles.scope(p)" in cloud and "VehicleProfiles.choose(a)" in cloud
+assert "VehicleProfiles.current(prefs,vehicleProfile)" in auth and "VehicleProfiles.token(c)" in widgets
+assert "VehicleProfiles.token(c)" in smswidget and "VehicleProfiles.current" in (java/"RakApiVehicle.java").read_text()
+assert "VehicleProfiles.current" in (java/"WidgetRefreshWork.java").read_text()
+assert "UpdatePolicy.candidate(version(c))" in updates
