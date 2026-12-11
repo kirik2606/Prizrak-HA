@@ -42,7 +42,7 @@ final class RakSensorChecks {
     }
     static void catalogChecks()throws Exception{
         org.json.JSONArray rows=new org.json.JSONArray();
-        rows.put(catalogRow("future_metric","number",42,"%"));
+        rows.put(catalogRow("future_metric","number",42,"%").put("vehicle_measured_at","2026-01-01T10:00:00+02:00"));
         rows.put(catalogRow("fault_code","text","0001",JSONObject.NULL));
         rows.put(catalogRow("stale_metric","number",99,JSONObject.NULL).put("quality","unavailable"));
         rows.put(catalogRow("speed","number",50,JSONObject.NULL));
@@ -55,12 +55,48 @@ final class RakSensorChecks {
         require(result.get(0).id.equals("sensor.rak_extra_future_metric")&&result.get(0).value.equals("42")&&result.get(0).unit.equals("%"));
         require(result.get(1).value.equals("0001")&&result.get(1).kind.equals("text"));
         require(result.get(2).value.equals("unknown"));
+        require(result.get(0).observed.equals("2026-01-01T10:00:00Z")&&result.get(0).measured.equals("2026-01-01T08:00:00Z"));
+        require(result.get(1).presentation().isNull("vehicle_measured_at"));
         require(!RakApiVehicle.knownField("future_metric")&&RakSensorCatalog.extra(result.get(0).id));
         require(RakSensorCatalog.parse(new JSONObject()).isEmpty());
         require(!RakSensorCatalog.enabled(new JSONObject())&&RakSensorCatalog.enabled(response));
     }
+    static TecelTelemetry.Definition definition(String key){
+        for(TecelTelemetry.Definition d:TecelTelemetry.DEFINITIONS)if(d.key.equals(key))return d;
+        throw new AssertionError("Missing definition");
+    }
+    static void tecelChecks()throws Exception{
+        JSONObject state=new JSONObject().put("geo",new JSONObject().put("lat",52).put("lon",3))
+                .put("gsm_level",4).put("rpm",800).put("autolaunch_fault_code","0001")
+                .put("is_dual_sim",true).put("sim_2_is_plugged",true)
+                .put("balance_sim2",new JSONObject().put("value",-12.5)).put("gsm_level_sim2",7)
+                .put("ev_battery_level_percent",84).put("motohour","8");
+        JSONObject patch=new JSONObject().put("geo",new JSONObject().put("lat",53));
+        require(TecelModel.touched(patch,"geo.lat")&&!TecelModel.touched(patch,"geo.lon")&&!TecelModel.touched(patch,"rpm"));
+        TecelModel.merge(state,patch);
+        require("53".equals(TecelModel.sensorValue(state,"latitude","geo.lat"))&&"3".equals(TecelModel.sensorValue(state,"longitude","geo.lon")));
+        require("40".equals(TecelModel.sensorValue(state,"gsm_level","gsm_level")));
+        require("800".equals(TecelModel.sensorValue(state,"rpm","rpm")));
+        require("unknown".equals(TecelModel.sensorValue(new JSONObject().put("rpm",-1),"rpm","rpm")));
+        require("unknown".equals(TecelModel.sensorValue(new JSONObject().put("gsm_level",11),"gsm_level","gsm_level")));
+        require("unknown".equals(TecelModel.sensorValue(new JSONObject().put("rpm",false),"rpm","rpm")));
+        require(TecelTelemetry.DEFINITIONS.length==55);
+        require("0001".equals(definition("autolaunch_fault").value(state)));
+        require("84".equals(definition("ev_battery_level").value(state))&&"%".equals(definition("ev_battery_level").unit));
+        require("unknown".equals(definition("motor_hours_raw").value(state)));
+        require(definition("sim2_balance").allowed(state)&&"-12.5".equals(definition("sim2_balance").value(state)));
+        require("7".equals(definition("sim2_signal_level").value(state))&&definition("sim2_signal_level").unit.isEmpty());
+        require(!TecelModel.secondSimPresent(new JSONObject().put("is_dual_sim","true").put("sim_2_is_plugged",true)));
+        state.put("sim_2_is_plugged",false);TecelTelemetry.clearAbsentSim2(state);
+        require(!definition("sim2_balance").allowed(state)&&!state.has("balance_sim2")&&!state.has("gsm_level_sim2"));
+        state.put("sim_2_is_plugged",true);
+        require("unknown".equals(definition("sim2_balance").value(state)));
+        JSONObject clear=new JSONObject().put("geo",JSONObject.NULL);
+        require(TecelModel.touched(clear,"geo.lon"));TecelModel.merge(state,clear);
+        require("unknown".equals(TecelModel.sensorValue(state,"longitude","geo.lon")));
+    }
     static void run()throws Exception{
-        catalogChecks();
+        catalogChecks();tecelChecks();
         require(RakApiVehicle.STATE.length==34&&RakApiVehicle.LOCATION.length==7);
         HashSet<String> fields=new HashSet<>(Arrays.asList(RakApiVehicle.STATE));fields.addAll(Arrays.asList(RakApiVehicle.LOCATION));require(fields.size()==41);
         for(String key:fields){
