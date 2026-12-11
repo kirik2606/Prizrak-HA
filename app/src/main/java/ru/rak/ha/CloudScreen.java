@@ -105,7 +105,7 @@ final class CloudScreen {
   if(rakLive!=null)rakLive.refresh();}
 
 
- final Runnable networkWatch=new Runnable(){public void run(){if(!active)return;checkRoute();if(OnlineSettings.direct(p)&&ready){String next=selected+":"+fieldFresh("guard")+":"+fieldFresh("rpm")+":"+fieldFresh("connection");if(!next.equals(freshnessSignature)){freshnessSignature=next;queue();}}ui.postDelayed(this,3000);}};
+ final Runnable networkWatch=new Runnable(){public void run(){if(!active)return;checkRoute();if(OnlineSettings.direct(p)&&ready){String next=tecelFreshnessSignature();if(!next.equals(freshnessSignature)){freshnessSignature=next;queue();}}ui.postDelayed(this,3000);}};
  static final String[] KEYS={"guard_on","guard_off","autolaunch_on","autolaunch_off"}, LABELS={"Закрыть","Открыть","Автозапуск / продлить","Остановить автозапуск"};
  CloudScreen(MainActivity activity){a=activity;p=a.prefs;selected=p.getString("cloud_device","");}
  void show(){
@@ -251,6 +251,24 @@ final class CloudScreen {
  void tecelEntity(String domain,String device,String key)throws JSONException{String id=tecelId(domain,device,key);entities.put(id,obj("entity_id",id,"unique_id","tecel_"+device+"_"+key,"device_id",device,"platform","prizrak"));}
  String tecelTimestamp(){tecelClock=Math.max(System.currentTimeMillis(),tecelClock+1);java.text.SimpleDateFormat f=new java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'",Locale.US);f.setTimeZone(TimeZone.getTimeZone("UTC"));return f.format(new Date(tecelClock));}
  void tecelState(String domain,String device,String key,String value,String unit,String stamp)throws JSONException{String id=tecelId(domain,device,key);JSONObject old=states.get(id);String changed=old!=null&&value.equals(old.optString("state"))?old.optString("last_changed",stamp):stamp;JSONObject attrs=obj("unit_of_measurement",unit);states.put(id,obj("entity_id",id,"state",value,"attributes",attrs,"last_changed",changed,"last_updated",stamp));}
+ void updateTecelExtras(String device,JSONObject full,JSONObject patch,Map<String,Long> fields,long now)throws JSONException{
+  TecelTelemetry.clearAbsentSim2(full);
+  for(TecelTelemetry.Definition d:TecelTelemetry.DEFINITIONS){
+   String id=d.id(device);
+   if(d.sim2&&TecelModel.secondSimAbsent(full)){fields.remove(d.key);entities.remove(id);states.remove(id);continue;}
+   boolean touched=TecelModel.touched(patch,d.path);
+   if(touched)fields.put(d.key,now);
+   if(!d.allowed(full)){entities.remove(id);states.remove(id);continue;}
+   Long at=fields.get(d.key);
+   if(at==null||at<=0||!touched&&states.containsKey(id))continue;
+   String value=d.value(full);
+   if("unknown".equals(value)&&!entities.containsKey(id))continue;
+   String observed=java.time.Instant.ofEpochMilli(System.currentTimeMillis()-Math.max(0,now-at)).toString();
+   RakSensorCatalog.Sensor sensor=new RakSensorCatalog.Sensor(id,d.name,d.kind,value,d.unit,"unknown".equals(value)?"unavailable":"unverified",observed);
+   entities.put(id,obj("entity_id",id,"unique_id",id,"device_id",device,"platform","tecel_extra","name",d.name,"catalog_kind",d.kind,"catalog_key",d.key,"catalog_group",d.group));
+   states.put(id,sensor.presentation());
+  }
+ }
  void connectTecel(){if(a.demo())return;
   String restriction=TecelClient.restriction(a);if(!restriction.isEmpty()){blocked=true;tecelRateLimited=TecelClient.rateLimited(a);message=restriction;ui.removeCallbacks(retry);finishManual(false,restriction);queue();return;}
   if(TecelClient.inUse()){ui.removeCallbacks(retry);ui.postDelayed(retry,1000);return;}
@@ -263,9 +281,23 @@ final class CloudScreen {
     ArrayList<String> ids=cars();if(!ids.contains(selected))selected=ids.size()==1?ids.get(0):"";p.edit().putString("cloud_device",selected).apply();ready=true;attempt=0;message=ids.isEmpty()?"Tecel: автомобили не найдены":"Tecel · ожидание данных";if(ids.isEmpty())finishManual(false,"Автомобили не найдены");queue();
    }catch(Exception e){failed("Некорректный список автомобилей Tecel");}}
    public void event(String device,JSONObject patch){if(!current()||!devices.containsKey(device))return;try{
-    JSONObject full=tecelRaw.get(device);if(full==null){full=new JSONObject();tecelRaw.put(device,full);}TecelModel.merge(full,patch);String stamp=tecelTimestamp();long now=SystemClock.elapsedRealtime();tecelSeen.put(device,now);HashMap<String,Long> fields=tecelFields.get(device);if(fields==null){fields=new HashMap<>();tecelFields.put(device,fields);}for(String key:new String[]{"guard","rpm","connection"})VehicleSafety.observe(fields,key,patch.has(VehicleSafety.field(key)),now);if(patch.has("route")){if(ServicePolicy.kilometers(TecelModel.value(patch,"route"),"km")!=null)fields.put("odometer",now);else fields.remove("odometer");}
-    for(String[] m:TecelModel.SENSORS){String value="last_update".equals(m[0])?stamp:TecelModel.value(full,m[1]);tecelState("sensor",device,m[0],value.isEmpty()?"unknown":value,m[2],stamp);}
-    for(String[] m:TecelModel.BINARY)tecelState("binary_sensor",device,m[0],TecelModel.binary(m[0],TecelModel.value(full,m[1])),"",stamp);
+    JSONObject full=tecelRaw.get(device);if(full==null){full=new JSONObject();tecelRaw.put(device,full);}
+    String previousConnection=TecelModel.value(full,"connection_state");
+    TecelModel.merge(full,patch);String stamp=tecelTimestamp();long now=SystemClock.elapsedRealtime();tecelSeen.put(device,now);
+    HashMap<String,Long> fields=tecelFields.get(device);if(fields==null){fields=new HashMap<>();tecelFields.put(device,fields);}
+    if(patch.has("connection_state")&&!previousConnection.equals(TecelModel.value(full,"connection_state")))fields.put("@connection",now);
+    for(String key:new String[]{"guard","rpm","connection"})VehicleSafety.observe(fields,key,patch.has(VehicleSafety.field(key)),now);
+    for(String[] m:TecelModel.SENSORS){
+     if(!"last_update".equals(m[0])&&!TecelModel.touched(patch,m[1]))continue;
+     String value="last_update".equals(m[0])?stamp:TecelModel.sensorValue(full,m[0],m[1]);fields.put(m[0],now);
+     tecelState("sensor",device,m[0],value,m[2],stamp);
+    }
+    for(String[] m:TecelModel.BINARY){
+     if(!TecelModel.touched(patch,m[1]))continue;
+     Object raw=TecelModel.raw(full,m[1]);fields.put(m[0],now);
+     tecelState("binary_sensor",device,m[0],TecelModel.binary(m[0],raw instanceof String?(String)raw:""),"",stamp);
+    }
+    updateTecelExtras(device,full,patch,fields,now);
     if(device.equals(selected)){last=System.currentTimeMillis();serviceOdometer();syncDisplay();checkAction();finishManual(true,null);}queue();
    }catch(Exception e){failed("Неподдерживаемые данные Tecel");}}
    public void completion(int request,boolean ok){if(!current()||pendingAction==null||pendingAction.session!=session||pendingAction.request!=request)return;if(SystemClock.elapsedRealtime()>=pendingAction.deadline){clearAction();return;}if(ok){pendingAction.accepted=true;checkAction();}else endAction(false,"Команда отклонена","Tecel вернул ошибку выполнения.");queue();}
@@ -273,8 +305,9 @@ final class CloudScreen {
   });tecel.start();
  }
  long fieldAt(String device,String key){HashMap<String,Long> fields=tecelFields.get(device);Long at=fields==null?null:fields.get(key);return at==null?0:at;}
- boolean fieldFresh(String key){return VehicleSafety.fresh(fieldAt(selected,key),SystemClock.elapsedRealtime());}
- long[] criticalTimes(){long now=SystemClock.elapsedRealtime(),wall=System.currentTimeMillis();return new long[]{VehicleSafety.wallTime(fieldAt(selected,"guard"),now,wall),VehicleSafety.wallTime(fieldAt(selected,"rpm"),now,wall),VehicleSafety.wallTime(fieldAt(selected,"connection"),now,wall)};}
+ boolean fieldFresh(String key){long at=fieldAt(selected,key);return VehicleSafety.fresh(at,SystemClock.elapsedRealtime())&&("connection".equals(key)||at>=fieldAt(selected,"@connection"));}
+ String tecelFreshnessSignature(){StringBuilder signature=new StringBuilder(selected);Map<String,Long> fields=tecelFields.get(selected);if(fields!=null)for(String key:new TreeSet<>(fields.keySet()))signature.append(':').append(key).append('=').append(fieldFresh(key));return signature.toString();}
+ long[] criticalTimes(){long now=SystemClock.elapsedRealtime(),wall=System.currentTimeMillis();return new long[]{fieldFresh("guard")?VehicleSafety.wallTime(fieldAt(selected,"guard"),now,wall):0,fieldFresh("rpm")?VehicleSafety.wallTime(fieldAt(selected,"rpm"),now,wall):0,fieldFresh("connection")?VehicleSafety.wallTime(fieldAt(selected,"connection"),now,wall):0};}
  boolean tecelFresh(){return a.demo()||fieldFresh("connection");}
  static long rakRetryDelay(int attempt){return new long[]{5000,15000,30000,60000,120000}[Math.min(attempt,4)];}
  void failed(String reason){disconnect(reason);if(active&&!blocked){long delay=OnlineSettings.direct(p)?Math.min(60000,5000L<<Math.min(attempt++,4)):rakRetryDelay(attempt++);ui.removeCallbacks(retry);ui.postDelayed(retry,delay);}}
@@ -327,32 +360,37 @@ final class CloudScreen {
  void syncDisplay(){snapshot.sync(this);}
  boolean hasDisplayCache(){snapshot.load(this);return !snapshot.values.isEmpty();}
  Collection<JSONObject> displayEntities(){snapshot.load(this);return ready||a.demo()?entities.values():snapshot.entities.isEmpty()?entities.values():snapshot.entities.values();}
- JSONObject displayState(String id){JSONObject s=states.get(id);if(ready&&!a.demo()&&!OnlineSettings.direct(p))return s;if((ready||a.demo())&&s!=null&&valid(s.optString("state","")))return s;snapshot.load(this);JSONObject saved=snapshot.values.get(id);return saved!=null?saved:s;}
- boolean displayStale(String id){JSONObject s=states.get(id);if(metricStale()||s==null||!valid(s.optString("state","")))return true;if(!a.demo()&&OnlineSettings.direct(p)){JSONObject e=entities.get(id);String[] m=e==null?null:metric(e);if(m!=null&&(VehicleSafety.critical(m[0])||"odometer".equals(m[0])))return !fieldFresh(m[0]);}return false;}
+ JSONObject displayState(String id){JSONObject s=states.get(id);if(ready&&!a.demo()&&!OnlineSettings.direct(p))return s;if((ready||a.demo())&&s!=null)return s;snapshot.load(this);JSONObject saved=snapshot.values.get(id);return saved!=null?saved:s;}
+ boolean displayStale(String id){JSONObject s=states.get(id);if(metricStale()||s==null||!valid(s.optString("state","")))return true;if(!a.demo()&&OnlineSettings.direct(p)){JSONObject e=entities.get(id);String[] m=e==null?null:metric(e);if(e!=null&&RakSensorCatalog.extra(id))return !fieldFresh(e.optString("catalog_key"));if(m!=null)return !fieldFresh(m[0]);}return false;}
  String displayValue(String domain,String key){String found=null;for(JSONObject e:displayEntities()){String[] m=metric(e);if(belongs(e)&&m!=null&&domain.equals(m[3])&&key.equals(m[0])){if(found!=null)return "";JSONObject s=displayState(e.optString("entity_id"));if(s!=null)found=s.optString("state","");}}return found==null?"":found;}
  String metricScope(){return (a.demo()?"demo":OnlineSettings.direct(p)?"tecel":"ha")+":"+selected+":";}
  // Read-only visibility preference scoped to the paired vehicle. Never used by stateOf, commands, map or widgets.
  boolean rakPresentation(){return !a.demo()&&!OnlineSettings.direct(p)&&selected.startsWith("rak-v1:");}
+ boolean sensorInventoryPresentation(){return rakPresentation()||!a.demo()&&OnlineSettings.direct(p)&&!selected.isEmpty();}
  String visibilityPref(){return "sensor_visibility:"+metricScope();}
  Set<String> hiddenSensors(){return new HashSet<>(p.getStringSet(visibilityPref(),Collections.emptySet()));}
  boolean missingSensor(JSONObject e){JSONObject s=states.get(e.optString("entity_id"));return s==null||!valid(s.optString("state",""));}
  boolean hiddenRakSensor(JSONObject e){
-  if(!rakPresentation()||!"rak_v1".equals(e.optString("platform")))return false;
+  if(!sensorInventoryPresentation())return false;
   String id=e.optString("entity_id");
   return p.getStringSet(visibilityPref(),Collections.emptySet()).contains(id)
     ||ready&&p.getBoolean(visibilityPref()+":hide_missing",false)&&missingSensor(e);
  }
  void sensorVisibility(){
-  if(!rakPresentation()||!attached||!a.resumed||a.gate.locked)return;
+  if(!sensorInventoryPresentation()||!attached||!a.resumed||a.gate.locked)return;
   String scope=metricScope(),pref=visibilityPref();Set<String> hidden=hiddenSensors();
   ArrayList<String> ids=new ArrayList<>(),labels=new ArrayList<>();
-  for(String key:RakApiVehicle.STATE)ids.add(RakApiVehicle.id(key));
-  for(String key:RakApiVehicle.LOCATION)ids.add(RakApiVehicle.id(key));
-  ArrayList<String> extraIds=new ArrayList<>();for(JSONObject e:entities.values())if(belongs(e)&&RakSensorCatalog.extra(e.optString("entity_id")))extraIds.add(e.optString("entity_id"));Collections.sort(extraIds);ids.addAll(extraIds);
+  if(rakPresentation()){
+   for(String key:RakApiVehicle.STATE)ids.add(RakApiVehicle.id(key));
+   for(String key:RakApiVehicle.LOCATION)ids.add(RakApiVehicle.id(key));
+   ArrayList<String> extraIds=new ArrayList<>();for(JSONObject e:entities.values())if(belongs(e)&&RakSensorCatalog.extra(e.optString("entity_id")))extraIds.add(e.optString("entity_id"));Collections.sort(extraIds);ids.addAll(extraIds);
+  }else{for(JSONObject e:displayEntities())if(dashboardSensor(e))ids.add(e.optString("entity_id"));Collections.sort(ids);}
   boolean[] checked=new boolean[ids.size()+1];labels.add("Скрывать датчики без текущих показаний");checked[0]=p.getBoolean(pref+":hide_missing",false);
-  for(int i=0;i<ids.size();i++){String id=ids.get(i);boolean extra=RakSensorCatalog.extra(id);String key=extra?id:RakApiVehicle.field(id);String[] spec=extra?null:metricSpec(key);
-   JSONObject e=entities.get(id);String suffix=!ready?" · нет текущих данных":e==null?" · не получен":missingSensor(e)?" · нет показаний":"";
-   labels.add((extra&&e!=null?label(e,states.get(id)):spec==null?key:spec[1])+suffix);checked[i+1]=!hidden.contains(id);
+  for(int i=0;i<ids.size();i++){String id=ids.get(i);boolean extra=RakSensorCatalog.extra(id);JSONObject e=entities.get(id);
+   if(e==null)e=snapshot.entities.get(id);
+   String key=rakPresentation()&&!extra?RakApiVehicle.field(id):id;String[] spec=extra?null:rakPresentation()?metricSpec(key):e==null?null:metric(e);
+   String suffix=!ready?" · нет текущих данных":e==null?" · не получен":missingSensor(e)?" · нет показаний":"";
+   labels.add((spec!=null?spec[1]:e!=null?label(e,states.get(id)):key)+suffix);checked[i+1]=!hidden.contains(id);
   }
   new UiDialog(a).setTitle("Датчики автомобиля").setMessage("Включённые датчики показываются в списке. Временное отсутствие показаний не означает отсутствие оборудования. Настройка не отключает чтение, карту, виджеты или защиту команд.")
    .setMultiChoiceItems(labels.toArray(new String[0]),checked,(d,i,on)->checked[i]=on)
@@ -388,12 +426,12 @@ final class CloudScreen {
   if(!a.demo()&&!OnlineSettings.direct(p)){
    try{String id=RakApiVehicle.id(key);if(!id.startsWith(domain+"."))return "";JSONObject e=entities.get(id),s=states.get(id);return e!=null&&belongs(e)&&s!=null?s.optString("state",""):"";}catch(IllegalArgumentException absent){return "";}
   }
-  if(!a.demo()&&OnlineSettings.direct(p)&&VehicleSafety.critical(key)&&!fieldFresh(key))return "unknown";
+  if(!a.demo()&&OnlineSettings.direct(p)){if(!fieldFresh(key))return "unknown";String id=tecelId(domain,selected,key);JSONObject e=entities.get(id),s=states.get(id);return e!=null&&belongs(e)&&s!=null?s.optString("state",""):"";}
   String found=null;for(JSONObject e:entities.values()){if(!belongs(e))continue;String id=e.optString("entity_id"),uid=e.optString("unique_id");if(!id.startsWith(domain+"."))continue;
    if(uid.endsWith("_"+key)||id.endsWith("_"+key)){JSONObject s=states.get(id);if(s==null)continue;if(found!=null)return "";found=s.optString("state","");}}
   return found==null?"":found;
  }
- void publishWidget(){if(a.demo()||!ready||selected.isEmpty()||last<=0)return;String[] values=new String[VehicleWidgets.KEYS.length];Map<String,String> ids=new HashMap<>();for(int i=0;i<values.length;i++){String key=VehicleWidgets.KEYS[i],domain=i==8||i>=10?"sensor":"binary_sensor";if("sensor".equals(domain)){String entity=exactSensor(key);JSONObject s=states.get(entity);values[i]=OnlineSettings.direct(p)&&VehicleSafety.critical(key)?stateOf(domain,key):s==null?"":s.optString("state","");if(!entity.isEmpty())ids.put(key,entity);continue;}values[i]=stateOf(domain,key);String found=null;for(JSONObject e:entities.values()){if(!belongs(e))continue;String id=e.optString("entity_id"),uid=e.optString("unique_id");if(id.startsWith(domain+".")&&(uid.endsWith("_"+key)||id.endsWith("_"+key))){if(found!=null){found="";break;}found=id;}}if(found!=null&&!found.isEmpty())ids.put(key,found);}SharedPreferences.Editor widgetCommands=a.getSharedPreferences(VehicleWidgets.CACHE,0).edit();for(String metric:new String[]{"battery_voltage","rpm","speed","temperature"})widgetCommands.putString("unit_"+metric,sensorUnit(metric));for(String key:KEYS){String id=command(key);widgetCommands.putString("cmd_"+key,id==null?"":OnlineSettings.direct(p)?id:"v1");}widgetCommands.apply();VehicleWidgets.publish(a,selected,values,!"on".equals(values[9])||OnlineSettings.direct(p)&&!tecelFresh(),last,ids,OnlineSettings.direct(p)?criticalTimes():null);}
+ void publishWidget(){if(a.demo()||!ready||selected.isEmpty()||last<=0)return;String[] values=new String[VehicleWidgets.KEYS.length];Map<String,String> ids=new HashMap<>();for(int i=0;i<values.length;i++){String key=VehicleWidgets.KEYS[i],domain=i==8||i>=10?"sensor":"binary_sensor";if("sensor".equals(domain)){String entity=exactSensor(key);JSONObject s=states.get(entity);values[i]=OnlineSettings.direct(p)?stateOf(domain,key):s==null?"":s.optString("state","");if(!entity.isEmpty())ids.put(key,entity);continue;}values[i]=stateOf(domain,key);String found=null;for(JSONObject e:entities.values()){if(!belongs(e))continue;String id=e.optString("entity_id"),uid=e.optString("unique_id");if(id.startsWith(domain+".")&&(uid.endsWith("_"+key)||id.endsWith("_"+key))){if(found!=null){found="";break;}found=id;}}if(found!=null&&!found.isEmpty())ids.put(key,found);}SharedPreferences.Editor widgetCommands=a.getSharedPreferences(VehicleWidgets.CACHE,0).edit();for(String metric:new String[]{"battery_voltage","rpm","speed","temperature"})widgetCommands.putString("unit_"+metric,sensorUnit(metric));for(String key:KEYS){String id=command(key);widgetCommands.putString("cmd_"+key,id==null?"":OnlineSettings.direct(p)?id:"v1");}widgetCommands.apply();VehicleWidgets.publish(a,selected,values,!"on".equals(values[9])||OnlineSettings.direct(p)&&!tecelFresh(),last,ids,OnlineSettings.direct(p)?criticalTimes():null);}
  void renderVehicleStatus(){
   if(diagram==null)return;int neutral=MainActivity.MUTED,good=MainActivity.ACCENT,amber=MainActivity.WARN;
   String conn=stateOf("binary_sensor","connection"),lock=displayValue("binary_sensor","central_lock"),guard=displayValue("binary_sensor","guard"),ignition=displayValue("binary_sensor","ignition"),rpm=displayValue("sensor","rpm");
@@ -468,12 +506,19 @@ final class CloudScreen {
  }
  boolean hiddenMetric(JSONObject e){String id=e.optString("entity_id"),uid=e.optString("unique_id");if("rak_v1".equals(e.optString("platform"))){String[] spec=metric(e);return spec!=null&&("6".equals(spec[2])||"sim_vendor".equals(spec[0])||"sim_balance".equals(spec[0]));}if(id.startsWith("sensor.")){for(String key:new String[]{"sim_vendor","sim_balance","sim_1_vendor","sim_2_vendor","sim_1_balance","sim_2_balance"})if(uid.endsWith("_"+key)||id.endsWith("_"+key))return true;}return id.startsWith("binary_sensor.")&&(uid.endsWith("_connection")||id.endsWith("_connection"));}
  int metricColumns(View panel){int width=panel.getWidth();if(width<=0&&panel.getParent() instanceof View)width=((View)panel.getParent()).getWidth();if(width<=0)return 2;return width<a.dp(250)?1:width>=a.dp(510)?3:2;}
- double[] mapCoordinates(){if(!a.demo()&&!OnlineSettings.direct(p)&&(!ready||!RakApiVehicle.available(rakCaps,"location_available")))return null;JSONObject lat=states.get(exactSensor("latitude")),lon=states.get(exactSensor("longitude"));return lat==null||lon==null?null:VehicleMap.coordinates(lat.optString("state",""),lon.optString("state",""));}
+ double[] mapCoordinates(){if(!a.demo()&&!OnlineSettings.direct(p)&&(!ready||!RakApiVehicle.available(rakCaps,"location_available")))return null;if(!a.demo()&&OnlineSettings.direct(p)&&(!ready||!fieldFresh("latitude")||!fieldFresh("longitude")))return null;JSONObject lat=states.get(exactSensor("latitude")),lon=states.get(exactSensor("longitude"));return lat==null||lon==null?null:VehicleMap.coordinates(lat.optString("state",""),lon.optString("state",""));}
  // Read-only inventory of every registered sensor for the selected vehicle.
  // Preserve the familiar top sections and map; append the restored groups below.
  boolean dashboardSensor(JSONObject e){String id=e.optString("entity_id");String[] m=metric(e);return belongs(e)&&("rak_v1".equals(e.optString("platform"))||m==null||!"6".equals(m[2]))&&(id.startsWith("sensor.")||id.startsWith("binary_sensor.")||id.startsWith("device_tracker."));}
  static final String[] DASHBOARD_GROUPS={"Навигация","Безопасность и двери","Комфорт и обогрев","Показатели автомобиля","Температура","Мобильная связь","Дополнительные данные GPS","Другие датчики","Информация об автомобиле"};
  int dashboardGroup(String[] m){if(m==null)return 7;switch(Integer.parseInt(m[2])){case 0:return 3;case 1:return 4;case 2:return 5;case 3:return Arrays.asList("gps","satellites","latitude","longitude").contains(m[0])?0:6;case 4:return 1;case 5:return 2;case 6:return 8;default:return 7;}}
+ int sensorGroup(JSONObject e){return "tecel_extra".equals(e.optString("platform"))?e.optInt("catalog_group",7):dashboardGroup(metric(e));}
+ String dashboardLabel(JSONObject e,JSONObject s,String[] m){
+  String name=m==null?label(e,s):m[1];String id=e.optString("entity_id");
+  if(s!=null&&valid(s.optString("state",""))&&displayStale(id))return name+" · последние данные";
+  if(RakSensorCatalog.extra(id)&&s!=null&&"unverified".equals(s.optString("quality")))return name+" · не подтверждено";
+  return name;
+ }
  String dashboardValue(JSONObject e,JSONObject s,String[] m){if(s==null||!valid(s.optString("state","")))return "—";String raw=s.optString("state","");
   if(RakSensorCatalog.extra(e.optString("entity_id"))&&"text".equals(e.optString("catalog_kind")))return raw;
   if(m!=null&&"odometer".equals(m[0])){JSONObject at=s.optJSONObject("attributes");String u=at==null?"":at.optString("unit_of_measurement","");java.math.BigDecimal km=ServicePolicy.odometer(raw,u,"prizrak".equals(e.optString("platform"))&&e.optString("unique_id").matches("prizrak_.+_odometer"));if(km!=null)return ServiceScreen.km(km)+" км";}if(m!=null)return metricValue(s,m);
@@ -515,18 +560,18 @@ final class CloudScreen {
  void renderDashboard(){
   ArrayList<JSONObject> ss=new ArrayList<>();for(JSONObject e:displayEntities())if(dashboardSensor(e)&&!hiddenRakSensor(e))ss.add(e);
   Collections.sort(ss,(x,y)->{String[] mx=metric(x),my=metric(y);int ix=mx==null?999:Arrays.asList(METRICS).indexOf(mx),iy=my==null?999:Arrays.asList(METRICS).indexOf(my);int order=Integer.compare(ix,iy);return order!=0?order:x.optString("entity_id").compareTo(y.optString("entity_id"));});
-  boolean stale=metricStale();for(JSONObject e:ss){String id=e.optString("entity_id");if(snapshot.values.containsKey(id)&&displayStale(id)){stale=true;break;}}int columns=metricColumns(data);StringBuilder layout=new StringBuilder(metricScope()).append(columns).append("|").append(mapCoordinates()!=null).append("|").append(HistoryScreen.sensorAllowed(this));for(JSONObject e:ss)layout.append("|").append(e.optString("entity_id"));
-  if(layout.toString().equals(dashboardLayout)&&!ss.isEmpty()&&dashboardAge!=null){dashboardAge.setVisibility(stale?View.VISIBLE:View.GONE);for(JSONObject e:ss){String id=e.optString("entity_id");TextView val=dashboardRows.get(id);if(val==null)continue;String[] m=metric(e);JSONObject s=displayState(id);String value=dashboardValue(e,s,m);boolean muted=displayStale(id)||"—".equals(value);if(!value.contentEquals(val.getText()))val.setText(value);val.setTextColor(muted?MainActivity.MUTED:MainActivity.TEXT);dashboardIcons.get(id).setColorFilter(muted?MainActivity.MUTED:MainActivity.ACCENT);TextView title=dashboardLabels.get(id);String label=m==null?label(e,s):m[1];if(!label.contentEquals(title.getText()))title.setText(label);animateMetric(val,"all:"+id,muted);}return;}
+  boolean stale=metricStale();for(JSONObject e:ss){String id=e.optString("entity_id");if(displayStale(id)&&displayState(id)!=null&&valid(displayState(id).optString("state",""))){stale=true;break;}}int columns=metricColumns(data);StringBuilder layout=new StringBuilder(metricScope()).append(columns).append("|").append(mapCoordinates()!=null).append("|").append(HistoryScreen.sensorAllowed(this));for(JSONObject e:ss)layout.append("|").append(e.optString("entity_id"));
+  if(layout.toString().equals(dashboardLayout)&&!ss.isEmpty()&&dashboardAge!=null){dashboardAge.setVisibility(stale?View.VISIBLE:View.GONE);for(JSONObject e:ss){String id=e.optString("entity_id");TextView val=dashboardRows.get(id);if(val==null)continue;String[] m=metric(e);JSONObject s=displayState(id);String value=dashboardValue(e,s,m);boolean muted=displayStale(id)||"—".equals(value);if(!value.contentEquals(val.getText()))val.setText(value);val.setTextColor(muted?MainActivity.MUTED:MainActivity.TEXT);dashboardIcons.get(id).setColorFilter(muted?MainActivity.MUTED:MainActivity.ACCENT);TextView title=dashboardLabels.get(id);String label=dashboardLabel(e,s,m);if(!label.contentEquals(title.getText()))title.setText(label);animateMetric(val,"all:"+id,muted);}return;}
   dashboardLayout=layout.toString();android.transition.TransitionManager.endTransitions(data);data.removeAllViews();dashboardRows.clear();dashboardLabels.clear();dashboardIcons.clear();dashboardHeaders.clear();dashboardGroups.clear();dashboardAge=a.text("Последние показания · актуальность не подтверждена",13,MainActivity.MUTED);data.addView(dashboardAge);dashboardAge.setVisibility(stale&&!ss.isEmpty()?View.VISIBLE:View.GONE);
-  if(rakPresentation()){Button visibility=a.button("Настроить датчики",false);LinearLayout.LayoutParams vp=new LinearLayout.LayoutParams(-1,-2);vp.setMargins(a.dp(DesignTokens.CARD_MARGIN),a.dp(DesignTokens.GAP),a.dp(DesignTokens.CARD_MARGIN),a.dp(DesignTokens.GAP));data.addView(visibility,vp);visibility.setOnClickListener(v->sensorVisibility());}
+  if(sensorInventoryPresentation()){Button visibility=a.button("Настроить датчики",false);LinearLayout.LayoutParams vp=new LinearLayout.LayoutParams(-1,-2);vp.setMargins(a.dp(DesignTokens.CARD_MARGIN),a.dp(DesignTokens.GAP),a.dp(DesignTokens.CARD_MARGIN),a.dp(DesignTokens.GAP));data.addView(visibility,vp);visibility.setOnClickListener(v->sensorVisibility());}
   boolean mapAdded=false;int visible=0;int cardMargin=a.dp(DesignTokens.CARD_MARGIN);for(int group=0;group<DASHBOARD_GROUPS.length;group++){int n=0;LinearLayout row=null,body=null;
-   int count=0;for(JSONObject e:ss)if(dashboardGroup(metric(e))==group)count++;
+   int count=0;for(JSONObject e:ss)if(sensorGroup(e)==group)count++;
    if(count==0)continue;
-   for(JSONObject e:ss){String[] m=metric(e);if(dashboardGroup(m)!=group)continue;
+   for(JSONObject e:ss){String[] m=metric(e);if(sensorGroup(e)!=group)continue;
     String id=e.optString("entity_id");JSONObject s=displayState(id);String value=dashboardValue(e,s,m);boolean muted=displayStale(id)||"—".equals(value);
     if(n==0)body=addDashboardGroup(group,count,m,cardMargin);
     if(n%columns==0){row=new LinearLayout(a);row.setBaselineAligned(false);body.addView(row);}LinearLayout card=a.vertical();GradientDrawable bg=new GradientDrawable();bg.setColor(MainActivity.PANEL);bg.setCornerRadius(a.dp(DesignTokens.CARD));card.setBackground(bg);card.setPadding(a.dp(9),a.dp(5),a.dp(9),a.dp(5));card.setMinimumHeight(a.dp(70));
-    ImageView im=new ImageView(a);im.setImageResource(metricIcon(m));im.setColorFilter(muted?MainActivity.MUTED:MainActivity.ACCENT);card.addView(im,new LinearLayout.LayoutParams(a.dp(18),a.dp(18)));TextView val=a.text(value,19,muted?MainActivity.MUTED:MainActivity.TEXT);val.setTypeface(null,Typeface.BOLD);card.addView(val);animateMetric(val,"all:"+id,muted);TextView title=a.text(m==null?label(e,s):m[1],12,MainActivity.MUTED);card.addView(title);dashboardRows.put(id,val);dashboardLabels.put(id,title);dashboardIcons.put(id,im);LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-2,1);lp.setMargins(cardMargin,cardMargin,cardMargin,cardMargin);row.addView(card,lp);if(HistoryScreen.sensorAllowed(this)&&!RakSensorCatalog.extra(id))card.setOnClickListener(v->HistoryScreen.sensor(this,id));n++;
+    ImageView im=new ImageView(a);im.setImageResource(metricIcon(m));im.setColorFilter(muted?MainActivity.MUTED:MainActivity.ACCENT);card.addView(im,new LinearLayout.LayoutParams(a.dp(18),a.dp(18)));TextView val=a.text(value,19,muted?MainActivity.MUTED:MainActivity.TEXT);val.setTypeface(null,Typeface.BOLD);card.addView(val);animateMetric(val,"all:"+id,muted);TextView title=a.text(dashboardLabel(e,s,m),12,MainActivity.MUTED);card.addView(title);dashboardRows.put(id,val);dashboardLabels.put(id,title);dashboardIcons.put(id,im);LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-2,1);lp.setMargins(cardMargin,cardMargin,cardMargin,cardMargin);row.addView(card,lp);if(HistoryScreen.sensorAllowed(this)&&!RakSensorCatalog.extra(id))card.setOnClickListener(v->HistoryScreen.sensor(this,id));n++;
    }if(n%columns!=0)for(int i=n%columns;i<columns;i++){LinearLayout.LayoutParams filler=new LinearLayout.LayoutParams(0,1,1);int margin=a.dp(DesignTokens.CARD_MARGIN);filler.setMargins(margin,0,margin,0);row.addView(new View(a),filler);}
    visible+=n;if(group==0&&n>0){mapAdded=true;Button map=DashboardButtons.map(a,mapCoordinates()!=null);LinearLayout.LayoutParams mapParams=new LinearLayout.LayoutParams(-1,-2);mapParams.setMargins(cardMargin,cardMargin,cardMargin,cardMargin);body.addView(map,mapParams);map.setOnClickListener(v->{double[] coordinates=mapCoordinates();if(coordinates!=null){if(a.demo())DemoSession.map(a);else VehicleMap.open(a,coordinates);}});}
   }
