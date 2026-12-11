@@ -156,8 +156,11 @@ def main():
     loaded(admin, "prizrak")
     flow = start(admin, "rak_ha")
     choices = selection(flow)
-    selected = next(row for row in choices if row["label"] == "synthetic-a")
-    assert len(choices) == 2
+    # rc2 explicitly disambiguates supported source domains; never select by position.
+    suffix = " · Prizrak Monitoring" if server == "2.0.1rc2" else ""
+    expected_labels = {"synthetic-a" + suffix, "synthetic-b" + suffix}
+    assert len(choices) == 2 and {row["label"] for row in choices} == expected_labels, "Unexpected synthetic source choices"
+    selected = next(row for row in choices if row["label"] == "synthetic-a" + suffix)
     assert submit(admin, flow, {"vehicle": selected["value"], "external_url": ""})["type"] == "create_entry"
     entry = loaded(admin, "rak_ha")[0]["entry_id"]
     pair = menu(admin, entry, "pair")
@@ -203,7 +206,7 @@ def main():
     assert submit(admin, phone, {"permissions": permissions, "revoke": False, "confirm": True}, OPTIONS)["reason"] == "phone_saved"
     run("sensor_types")
     run("read", speed=0)
-    run("sensor_contract")
+    run("sensor_contract", server=server)
     run("schema_mode")
     # Separate the earlier pairing/read suite from the gateway per-peer 24/minute admission window.
     time.sleep(61)
