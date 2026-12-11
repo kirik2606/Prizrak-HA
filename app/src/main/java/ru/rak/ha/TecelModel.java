@@ -36,5 +36,13 @@ final class TecelModel {
    case "gps":return "Actual".equals(value)?"on":"NotActual".equals(value)||"Invalid".equals(value)?"off":"unknown";
    default:return "Open".equals(value)?"on":"Closed".equals(value)||"Close".equals(value)?"off":"unknown";
   }}
+ // A completion acknowledgement is not proof of physical execution.
+ static boolean commandRejected(JSONObject reply){
+  Object error=reply.opt("error"),result=reply.opt("result");
+  if(error!=null&&error!=JSONObject.NULL&&!String.valueOf(error).isEmpty())return true;
+  if(Boolean.FALSE.equals(result))return true;
+  if(result instanceof JSONObject){JSONObject row=(JSONObject)result;Object inner=row.opt("error");return Boolean.FALSE.equals(row.opt("success"))||inner!=null&&inner!=JSONObject.NULL&&!String.valueOf(inner).isEmpty();}
+  return false;
+ }
  static JSONObject merge(JSONObject into,JSONObject patch)throws JSONException{Iterator<String> keys=patch.keys();while(keys.hasNext()){String k=keys.next();Object v=patch.get(k);if(MERGE_OBJECTS.contains(k)&&v instanceof JSONObject&&into.optJSONObject(k)!=null){JSONObject target=into.optJSONObject(k),nested=(JSONObject)v;Iterator<String> child=nested.keys();while(child.hasNext()){String name=child.next();target.put(name,nested.get(name));}}else into.put(k,v);}return into;}
 }

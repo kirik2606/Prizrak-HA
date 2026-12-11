@@ -82,6 +82,12 @@ final class RakSensorChecks {
         throw new AssertionError("Missing definition");
     }
     static void tecelChecks()throws Exception{
+        require(TecelModel.commandRejected(new JSONObject().put("result",false)));
+        require(TecelModel.commandRejected(new JSONObject().put("result",new JSONObject().put("success",false))));
+        require(TecelModel.commandRejected(new JSONObject().put("result",new JSONObject().put("error","rejected"))));
+        require(TecelModel.commandRejected(new JSONObject().put("error","rejected")));
+        require(!TecelModel.commandRejected(new JSONObject().put("result",true)));
+        require(!TecelModel.commandRejected(new JSONObject().put("result",new JSONObject().put("success",true))));
         JSONObject state=new JSONObject().put("geo",new JSONObject().put("lat",52).put("lon",3))
                 .put("gsm_level",4).put("rpm",800).put("autolaunch_fault_code","0001")
                 .put("is_dual_sim",true).put("sim_2_is_plugged",true)
