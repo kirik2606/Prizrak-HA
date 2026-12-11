@@ -46,6 +46,12 @@ final class CloudScreen {
   if(!attached||!"cloud".equals(a.page)||a.gate!=null&&a.gate.locked||a.dashboardPanes==null||a.bannerHost==null||a.bannerHost.getChildCount()==0||startup!=null&&!startup.disposed)return;
   startup=new StartupCover(a,a.bannerHost.getChildAt(0),a.dashboardPanes);a.bannerHost.addView(startup,new FrameLayout.LayoutParams(-1,-1));queue();
  }
+ boolean startupResolved(){
+  if(hasDisplayCache()||blocked||activeNetwork()==null||active&&attempt>0&&rakLive==null&&tecel==null)return true;
+  if(OnlineSettings.direct(p))return !OnlineSettings.saved(p)||ready&&(selected.isEmpty()||tecelSeen.containsKey(selected));
+  return !RakApiProfiles.configured(p)||ready;
+ }
+ String startupStage(){return startupResolved()?"Подготовка экрана":OnlineSettings.direct(p)?ready?"Получение данных":"Подключение Tecel":"Подключение RAK HA";}
  void stopStartup(){if(startup!=null){startup.stop();startup=null;}}
  static final long ACTION_WAIT_MS=20000,BURST_MS=30000,POLL_MS=2000,READ_TIMEOUT_MS=8000,MANUAL_TIMEOUT_MS=15000;
  long burstUntil=0;boolean manualRefresh=false;int refreshRequest=-1;
@@ -421,7 +427,7 @@ final class CloudScreen {
    else if(waitingGroup<0&&group==completionGroup)tile.showCommandCompletion(completionAt);
   }
   actions.addView(a.text(waitingGroup>=0?"Ожидаем изменения состояния автомобиля…":hold?"Касание — подтверждение · удержание 1 с — отправка":"Касание — подтверждение команды",12,MainActivity.MUTED));actions.addView(a.text("Не запускайте двигатель в закрытом помещении.",12,MainActivity.MUTED));if(!a.demo()&&!OnlineSettings.direct(p))actions.addView(a.text("Показания получены от HA; физическое состояние автомобиля не подтверждено. Стоп означает отмену автозапуска.",12,MainActivity.MUTED));if(a.demo())DemoSession.controls(a,actions);}
-  if(data.getVisibility()==View.VISIBLE)renderDashboard();renderHeroMetrics();if(startup!=null)startup.rendered();publishWidget();a.consumeWidgetAction();if(a.serviceButton!=null)a.serviceButton.setVisibility(selected.isEmpty()?View.GONE:View.VISIBLE);if(a.scenarioButton!=null)a.scenarioButton.setVisibility(scenarios.available()?View.VISIBLE:View.GONE);if(serviceBanner!=null)serviceBanner.refresh();
+  if(data.getVisibility()==View.VISIBLE)renderDashboard();renderHeroMetrics();if(startup!=null)startup.rendered(startupResolved(),startupStage());publishWidget();a.consumeWidgetAction();if(a.serviceButton!=null)a.serviceButton.setVisibility(selected.isEmpty()?View.GONE:View.VISIBLE);if(a.scenarioButton!=null)a.scenarioButton.setVisibility(scenarios.available()?View.VISIBLE:View.GONE);if(serviceBanner!=null)serviceBanner.refresh();
  }
  static final String[][] METRICS={
  {"battery_voltage","Аккумулятор","0","sensor"},{"fuel_level","Топливо","0","sensor"},{"odometer","Пробег","0","sensor"},{"speed","Скорость","0","sensor"},{"rpm","Обороты","0","sensor"},
@@ -498,7 +504,7 @@ final class CloudScreen {
    if(!key.equals(groupPreference(group)))return;
    boolean open=body.getVisibility()!=View.VISIBLE;
    p.edit().putBoolean(key,open).apply();
-   android.transition.TransitionManager.beginDelayedTransition(data,new android.transition.AutoTransition().setDuration(180));
+   if(MotionUi.enabled())android.transition.TransitionManager.beginDelayedTransition(data,new android.transition.AutoTransition().setDuration(180));
    body.setVisibility(open?View.VISIBLE:View.GONE);arrow.setText(open?"⌃":"⌄");
    header.setContentDescription(title+", "+count+". "+(open?"Свернуть":"Раскрыть"));
   });
