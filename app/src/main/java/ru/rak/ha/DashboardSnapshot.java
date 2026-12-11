@@ -33,7 +33,8 @@ final class DashboardSnapshot {
    JSONObject s=c.states.get(id);
    // Do not retain serial number on disk, or replace a live missing HA value with an older one.
    if("rak_v1".equals(e.optString("platform"))&&(id.equals(RakApiVehicle.id("serial_no"))||s==null||!c.valid(s.optString("state","")))){values.remove(id);continue;}
-   if(s==null||!c.valid(s.optString("state","")))continue;
+   if(s!=null&&!c.valid(s.optString("state",""))){values.remove(id);continue;}
+   if(s==null)continue;
    JSONObject at=s.optJSONObject("attributes");JSONObject attr=c.obj("unit_of_measurement",at==null?"":at.optString("unit_of_measurement",""),"friendly_name",at==null?"":at.optString("friendly_name",""));
    values.put(id,c.obj("entity_id",id,"state",s.optString("state"),"last_updated",s.optString("last_updated",""),"attributes",attr));
   }
