@@ -22,7 +22,7 @@ public final class SmsWidget extends AppWidgetProvider {
   v.setImageViewResource(R.id.widget_button_icon,i<0?R.drawable.ic_nav_sms:MainActivity.ICONS[i]);v.setInt(R.id.widget_button_icon,"setColorFilter",ok?palette.accent:palette.muted);
   String label=i<0?"Выбрать SMS":MainActivity.TILE_LABELS[i];if(layout!=R.layout.widget_button_icon){v.setTextViewText(R.id.widget_button,label+" · SMS");v.setTextColor(R.id.widget_button,ok?palette.text:palette.muted);}
   v.setContentDescription(R.id.widget_button_root,label+" · SMS"+(ok?"":" · недоступно"));
-  Intent intent=new Intent(c,WidgetActionActivity.class).setAction("ru.rak.ha.SMS_WIDGET").setData(android.net.Uri.parse("rak-sms-widget://"+id)).putExtra(EXTRA,id).putExtra("sms_code",i<0?"":MainActivity.COMMANDS[i][1]).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS|Intent.FLAG_ACTIVITY_NO_ANIMATION);
+  Intent intent=new Intent(c,WidgetActionActivity.class).setAction("ru.rak.ha.SMS_WIDGET").setData(android.net.Uri.parse("rak-sms-widget://"+id+"/"+VehicleProfiles.token(c))).putExtra(EXTRA,id).putExtra("vehicle_profile",VehicleProfiles.token(c)).putExtra("sms_code",i<0?"":MainActivity.COMMANDS[i][1]).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS|Intent.FLAG_ACTIVITY_NO_ANIMATION);
   v.setOnClickPendingIntent(R.id.widget_button_root,PendingIntent.getActivity(c,id,intent,PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE));m.updateAppWidget(id,v);
  }
  @Override public void onUpdate(Context c,AppWidgetManager m,int[] ids){for(int id:ids)draw(c,m,id);}

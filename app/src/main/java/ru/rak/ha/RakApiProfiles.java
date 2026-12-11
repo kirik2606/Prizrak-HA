@@ -153,6 +153,7 @@ final class RakApiProfiles {
     private static void removeKeyIfUnused(Context context, String alias) {
         try {
             RakApiIdentity.Profile active = read(context, ACTIVE), pending = read(context, PENDING);
+            for(String pre:VehicleProfiles.credentialPrefixes(SecureStorage.prefs(context)))if(!pre.isEmpty())for(SecureStorage.Kind kind:new SecureStorage.Kind[]{ACTIVE,PENDING}){SharedPreferences p=SecureStorage.prefs(context);if(!p.contains(pre+kind.cipher)&&!p.contains(pre+kind.iv))continue;String cipher=p.getString(pre+kind.cipher,"");SecureStorage.policy(context,cipher);byte[] raw=SecureStorage.decrypt(kind,cipher,p.getString(pre+kind.iv,""));try{if(alias.equals(RakApiIdentity.Profile.parse(new JSONObject(new String(raw,StandardCharsets.UTF_8))).alias))return;}finally{Arrays.fill(raw,(byte)0);}}
             if ((active == null || !alias.equals(active.alias)) && (pending == null || !alias.equals(pending.alias)))
                 RakApiIdentity.delete(alias);
         } catch (Exception ignored) {
