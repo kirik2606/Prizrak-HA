@@ -11,9 +11,17 @@ final class RakSensorChecks {
         return new JSONObject().put("value",value).put("quality",quality).put("unit",unit)
             .put("ha_observed_at","2026-01-01T10:00:00Z").put("vehicle_measured_at",JSONObject.NULL);
     }
-    static void server(android.content.Context c)throws Exception{
+    static void server(android.content.Context c,String expectedServer)throws Exception{
         try(RakApiSession s=RakApiSession.connect(c,RakApiProfiles.active(c))){
-            JSONObject state=s.state().getJSONObject("fields"),location=s.location().getJSONObject("fields");
+            require("2.0.0".equals(expectedServer)||"2.0.1rc2".equals(expectedServer));
+            boolean extended=RakSensorCatalog.enabled(s.capabilities());
+            require(extended=="2.0.1rc2".equals(expectedServer));
+            JSONObject payload=extended?s.stateExtended():s.state();
+            if(extended){
+                require(payload.getInt("sensor_catalog_version")==1&&payload.getJSONArray("sensors").length()==0);
+                require(RakSensorCatalog.parse(payload).isEmpty());
+            }
+            JSONObject state=payload.getJSONObject("fields"),location=s.location().getJSONObject("fields");
             require(state.length()==34&&location.length()==7);
             require("0.0".equals(RakApiVehicle.value("speed",state.getJSONObject("speed")))||Double.parseDouble(RakApiVehicle.value("speed",state.getJSONObject("speed")))==0);
             {
