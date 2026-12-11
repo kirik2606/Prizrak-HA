@@ -26,7 +26,7 @@ final class TecelClient {
  private static synchronized void release(TecelClient client){if(owner==client)owner=null;}
  final Handler ui=new Handler(Looper.getMainLooper());final Listener listener;final AuthCache auth;final String selectedOnly;final Context context;final String userAgent,signalRAgent;
  volatile boolean closed;volatile Call currentCall;volatile WebSocket ws;
- boolean handshake,listed;int seq,devicesRequest,watchRequest;long started,lastMessage,lastEvent;JSONArray watched=new JSONArray();final HashSet<Integer> commands=new HashSet<>();
+ boolean handshake,listed;int seq,devicesRequest,watchRequest=-1;long started,lastMessage,lastEvent,watchStarted;JSONArray watched=new JSONArray();final HashSet<Integer> commands=new HashSet<>();
  interface HistoryReply{void done(List<VehicleJournal.Event> events,String error);}
  int historyRequest=-1;HistoryReply historyReply;long historyBegin,historyEnd;Runnable historyTimeout;
  boolean historyBusy(){return historyRequest>=0;}
@@ -51,7 +51,7 @@ final class TecelClient {
    }events.sort((x,y)->Long.compare(y.time,x.time));cb.done(events,null);
   }catch(Exception e){cb.done(null,"Некорректный или слишком большой ответ журнала Tecel");}
  }
- final Runnable watchdog=new Runnable(){public void run(){if(closed)return;long now=SystemClock.elapsedRealtime();if(!listed){if(now-started>60000){fail("Tecel не ответил при подключении",false);return;}}else if(now-lastMessage>60000||watched.length()>0&&now-lastEvent>120000){fail("Tecel: нет свежих событий",false);return;}else try{send(json("type",6));}catch(Exception e){fail("Связь с Tecel потеряна",false);return;}ui.postDelayed(this,15000);}};
+ final Runnable watchdog=new Runnable(){public void run(){if(closed)return;long now=SystemClock.elapsedRealtime();if(!listed){if(now-started>60000){fail("Tecel не ответил при подключении",false);return;}}else if(now-lastMessage>60000||watchRequest>=0&&now-watchStarted>15000){fail("Tecel: облачное соединение не отвечает",false);return;}else try{send(json("type",6));}catch(Exception e){fail("Связь с Tecel потеряна",false);return;}ui.postDelayed(this,15000);}};
  TecelClient(Context c,AuthCache cache,Listener l){this(c,cache,l,null);}
  TecelClient(Context c,AuthCache cache,Listener l,String device){
   context=c.getApplicationContext();auth=cache;listener=l;selectedOnly=device;
@@ -124,16 +124,17 @@ final class TecelClient {
  }catch(Rejected e){ui.post(()->fail("Tecel отклонил логин или пароль",true));}catch(HttpError e){ui.post(()->{if(!closed)httpFailure(e.code);});}catch(Exception e){String reason=SecureStorage.needsAuth(e)||e instanceof SecureStorage.MigrationRequired?SecureStorage.error(e):"Не удалось подключиться к Tecel";ui.post(()->fail(reason,SecureStorage.needsAuth(e)||e instanceof SecureStorage.MigrationRequired));}},"tecel-login").start();}
  void send(JSONObject j){WebSocket socket=ws;if(closed||socket==null||!socket.send(j.toString()+SEP))throw new IllegalStateException();}
  int invoke(String target,JSONObject arg)throws Exception{int id=++seq;send(json("type",1,"invocationId",String.valueOf(id),"target",target,"arguments",new JSONArray().put(arg)));return id;}
- void refresh()throws Exception{if(!listed||watched.length()==0)throw new IllegalStateException();watchRequest=invoke("WatchDevice",json("device_ids",watched));}
+ void refresh()throws Exception{if(!listed||watched.length()==0)throw new IllegalStateException();if(watchRequest>=0)return;watchRequest=invoke("WatchDevice",json("device_ids",watched));watchStarted=SystemClock.elapsedRealtime();}
  void receive(String raw){if(closed)return;lastMessage=SystemClock.elapsedRealtime();try{for(String part:raw.split(SEP)){if(part.trim().isEmpty())continue;JSONObject j=new JSONObject(part);
   if(!handshake){if(j.has("error")||j.has("type")){fail("Tecel отклонил SignalR",true);return;}handshake=true;devicesRequest=invoke("GetDevices",json("registrations",true,"custom_fields",true,"possible_commands",true));continue;}
   int type=j.optInt("type",-1);if(type==6){send(json("type",6));continue;}if(type==7){fail("Tecel завершил сессию",true);return;}
   if(type==3){int id=j.optInt("invocationId",-1);if(id==devicesRequest){JSONObject result=j.optJSONObject("result"),data=result==null?null:result.optJSONObject("data");JSONArray list=data==null?null:data.optJSONArray("devices");if(j.has("error")||list==null){fail("Tecel не вернул список автомобилей",false);return;}listed=true;lastEvent=SystemClock.elapsedRealtime();listener.devices(list);watched=new JSONArray();for(int i=0;i<list.length();i++){JSONObject d=list.optJSONObject(i);if(d!=null&&d.optLong("device_id",-1)>0&&(selectedOnly==null||selectedOnly.equals(String.valueOf(d.optLong("device_id")))))watched.put(d.optLong("device_id"));}if(watched.length()>0)refresh();}
-   else if(id==watchRequest&&j.has("error")){fail("Tecel отклонил подписку на автомобиль",false);return;}
+   else if(id>=0&&id==watchRequest){watchRequest=-1;JSONObject result=j.optJSONObject("result");if(j.has("error")||result!=null&&Boolean.FALSE.equals(result.opt("success"))){fail("Tecel отклонил подписку на автомобиль",false);return;}}
    else if(id==historyRequest){historyResult(j);}
-   else if(commands.remove(id)){JSONObject result=j.optJSONObject("result");listener.completion(id,!j.has("error")&&(result==null||!result.has("success")||result.optBoolean("success")));}continue;}
-  if(type==1&&"EventObject".equals(j.optString("target"))){JSONArray args=j.optJSONArray("arguments");JSONObject e=args==null?null:args.optJSONObject(0),state=e==null?null:e.optJSONObject("device_state");long id=e==null?-1:e.optLong("device_id",-1);if(state!=null&&id>0){lastEvent=SystemClock.elapsedRealtime();listener.event(String.valueOf(id),state);}}
+   else if(commands.remove(id)){listener.completion(id,!TecelModel.commandRejected(j));}continue;}
+  if(type==1&&"EventObject".equals(j.optString("target"))){JSONArray args=j.optJSONArray("arguments");JSONObject e=args==null?null:args.optJSONObject(0),state=e==null?null:e.optJSONObject("device_state");long id=e==null?-1:e.optLong("device_id",-1);if(state!=null&&id>0&&watchedDevice(id)){lastEvent=SystemClock.elapsedRealtime();listener.event(String.valueOf(id),state);}}
  }}catch(Exception e){fail("Ошибка обмена с Tecel",false);}}
+ boolean watchedDevice(long id){for(int i=0;i<watched.length();i++)if(watched.optLong(i,-1)==id)return true;return false;}
  int command(String device,String key)throws Exception{if(closed||!listed||!handshake)throw new IllegalStateException();String target;switch(key){case "guard_on":target="GuardOn";break;case "guard_off":target="GuardOff";break;case "autolaunch_on":target="AutolaunchOn";break;case "autolaunch_off":target="AutolaunchOff";break;default:throw new IllegalArgumentException();}long id=Long.parseLong(device);boolean found=false;for(int i=0;i<watched.length();i++)if(watched.optLong(i)==id)found=true;if(!found||id<=0)throw new IllegalArgumentException();int request=invoke(target,json("device_id",id));commands.add(request);ui.postDelayed(()->commands.remove(request),20000);return request;}
  void fail(String reason,boolean credentials){if(closed)return;close();listener.failure(reason,credentials);}
  synchronized void close(){closed=true;clearHistory();ui.removeCallbacks(watchdog);Call call=currentCall;if(call!=null)call.cancel();WebSocket socket=ws;ws=null;if(socket!=null)socket.cancel();release(this);}

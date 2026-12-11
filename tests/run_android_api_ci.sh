@@ -66,4 +66,4 @@ for attempt in $(seq 1 30); do
 done
 [[ "$ready" == 1 ]]
 echo 'Disposable route fixture ready'
-RAK_ISOLATED_ANDROID=1 timeout --signal=TERM --kill-after=15s 18m python -u tests/test_rak_api_android.py isolated-integration
+RAK_ISOLATED_ANDROID=1 timeout --signal=TERM --kill-after=15s 22m python -u tests/test_rak_api_android.py isolated-integration

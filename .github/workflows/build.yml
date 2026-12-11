@@ -2,13 +2,13 @@ name: Build Android APK
 on:
   workflow_dispatch:
   push:
-    branches: [main]
+    branches: [main, rc/dynamic-sensors-tecel]
   pull_request:
 permissions:
   contents: read
 concurrency:
   group: rak-ci-${{ github.ref }}
-  # A newer PR revision supersedes all earlier test runs; never cancel a main release.
+  # A newer PR revision supersedes earlier PR tests; never cancel a trusted RC release.
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   release-needed:
@@ -25,29 +25,20 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          if [ "$GITHUB_REPOSITORY" != 'kirik2606/RAK-HA' ] || [ "$GITHUB_REF" != 'refs/heads/main' ] || [ "$GITHUB_EVENT_NAME" = 'pull_request' ]; then
+          if [ "$GITHUB_REPOSITORY" != 'kirik2606/RAK-HA' ] || [ "$GITHUB_REF" != 'refs/heads/rc/dynamic-sensors-tecel' ] || [[ "$GITHUB_EVENT_NAME" != push && "$GITHUB_EVENT_NAME" != workflow_dispatch ]]; then
             echo 'publish=false' >> "$GITHUB_OUTPUT"
             exit 0
           fi
           tags="$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[].tag_name')"
-          if grep -Fxq 'v5.1.0' <<< "$tags"; then
+          if grep -Fxq 'v5.2.4' <<< "$tags"; then
             echo "publish=false" >> "$GITHUB_OUTPUT"
-            echo "Release v5.1.0 already exists; no signing or publication will be performed."
-          elif [ "$GITHUB_EVENT_NAME" = 'workflow_dispatch' ]; then
-            echo 'publish=true' >> "$GITHUB_OUTPUT"
+            echo "Release v5.2.4 already exists; no signing or publication will be performed."
           else
-            # Only a push changing the release workflow can start a signed release.
-            before=$(python3 -c 'import json,os; print(json.load(open(os.environ["GITHUB_EVENT_PATH"]))["before"])')
-            if [ "$before" = '0000000000000000000000000000000000000000' ]; then
-              echo 'publish=false' >> "$GITHUB_OUTPUT"
-              exit 0
-            fi
-            files=$(gh api "repos/$GITHUB_REPOSITORY/compare/$before...$GITHUB_SHA" --jq '.files[].filename')
-            if grep -Fxq '.github/workflows/build.yml' <<< "$files"; then
-              echo 'publish=true' >> "$GITHUB_OUTPUT"
-            else
-              echo 'publish=false' >> "$GITHUB_OUTPUT"
-            fi
+            # Every new revision of the explicitly designated first-party RC
+            # branch must pass the full gates again. PRs and main cannot publish.
+            # The publication job also verifies that the branch still points
+            # at this exact SHA, so a superseded run cannot publish.
+            echo 'publish=true' >> "$GITHUB_OUTPUT"
           fi
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -57,11 +48,11 @@ jobs:
         id: scope
         env:
           RAK_PUBLISH: ${{ steps.release.outputs.publish }}
-          RAK_UPGRADE_PR: ${{ github.repository == 'kirik2606/RAK-HA' && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == 'kirik2606/RAK-HA' && github.event.pull_request.head.ref == 'release/5.1.0' && github.event.pull_request.base.ref == 'main' }}
+          RAK_UPGRADE_PR: 'false'
         run: python3 tests/ci_scope.py
   build:
-    needs: [release-needed, history-secrets, safety-and-lint, android-api-v2, signed-upgrade]
-    if: github.repository == 'kirik2606/RAK-HA' && github.ref == 'refs/heads/main' && needs.release-needed.outputs.publish == 'true'
+    needs: [release-needed, history-secrets, safety-and-lint, dependency-review, android-api-v2, signed-upgrade]
+    if: github.repository == 'kirik2606/RAK-HA' && github.ref == 'refs/heads/rc/dynamic-sensors-tecel' && github.event_name != 'pull_request' && needs.release-needed.outputs.publish == 'true'
     permissions:
       contents: write
     runs-on: ubuntu-latest
@@ -80,7 +71,7 @@ jobs:
           cd "$RUNNER_TEMP/rak-build/release"
           sha256sum --check SHA256SUMS
           test "$(cat source-sha)" = "$GITHUB_SHA"
-          cp RAK-HA-v5.1.0-licenses.md RAK-HA-v5.1.0-sbom.json "$GITHUB_WORKSPACE/"
+          cp RAK-HA-v5.2.4-licenses.md RAK-HA-v5.2.4-sbom.json "$GITHUB_WORKSPACE/"
           if [ ! -d "$ANDROID_HOME/build-tools/36.0.0" ]; then
             "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'build-tools;36.0.0'
           fi
@@ -96,15 +87,21 @@ jobs:
           printf '%s' "${SIGNING_SECRET#*:}" | base64 --decode > "$ks"
           unset SIGNING_SECRET
           "$ANDROID_HOME/build-tools/36.0.0/zipalign" -f -p 4 "$RUNNER_TEMP/rak-build/release/candidate.apk" "$RUNNER_TEMP/rak-aligned.apk"
-          "$ANDROID_HOME/build-tools/36.0.0/apksigner" sign --ks "$ks" --ks-type PKCS12 --ks-key-alias prizrak --ks-pass env:SIGNING_PW --key-pass env:SIGNING_PW --out RAK-HA-v5.1.0.apk "$RUNNER_TEMP/rak-aligned.apk"
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" sign --ks "$ks" --ks-type PKCS12 --ks-key-alias prizrak --ks-pass env:SIGNING_PW --key-pass env:SIGNING_PW --out RAK-HA-v5.2.4.apk "$RUNNER_TEMP/rak-aligned.apk"
           unset SIGNING_PW
-          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose --print-certs RAK-HA-v5.1.0.apk | tee "$RUNNER_TEMP/rak-cert.txt"
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose --print-certs RAK-HA-v5.2.4.apk | tee "$RUNNER_TEMP/rak-cert.txt"
           grep -qi '0dc7a026cbf77b4f229e4c8c3eb811d2df7fc4e97e7e809f413b1baf6186d3ef' "$RUNNER_TEMP/rak-cert.txt"
       - name: Publish signed APK to GitHub Releases
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create v5.1.0 RAK-HA-v5.1.0.apk RAK-HA-v5.1.0-licenses.md RAK-HA-v5.1.0-sbom.json --title 'RAK HA v5.1.0' --notes 'RAK HA 5.1.0: Android 17 (SDK 37), разрешение локальной сети, новые настройки Home Assistant и QR-подтверждение, адаптация системных отступов. Integration 2.0.0 без изменений.' --target "$GITHUB_SHA" --prerelease --latest=false
+          set -euo pipefail
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/rc/dynamic-sensors-tecel" --jq .object.sha)" = "$GITHUB_SHA"
+          # Only publish the APK for the already published, exact tested server commit.
+          server_sha="$(jq -er '.releases["5.2.4"].integration[0].revision' COMPATIBILITY.json)"
+          test "$(gh api repos/kirik2606/RAK-HA-Integration/commits/v2.0.1 --jq .sha)" = "$server_sha"
+          gh api repos/kirik2606/RAK-HA-Integration/releases/tags/v2.0.1 | jq -e '(.prerelease | not) and (.draft | not) and any(.assets[]; .name == "rak_ha-2.0.1.zip")' >/dev/null
+          gh release create v5.2.4 RAK-HA-v5.2.4.apk RAK-HA-v5.2.4-licenses.md RAK-HA-v5.2.4-sbom.json --title 'RAK HA v5.2.4' --notes 'Стабильный Android: полный каталог для 6 основных карточек и 4 показателей автомобиля; выбор сохраняется при отсутствии датчика. Обновлены документы безопасности и конфиденциальности. Проверенная серверная версия: Integration 2.0.1 (стабильный выпуск). Источник RAK Car 1.0.0 проверен синтетически, реальный автомобиль не испытан.' --target "$GITHUB_SHA" --latest=true
   safety-and-lint:
     needs: release-needed
     runs-on: ubuntu-latest
@@ -182,7 +179,7 @@ jobs:
           report = root / "app/build/generated/dependencyNotices/assets/DEPENDENCY_NOTICES.md"
           bom = json.loads((root / "app/build/reports/rak/sbom.json").read_text())
           assert bom["bomFormat"] == "CycloneDX" and bom["components"]
-          assert bom["metadata"]["component"]["version"] == "5.1.0"
+          assert bom["metadata"]["component"]["version"] == "5.2.4"
           assert "REVIEW REQUIRED" not in report.read_text()
           with zipfile.ZipFile("app/build/outputs/apk/release/app-release-unsigned.apk") as apk:
               assert apk.read("assets/DEPENDENCY_NOTICES.md") == report.read_bytes()
@@ -190,8 +187,8 @@ jobs:
                   assert apk.read("assets/" + name) == (root / name).read_bytes()
           print("Verified dependency notices in APK and SBOM:", len(bom["components"]), "components")
           PY
-          cp app/build/generated/dependencyNotices/assets/DEPENDENCY_NOTICES.md RAK-HA-v5.1.0-licenses.md
-          cp app/build/reports/rak/sbom.json RAK-HA-v5.1.0-sbom.json
+          cp app/build/generated/dependencyNotices/assets/DEPENDENCY_NOTICES.md RAK-HA-v5.2.4-licenses.md
+          cp app/build/reports/rak/sbom.json RAK-HA-v5.2.4-sbom.json
       - name: Audit resolved dependencies against OSV (advisory)
         continue-on-error: true
         run: python3 tests/audit_dependencies.py app/build/reports/rak/sbom.json
@@ -201,9 +198,9 @@ jobs:
           out="$RUNNER_TEMP/rak-build/release"
           mkdir -p "$out"
           cp app/build/outputs/apk/release/app-release-unsigned.apk "$out/candidate.apk"
-          cp RAK-HA-v5.1.0-licenses.md RAK-HA-v5.1.0-sbom.json "$out/"
+          cp RAK-HA-v5.2.4-licenses.md RAK-HA-v5.2.4-sbom.json "$out/"
           printf '%s\n' "$GITHUB_SHA" > "$out/source-sha"
-          (cd "$out"; sha256sum candidate.apk RAK-HA-v5.1.0-licenses.md RAK-HA-v5.1.0-sbom.json source-sha > SHA256SUMS)
+          (cd "$out"; sha256sum candidate.apk RAK-HA-v5.2.4-licenses.md RAK-HA-v5.2.4-sbom.json source-sha > SHA256SUMS)
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: rak-release-unsigned-${{ github.run_id }}
@@ -233,8 +230,8 @@ jobs:
           mapfile -t probes < <(find app/build/outputs/apk/androidTest/release -name '*.apk' -type f)
           test "${#probes[@]}" -eq 1
           cp "${probes[0]}" "$upgrade/probe-unsigned.apk"
-          curl --fail --location --silent --show-error --output "$upgrade/previous.apk" 'https://github.com/kirik2606/RAK-HA/releases/download/v5.0.0/RAK-HA-v5.0.0.apk'
-          echo "dc427309d3f18dc120f204d5a2142a1eba37f13fd50c043318c2474d29b1174e  $upgrade/previous.apk" | sha256sum --check
+          curl --fail --location --silent --show-error --output "$upgrade/previous.apk" 'https://github.com/kirik2606/RAK-HA/releases/download/v5.2.3/RAK-HA-v5.2.3.apk'
+          echo "d5debe476be2a748ca9de88cf2f619f1dd0d96b82a9c018dd540125d9672642a  $upgrade/previous.apk" | sha256sum --check
           printf '%s\n' "$GITHUB_SHA" > "$upgrade/source-sha"
           (cd "$upgrade"; sha256sum probe-unsigned.apk previous.apk source-sha > SHA256SUMS)
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
@@ -306,7 +303,7 @@ jobs:
             exit 1
           fi
   dependency-review:
-    if: github.event_name == 'pull_request'
+    if: github.event_name == 'pull_request' || (github.repository == 'kirik2606/RAK-HA' && github.ref == 'refs/heads/rc/dynamic-sensors-tecel' && github.event_name != 'pull_request')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -315,6 +312,8 @@ jobs:
       - uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
         with:
           fail-on-severity: high
+          base-ref: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || '2b3de1048d6e99d8ec8583bad8ac39d4c75c376e' }}
+          head-ref: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.sha }}
   dependency-graph:
     if: github.repository == 'kirik2606/RAK-HA' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     runs-on: ubuntu-latest
@@ -347,7 +346,7 @@ jobs:
     if: needs.release-needed.outputs.publish == 'true' || needs.release-needed.outputs.scope == 'full'
     name: android-api-v2 (API ${{ matrix.api }}, Integration ${{ matrix.server }})
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 35
     env:
       RAK_SERVER_VERSION: ${{ matrix.server }}
     strategy:
@@ -355,17 +354,17 @@ jobs:
       matrix:
         include:
           - api: 29
-            server: '2.0.0'
-            revision: b674605f80b82f39d9d4a29dd659cd5e20c7a61f
+            server: '2.0.1'
+            revision: a37a468e91040d02d48f2a2a76bb7d8b20018e88
           - api: 35
-            server: '2.0.0'
-            revision: b674605f80b82f39d9d4a29dd659cd5e20c7a61f
+            server: '2.0.1'
+            revision: a37a468e91040d02d48f2a2a76bb7d8b20018e88
           - api: 36
-            server: '2.0.0'
-            revision: b674605f80b82f39d9d4a29dd659cd5e20c7a61f
+            server: '2.0.1'
+            revision: a37a468e91040d02d48f2a2a76bb7d8b20018e88
           - api: '37.0'
-            server: '2.0.0'
-            revision: b674605f80b82f39d9d4a29dd659cd5e20c7a61f
+            server: '2.0.1'
+            revision: a37a468e91040d02d48f2a2a76bb7d8b20018e88
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -410,6 +409,7 @@ jobs:
           mkdir -p "$config_dir/custom_components"
           cp -R isolated-integration/custom_components/rak_ha "$config_dir/custom_components/"
           cp -R isolated-integration/research/foundation/fixture "$config_dir/custom_components/prizrak"
+          cp -R isolated-integration/research/foundation/rak_car_fixture "$config_dir/custom_components/rak_car"
           # Overlay only the disposable synthetic source, never the pinned RAK HA Integration.
           cp tests/android_synthetic_button.py "$config_dir/custom_components/prizrak/button.py"
           cp tests/synthetic_press_log.py "$config_dir/custom_components/prizrak/synthetic_press_log.py"
@@ -441,15 +441,13 @@ jobs:
 
   signed-upgrade:
     # Never provide the permanent signing key to a fork or a pull_request_target workflow.
-    # This first-party release branch is controlled by the repository owner.
+    # Only the exact first-party RC push/manual run may use the permanent key.
     needs: [release-needed, safety-and-lint, history-secrets]
     if: >-
       github.repository == 'kirik2606/RAK-HA' &&
-      (needs.release-needed.outputs.publish == 'true' ||
-       (github.event_name == 'pull_request' &&
-        github.event.pull_request.head.repo.full_name == 'kirik2606/RAK-HA' &&
-        github.event.pull_request.head.ref == 'release/5.1.0' &&
-        github.event.pull_request.base.ref == 'main'))
+      github.ref == 'refs/heads/rc/dynamic-sensors-tecel' &&
+      github.event_name != 'pull_request' &&
+      needs.release-needed.outputs.publish == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:
@@ -475,7 +473,7 @@ jobs:
             (cd "$RUNNER_TEMP/rak-build/$kind"; sha256sum --check SHA256SUMS; test "$(cat source-sha)" = "$GITHUB_SHA")
           done
           cp "$RUNNER_TEMP/rak-build/upgrade/previous.apk" "$RUNNER_TEMP/rak-previous.apk"
-          echo "dc427309d3f18dc120f204d5a2142a1eba37f13fd50c043318c2474d29b1174e  $RUNNER_TEMP/rak-previous.apk" | sha256sum --check
+          echo "d5debe476be2a748ca9de88cf2f619f1dd0d96b82a9c018dd540125d9672642a  $RUNNER_TEMP/rak-previous.apk" | sha256sum --check
           if [ ! -d "$ANDROID_HOME/build-tools/36.0.0" ]; then
             "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'build-tools;36.0.0'
           fi

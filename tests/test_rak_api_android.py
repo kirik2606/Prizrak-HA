@@ -145,7 +145,7 @@ def await_ha_ready(admin):
 def main():
     global local_origin, alternate_origin, unavailable_origin, changed_ip_origin
     server = os.environ["RAK_SERVER_VERSION"]
-    assert server == "2.0.0"
+    assert server == "2.0.1"
     # Ledger must be newly created and empty before any synthetic operation.
     assert_press_counts({}, "initial")
     # await_startup explicitly refuses an already-onboarded HA.
@@ -156,8 +156,11 @@ def main():
     loaded(admin, "prizrak")
     flow = start(admin, "rak_ha")
     choices = selection(flow)
-    selected = next(row for row in choices if row["label"] == "synthetic-a")
-    assert len(choices) == 2
+    # rc2 explicitly disambiguates supported source domains; never select by position.
+    suffix = " · Prizrak Monitoring"
+    expected_labels = {"synthetic-a" + suffix, "synthetic-b" + suffix}
+    assert len(choices) == 2 and {row["label"] for row in choices} == expected_labels, "Unexpected synthetic source choices"
+    selected = next(row for row in choices if row["label"] == "synthetic-a" + suffix)
     assert submit(admin, flow, {"vehicle": selected["value"], "external_url": ""})["type"] == "create_entry"
     entry = loaded(admin, "rak_ha")[0]["entry_id"]
     pair = menu(admin, entry, "pair")
@@ -203,7 +206,7 @@ def main():
     assert submit(admin, phone, {"permissions": permissions, "revoke": False, "confirm": True}, OPTIONS)["reason"] == "phone_saved"
     run("sensor_types")
     run("read", speed=0)
-    run("sensor_contract")
+    run("sensor_contract", server=server)
     run("schema_mode")
     # Separate the earlier pairing/read suite from the gateway per-peer 24/minute admission window.
     time.sleep(61)
@@ -300,6 +303,44 @@ def main():
     assert submit(admin, phone, {"permissions": [], "revoke": True, "confirm": True}, OPTIONS)["reason"] == "phone_saved"
     run("revoked")
     assert_press_counts(counts, "revoked")
+    # Separate read-only RAK Car end-to-end pass. No real cloud, commands or autonomous grant.
+    subprocess.run(["adb", "shell", "am", "force-stop", "ru.rak.ha"], check=True)
+    time.sleep(61)
+    await_ha_ready(admin)
+    assert start(admin, "rak_car")["type"] == "create_entry"
+    loaded(admin, "rak_car")
+    flow = start(admin, "rak_ha")
+    choice = next(row for row in selection(flow) if row["label"] == "rak-only · RAK Car Integration")
+    assert submit(admin, flow, {"vehicle": choice["value"], "external_url": ""})["type"] == "create_entry"
+    for _ in range(60):
+        car_entries = [e for e in loaded(admin, "rak_ha") if e["entry_id"] != entry]
+        if car_entries:
+            entry_car = car_entries[0]["entry_id"]
+            break
+        time.sleep(0.5)
+    else:
+        raise AssertionError("RAK Car gateway entry did not load")
+    form_car = menu(admin, entry_car, "pair")
+    qr_car = json.loads(next(f for f in form_car["data_schema"] if f["name"] == "qr")["selector"]["qr_code"]["data"])
+    proof_car = run("rak_car_pair", qr=encoded(qr_car))
+    assert submit(admin, form_car, {"code": proof_car["code"]}, OPTIONS)["reason"] == "pairing_complete"
+    phone_car = submit(admin, menu(admin, entry_car, "phones"), {"client": proof_car["client_id"]}, OPTIONS)
+    assert submit(admin, phone_car, {"permissions": ["vehicle_read", "vehicle_location"], "revoke": False, "confirm": True}, OPTIONS)["reason"] == "phone_saved"
+    from datetime import datetime, timedelta, timezone
+    # Refresh the synthetic per-field timestamps just before reading; never age by HA poll time.
+    for domain, key in (("sensor", "battery_voltage"), ("sensor", "future_metric"), ("sensor", "speed"), ("sensor", "rpm"), ("binary_sensor", "connection")):
+        fixture_path = f"/api/states/{domain}.rak_car_rak_only_{key}"
+        row = expect("GET", fixture_path, 200, token=admin)
+        expect("POST", fixture_path, 200, token=admin, body={"state": row["state"], "attributes": {**row["attributes"], "quality": "unverified", "last_known": False, "field_observed_at": datetime.now(timezone.utc).isoformat()}})
+    run("rak_car_fresh")
+    subprocess.run(["adb", "shell", "am", "force-stop", "ru.rak.ha"], check=True)
+    # Simulate a long parked car and aged connection/command fields.
+    for domain, key in (("sensor", "battery_voltage"), ("sensor", "future_metric"), ("sensor", "speed"), ("sensor", "rpm"), ("binary_sensor", "connection"), ("binary_sensor", "guard")):
+        path = f"/api/states/{domain}.rak_car_rak_only_{key}"
+        old = expect("GET", path, 200, token=admin)
+        expect("POST", path, 200, token=admin, body={"state": old["state"], "attributes": {**old["attributes"], "quality": "stale", "last_known": True, "field_observed_at": (datetime.now(timezone.utc)-timedelta(hours=24)).isoformat()}})
+    run("rak_car_stale")
+    assert_press_counts(counts, "rak_car_read_only")
 
 
 if __name__ == "__main__":

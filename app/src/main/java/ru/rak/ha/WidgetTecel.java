@@ -71,14 +71,15 @@ final class WidgetTecel implements TecelClient.Listener {
   finish("Автомобиль не найден в Tecel",false);
  }
  long fieldAt(String key){Long at=fieldTimes.get(key);return at==null?0:at;}
- long[] criticalTimes(){long now=SystemClock.elapsedRealtime(),wall=System.currentTimeMillis();return new long[]{VehicleSafety.wallTime(fieldAt("guard"),now,wall),VehicleSafety.wallTime(fieldAt("rpm"),now,wall),VehicleSafety.wallTime(fieldAt("connection"),now,wall)};}
+ boolean fresh(String key){long at=fieldAt(key);return VehicleSafety.fresh(at,SystemClock.elapsedRealtime());}
+ long[] criticalTimes(){long now=SystemClock.elapsedRealtime(),wall=System.currentTimeMillis();return new long[]{fresh("guard")?VehicleSafety.wallTime(fieldAt("guard"),now,wall):0,fresh("rpm")?VehicleSafety.wallTime(fieldAt("rpm"),now,wall):0,fresh("connection")?VehicleSafety.wallTime(fieldAt("connection"),now,wall):0};}
  String value(String key){
-  if(VehicleSafety.critical(key)&&!VehicleSafety.fresh(fieldAt(key),SystemClock.elapsedRealtime()))return "unknown";
+  if(!fresh(key))return "unknown";
   for(String[] m:TecelModel.BINARY)if(key.equals(m[0])){
-   String v=TecelModel.value(raw,m[1]);
-   return TecelModel.binary(key,v);
+   Object v=TecelModel.raw(raw,m[1]);
+   return TecelModel.binary(key,v instanceof String?(String)v:"");
   }
-  for(String[] m:TecelModel.SENSORS)if(key.equals(m[0]))return TecelModel.value(raw,m[1]);
+  for(String[] m:TecelModel.SENSORS)if(key.equals(m[0]))return TecelModel.sensorValue(raw,key,m[1]);
   return "";
  }
  void publish(){
@@ -93,7 +94,12 @@ final class WidgetTecel implements TecelClient.Listener {
  @Override public void event(String id,JSONObject patch){
   if(finished||!device.equals(id))return;
   if(!current()){if(attempted)uncertain();else finish("Источник изменился",false);return;}
-  try{TecelModel.merge(raw,patch);long now=SystemClock.elapsedRealtime();for(String key:new String[]{"guard","rpm","connection"})VehicleSafety.observe(fieldTimes,key,patch.has(VehicleSafety.field(key)),now);}catch(Exception e){if(attempted)uncertain();else finish("Некорректные данные Tecel",false);return;}
+  try{String previous=TecelModel.value(raw,"connection_state");TecelModel.merge(raw,patch);long now=SystemClock.elapsedRealtime();
+   if(patch.has("connection_state")&&!previous.equals(TecelModel.value(raw,"connection_state")))fieldTimes.put("@connection",now);
+   for(String key:new String[]{"guard","rpm","connection"})VehicleSafety.observe(fieldTimes,key,patch.has(VehicleSafety.field(key)),now);
+   for(String[] m:TecelModel.SENSORS)if(TecelModel.touched(patch,m[1]))fieldTimes.put(m[0],now);
+   for(String[] m:TecelModel.BINARY)if(TecelModel.touched(patch,m[1]))fieldTimes.put(m[0],now);
+  }catch(Exception e){if(attempted)uncertain();else finish("Некорректные данные Tecel",false);return;}
   received=true;publish();
   String connection=value("connection");
   if(grant==null){

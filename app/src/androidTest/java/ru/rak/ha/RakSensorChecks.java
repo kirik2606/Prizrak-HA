@@ -11,9 +11,17 @@ final class RakSensorChecks {
         return new JSONObject().put("value",value).put("quality",quality).put("unit",unit)
             .put("ha_observed_at","2026-01-01T10:00:00Z").put("vehicle_measured_at",JSONObject.NULL);
     }
-    static void server(android.content.Context c)throws Exception{
+    static void server(android.content.Context c,String expectedServer)throws Exception{
         try(RakApiSession s=RakApiSession.connect(c,RakApiProfiles.active(c))){
-            JSONObject state=s.state().getJSONObject("fields"),location=s.location().getJSONObject("fields");
+            require("2.0.1".equals(expectedServer));
+            boolean extended=RakSensorCatalog.enabled(s.capabilities());
+            require(extended);
+            JSONObject payload=extended?s.stateExtended():s.state();
+            if(extended){
+                require(payload.getInt("sensor_catalog_version")==1&&payload.getJSONArray("sensors").length()==0);
+                require(RakSensorCatalog.parse(payload).isEmpty());
+            }
+            JSONObject state=payload.getJSONObject("fields"),location=s.location().getJSONObject("fields");
             require(state.length()==34&&location.length()==7);
             require("0.0".equals(RakApiVehicle.value("speed",state.getJSONObject("speed")))||Double.parseDouble(RakApiVehicle.value("speed",state.getJSONObject("speed")))==0);
             {
@@ -37,7 +45,87 @@ final class RakSensorChecks {
             s.finish();
         }
     }
+    static JSONObject catalogRow(String key,String kind,Object value,Object unit)throws Exception{
+        return field(value,"unverified",unit).put("id",key).put("name","Synthetic "+key).put("kind",kind).put("category","other");
+    }
+    static void catalogChecks()throws Exception{
+        org.json.JSONArray rows=new org.json.JSONArray();
+        rows.put(catalogRow("future_metric","number",42,"%").put("vehicle_measured_at","2026-01-01T10:00:00+02:00"));
+        rows.put(catalogRow("fault_code","text","0001",JSONObject.NULL));
+        rows.put(catalogRow("stale_metric","number",99,JSONObject.NULL).put("quality","unavailable"));
+        rows.put(catalogRow("speed","number",50,JSONObject.NULL));
+        rows.put(catalogRow("bad/key","text","bad",JSONObject.NULL));
+        rows.put(catalogRow("duplicate","number",1,JSONObject.NULL));
+        rows.put(catalogRow("duplicate","number",2,JSONObject.NULL));
+        JSONObject response=new JSONObject().put("sensor_catalog_version",1).put("sensors",rows);
+        java.util.ArrayList<RakSensorCatalog.Sensor> result=RakSensorCatalog.parse(response);
+        require(result.size()==3);
+        require(result.get(0).id.equals("sensor.rak_extra_future_metric")&&result.get(0).value.equals("42")&&result.get(0).unit.equals("%"));
+        require(result.get(1).value.equals("0001")&&result.get(1).kind.equals("text"));
+        require(result.get(2).value.equals("unknown"));
+        JSONObject staleRow=catalogRow("stale_extra","number",JSONObject.NULL,JSONObject.NULL).put("quality","unavailable").put("last_known_value",12);
+        RakSensorCatalog.Sensor stale=RakSensorCatalog.parse(new JSONObject().put("sensor_catalog_version",1).put("sensors",new org.json.JSONArray().put(staleRow))).get(0);
+        require(stale.value.equals("12")&&stale.quality.equals("stale"));
+        JSONObject staleFixed=field(JSONObject.NULL,"unavailable","V").put("last_known_value",12);
+        JSONObject live=RakApiVehicle.presentation("battery_voltage",staleFixed);
+        require("unknown".equals(live.optString("state"))&&"12".equals(RakApiVehicle.displayProjection(live).optString("state")));
+        require("unknown".equals(RakApiVehicle.value("battery_voltage",staleFixed)));
+        require("unknown".equals(RakApiVehicle.lastKnownValue("battery_voltage",staleFixed.put("ha_observed_at",JSONObject.NULL))));
+        require(result.get(0).observed.equals("2026-01-01T10:00:00Z")&&result.get(0).measured.equals("2026-01-01T08:00:00Z"));
+        require(result.get(1).presentation().isNull("vehicle_measured_at"));
+        require(!RakApiVehicle.knownField("future_metric")&&RakSensorCatalog.extra(result.get(0).id));
+        require(RakSensorCatalog.parse(new JSONObject()).isEmpty());
+        require(!RakSensorCatalog.enabled(new JSONObject())&&RakSensorCatalog.enabled(response));
+    }
+    static TecelTelemetry.Definition definition(String key){
+        for(TecelTelemetry.Definition d:TecelTelemetry.DEFINITIONS)if(d.key.equals(key))return d;
+        throw new AssertionError("Missing definition");
+    }
+    static void tecelChecks()throws Exception{
+        require(TecelModel.commandRejected(new JSONObject().put("result",false)));
+        require(TecelModel.commandRejected(new JSONObject().put("result",new JSONObject().put("success",false))));
+        require(TecelModel.commandRejected(new JSONObject().put("result",new JSONObject().put("error","rejected"))));
+        require(TecelModel.commandRejected(new JSONObject().put("error","rejected")));
+        require(!TecelModel.commandRejected(new JSONObject().put("result",true)));
+        require(!TecelModel.commandRejected(new JSONObject().put("result",new JSONObject().put("success",true))));
+        JSONObject state=new JSONObject().put("geo",new JSONObject().put("lat",52).put("lon",3))
+                .put("gsm_level",4).put("rpm",800).put("autolaunch_fault_code","0001")
+                .put("is_dual_sim",true).put("sim_2_is_plugged",true)
+                .put("balance_sim2",new JSONObject().put("value",-12.5)).put("gsm_level_sim2",7)
+                .put("ev_battery_level_percent",84).put("motohour","8");
+        JSONObject patch=new JSONObject().put("geo",new JSONObject().put("lat",53));
+        require(TecelModel.touched(patch,"geo.lat")&&!TecelModel.touched(patch,"geo.lon")&&!TecelModel.touched(patch,"rpm"));
+        TecelModel.merge(state,patch);
+        require("53".equals(TecelModel.sensorValue(state,"latitude","geo.lat"))&&"3".equals(TecelModel.sensorValue(state,"longitude","geo.lon")));
+        require("40".equals(TecelModel.sensorValue(state,"gsm_level","gsm_level")));
+        require("800".equals(TecelModel.sensorValue(state,"rpm","rpm")));
+        require("unknown".equals(TecelModel.sensorValue(new JSONObject().put("rpm",-1),"rpm","rpm")));
+        require("unknown".equals(TecelModel.sensorValue(new JSONObject().put("gsm_level",11),"gsm_level","gsm_level")));
+        require("unknown".equals(TecelModel.sensorValue(new JSONObject().put("rpm",false),"rpm","rpm")));
+        require(TecelTelemetry.DEFINITIONS.length==55);
+        require("0001".equals(definition("autolaunch_fault").value(state)));
+        require("84".equals(definition("ev_battery_level").value(state))&&"%".equals(definition("ev_battery_level").unit));
+        require("unknown".equals(definition("motor_hours_raw").value(state)));
+        require(definition("sim2_balance").allowed(state)&&"-12.5".equals(definition("sim2_balance").value(state)));
+        require("7".equals(definition("sim2_signal_level").value(state))&&definition("sim2_signal_level").unit.isEmpty());
+        require(!TecelModel.secondSimPresent(new JSONObject().put("is_dual_sim","true").put("sim_2_is_plugged",true)));
+        state.put("sim_2_is_plugged",false);TecelTelemetry.clearAbsentSim2(state);
+        require(!definition("sim2_balance").allowed(state)&&!state.has("balance_sim2")&&!state.has("gsm_level_sim2"));
+        state.put("sim_2_is_plugged",true);
+        require("unknown".equals(definition("sim2_balance").value(state)));
+        JSONObject clear=new JSONObject().put("geo",JSONObject.NULL);
+        require(TecelModel.touched(clear,"geo.lon"));TecelModel.merge(state,clear);
+        require("unknown".equals(TecelModel.sensorValue(state,"longitude","geo.lon")));
+    }
     static void run()throws Exception{
+        catalogChecks();tecelChecks();
+        require(!StartupCover.canClose(1199,true,true,true));
+        require(StartupCover.canClose(1200,true,true,true));
+        require(!StartupCover.canClose(1200,false,true,true));
+        require(!StartupCover.canClose(1200,true,false,true));
+        require(StartupCover.canClose(120,true,true,false));
+        require(!StartupCover.canClose(5999,false,false,true));
+        require(StartupCover.canClose(6000,false,false,true));
         require(RakApiVehicle.STATE.length==34&&RakApiVehicle.LOCATION.length==7);
         HashSet<String> fields=new HashSet<>(Arrays.asList(RakApiVehicle.STATE));fields.addAll(Arrays.asList(RakApiVehicle.LOCATION));require(fields.size()==41);
         for(String key:fields){

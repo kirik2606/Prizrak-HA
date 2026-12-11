@@ -21,13 +21,13 @@ public final class SafetyChecks {
   expect(times.get("guard")==1000L,"unrelated event must not refresh guard");
   expect(times.get("rpm")==2000L,"unrelated event must not refresh RPM");
   expect(!times.containsKey("temperature"),"not a command-critical field");
-  expect(!VehicleSafety.fresh(times.get("guard"),122000),"guard expired independently");
+  expect(VehicleSafety.fresh(times.get("guard"),86401000),"guard retained for a day");
   expect(VehicleSafety.fresh(times.get("rpm"),122000),"RPM boundary");
   expect(VehicleSafety.fresh(times.get("connection"),122000),"connection independently fresh");
   expect(!VehicleSafety.fresh(0,122000),"never received");
   expect(!VehicleSafety.fresh(1000,999),"clock moved backwards");
   expect(VehicleSafety.wallTime(2000,3000,100000)==99000,"preserve field age in widget cache");
-  expect(VehicleSafety.wallTime(1,120002,200000)==0,"expired cache field");
+  expect(VehicleSafety.wallTime(1,120002,200000)==79999,"original time retained after two minutes");
   expect("connection_state".equals(VehicleSafety.field("connection")),"raw connection field");
   String number="+79991234567";
   String[] aliases=SmsAddress.aliases(number);

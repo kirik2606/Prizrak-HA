@@ -21,7 +21,7 @@ final class DashboardSnapshot {
   String next=key(c);if(next.equals(scope))return;scope=next;entities.clear();values.clear();name="";time=0;serialized="";
   if(scope.isEmpty())return;
   try{serialized=prefs(c).getString(scope,"");JSONObject root=new JSONObject(serialized);name=root.optString("name","");time=root.optLong("time",0);JSONArray rows=root.getJSONArray("rows");
-   for(int i=0;i<rows.length();i++){JSONObject row=rows.getJSONObject(i),e=row.getJSONObject("entity"),s=row.optJSONObject("state");String id=e.optString("entity_id");if(!id.isEmpty()&&c.dashboardSensor(e)){entities.put(id,e);if(s!=null&&!id.equals(RakApiVehicle.id("serial_no"))&&c.valid(s.optString("state","")))values.put(id,s);}}
+   for(int i=0;i<rows.length();i++){JSONObject row=rows.getJSONObject(i),e=row.getJSONObject("entity"),s=row.optJSONObject("state");String id=e.optString("entity_id");if(!id.isEmpty()&&!RakSensorCatalog.extra(id)&&c.dashboardSensor(e)){entities.put(id,e);if(s!=null&&!id.equals(RakApiVehicle.id("serial_no"))&&c.valid(s.optString("state","")))values.put(id,s);}}
   }catch(Exception ignored){entities.clear();values.clear();name="";time=0;serialized="";}
  }
  void sync(CloudScreen c){
@@ -29,11 +29,12 @@ final class DashboardSnapshot {
   // A ready registry is complete; only its user-visible members can survive.
   LinkedHashMap<String,JSONObject> next=new LinkedHashMap<>();
   try{for(JSONObject e:c.entities.values())if(c.dashboardSensor(e)){
-   String id=e.optString("entity_id");JSONObject clean=c.obj("entity_id",id,"device_id",e.optString("device_id"),"unique_id",e.optString("unique_id"),"platform",e.optString("platform"),"name",e.optString("name",""),"original_name",e.optString("original_name",""));next.put(id,clean);
-   JSONObject s=c.states.get(id);
-   // Do not retain serial number on disk, or replace a live missing HA value with an older one.
+   String id=e.optString("entity_id");if(RakSensorCatalog.extra(id))continue;JSONObject clean=c.obj("entity_id",id,"device_id",e.optString("device_id"),"unique_id",e.optString("unique_id"),"platform",e.optString("platform"),"name",e.optString("name",""),"original_name",e.optString("original_name",""));next.put(id,clean);
+   JSONObject s=c.states.get(id);if("rak_v1".equals(e.optString("platform")))s=RakApiVehicle.displayProjection(s);
+   // Only the server-authorized display projection may retain last-known values; no fallback for missing fields.
    if("rak_v1".equals(e.optString("platform"))&&(id.equals(RakApiVehicle.id("serial_no"))||s==null||!c.valid(s.optString("state","")))){values.remove(id);continue;}
-   if(s==null||!c.valid(s.optString("state","")))continue;
+   if(s!=null&&!c.valid(s.optString("state",""))){values.remove(id);continue;}
+   if(s==null)continue;
    JSONObject at=s.optJSONObject("attributes");JSONObject attr=c.obj("unit_of_measurement",at==null?"":at.optString("unit_of_measurement",""),"friendly_name",at==null?"":at.optString("friendly_name",""));
    values.put(id,c.obj("entity_id",id,"state",s.optString("state"),"last_updated",s.optString("last_updated",""),"attributes",attr));
   }

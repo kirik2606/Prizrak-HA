@@ -53,6 +53,13 @@ final class RakPresentationProbe {
             ui(()->{
                 CloudScreen c=a.cloud;
                 require(c.diagram!=null&&c.actions!=null,"native dashboard");
+                // A cached cold-start path must still attach the branded cover.
+                require(c.hasDisplayCache(),"startup cache exists");
+                c.stopStartup();c.startupSeen=false;c.startStartup();
+                StartupCover cover=c.startup;
+                require(cover!=null&&!cover.disposed&&cover.getParent()==a.bannerHost&&c.startupSeen,"cached startup cover attached");
+                c.startStartup();require(c.startup==cover,"no duplicate startup cover");
+                c.stopStartup();require(cover.disposed&&cover.getParent()==null,"startup cover removed");
                 c.render();
                 require(a.scenarioButton!=null&&a.serviceButton!=null&&a.scenarioButton.getParent()==a.serviceButton.getParent(),"adjacent header actions");
                 require(a.scenarioButton.getVisibility()==(c.scenarios.available()?View.VISIBLE:View.GONE),"header respects scenario permissions");
@@ -157,6 +164,44 @@ final class RakPresentationProbe {
             // Exercise a live capability downgrade, including stale data included in a snapshot.
             ui(()->{
                 CloudScreen c=a.cloud;
+                // The new catalog is deliberately independent of the old server's
+                // fixed field list; exercise actual dashboard rows on this emulator.
+                JSONObject catalogCaps=new JSONObject(c.rakCaps.toString()).put("sensor_catalog_version",1);
+                JSONObject basic=new JSONObject().put("speed",RakSensorChecks.field(0,"unverified","km/h"));
+                JSONObject geo=new JSONObject();
+                org.json.JSONArray rows=new org.json.JSONArray()
+                    .put(RakSensorChecks.catalogRow("future_metric","number",42,"%"))
+                    .put(RakSensorChecks.catalogRow("fault_code","text","0001",JSONObject.NULL));
+                java.util.ArrayList<RakSensorCatalog.Sensor> extras=RakSensorCatalog.parse(new JSONObject()
+                    .put("sensor_catalog_version",1).put("sensors",rows));
+                c.rakSnapshot(catalogCaps,basic,geo,extras,false,System.currentTimeMillis(),false);
+                c.renderDashboard();
+                String extra="sensor.rak_extra_future_metric", code="sensor.rak_extra_fault_code";
+                require(c.dashboardRows.containsKey(extra)&&"42 %".equals(c.dashboardRows.get(extra).getText().toString()),"dynamic numeric row");
+                require(c.dashboardRows.containsKey(code)&&"0001".equals(c.dashboardRows.get(code).getText().toString()),"dynamic text row");
+                require(c.dashboardGroup(c.metric(c.entities.get(extra)))==7,"other sensors category");
+                android.view.View groupHeader=c.dashboardHeaders.get(7);
+                require(groupHeader!=null&&c.dashboardGroups.get(7).getVisibility()==android.view.View.VISIBLE,"initial category");
+                groupHeader.performClick();
+                require(c.dashboardGroups.get(7).getVisibility()==android.view.View.GONE&&!c.dashboardGroupExpanded(7),"category collapse");
+                c.renderDashboard();
+                require(c.dashboardHeaders.get(7)==groupHeader&&c.dashboardGroups.get(7).getVisibility()==android.view.View.GONE,"category retained on update");
+                c.dashboardLayout="";c.renderDashboard();
+                require(c.dashboardGroups.get(7).getVisibility()==android.view.View.GONE,"category retained on rebuild");
+                c.dashboardHeaders.get(7).performClick();
+                require(c.dashboardGroups.get(7).getVisibility()==android.view.View.VISIBLE&&c.dashboardGroupExpanded(7),"category reopen");
+                c.p.edit().remove(c.groupPreference(7)).commit();
+                require(!c.snapshot.entities.containsKey(extra)&&!c.snapshot.values.containsKey(code),"extras not persisted");
+                c.p.edit().putStringSet(c.visibilityPref(),new java.util.HashSet<>(Collections.singleton(extra))).commit();
+                c.renderDashboard();
+                require(!c.dashboardRows.containsKey(extra)&&c.dashboardRows.containsKey(code),"dynamic visibility");
+                c.p.edit().remove(c.visibilityPref()).commit();
+                c.rakSnapshot(catalogCaps,basic,geo,Collections.emptyList(),false,System.currentTimeMillis(),false);
+                c.renderDashboard();
+                require(!c.dashboardRows.containsKey(extra)&&!c.dashboardRows.containsKey(code),"removed sensors disappear");
+                c.rakSnapshot(catalogCaps,basic,geo,extras,false,System.currentTimeMillis(),false);
+                c.renderDashboard();
+                require(c.dashboardRows.containsKey(extra),"new sensor reappears automatically");
                 if(!restricted){
                     HistoryScreen journal=new HistoryScreen(c,Collections.emptyList(),true,"Synthetic journal","");
                     c.history=journal;
@@ -171,7 +216,8 @@ final class RakPresentationProbe {
                         .put("history_available",false).put("commands_available",false);
                 JSONObject stale=new JSONObject().put("value",52).put("quality","unverified").put("unit","km/h");
                 c.rakSnapshot(denied,new JSONObject().put("speed",stale),
-                        new JSONObject().put("latitude",stale).put("longitude",stale),false,System.currentTimeMillis(),false);
+                        new JSONObject().put("latitude",stale).put("longitude",stale),extras,false,System.currentTimeMillis(),false);
+                require(!c.entities.containsKey(extra)&&!c.states.containsKey(code),"revoked catalog ignored");
                 require(!map.isShowing(),"map dismissed after capability downgrade");
                 require(c.history==null,"history closed after capability downgrade");
                 require(c.mapCoordinates()==null&&c.exactSensor("speed").isEmpty(),"denied scopes ignored");

@@ -57,6 +57,7 @@ final class RakApiSession implements AutoCloseable {
     }
 
     boolean external() { return transport.external; }
+    void telemetryDiagnostic(JSONObject summary){transport.trace.telemetry(summary);}
     void finish() { try { call("session.close",null); } catch (Exception ignored) {} finally { close(); } }
 
     boolean matches(RakApiIdentity.Profile profile) { return this.profile.same(profile); }
@@ -76,6 +77,7 @@ final class RakApiSession implements AutoCloseable {
 
     JSONObject capabilities() throws Exception { transport.trace.begin(RakConnectionLog.Stage.CAPABILITIES);try{JSONObject result=call("capabilities",null);transport.trace.ok();return result;}catch(Exception e){transport.trace.fail(e);transport.trace.attach(e);throw e;} }
     JSONObject state() throws Exception { return call("vehicle.state", null); }
+    JSONObject stateExtended() throws Exception { return call("vehicle.state_extended", null); }
     JSONObject location() throws Exception { return call("vehicle.location", null); }
     JSONObject history(String field, Instant start, Instant end) throws Exception {
         if (!RakApiVehicle.knownField(field) || start == null || end == null || !start.isBefore(end)

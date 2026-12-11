@@ -17,10 +17,11 @@ final class RakDashboard implements AutoCloseable {
     void refresh() { refresh.set(true); }
     boolean current() { return !cancelled && access.current(); }
     private void check() throws IOException { if(!current())throw new IOException("RAK feed cancelled"); }
-    private void post(JSONObject caps,JSONObject state,JSONObject location,boolean external,boolean full)throws Exception{
+    private void post(JSONObject caps,JSONObject state,JSONObject location,JSONObject catalog,boolean external,boolean full)throws Exception{
         JSONObject cp=new JSONObject(caps.toString()), st=new JSONObject(state.toString()), lo=new JSONObject(location.toString());
+        java.util.ArrayList<RakSensorCatalog.Sensor> extras=RakSensorCatalog.parse(catalog);
         long received=System.currentTimeMillis();
-        c.ui.post(()->{if(current()&&c.rakLive==this&&c.active)c.rakSnapshot(cp,st,lo,external,received,full);});
+        c.ui.post(()->{if(current()&&c.rakLive==this&&c.active)c.rakSnapshot(cp,st,lo,extras,external,received,full);});
     }
     // Only the read-only dashboard can reconnect after a temporary HTTP failure.
     // Authorization, incompatible API, TLS and rate-limit failures remain blocked.
@@ -43,15 +44,18 @@ final class RakDashboard implements AutoCloseable {
                     session=s;check();
                     long until=SystemClock.elapsedRealtime()+780000;
                     JSONObject caps=s.capabilities();
-                    int requests=1;
+                    int requests=1;String lastDiagnostic="";
                     while(current()&&requests<51&&SystemClock.elapsedRealtime()<until){
                         check();
                         boolean stateAllowed=RakApiVehicle.available(caps,"vehicle_data_available");
                         boolean locationAllowed=RakApiVehicle.available(caps,"location_available");
-                        JSONObject state=stateAllowed?RakApiVehicle.fields(s.state()):new JSONObject();
+                        JSONObject stateReply=stateAllowed?(RakSensorCatalog.enabled(caps)?s.stateExtended():s.state()):new JSONObject();
+                        JSONObject state=stateAllowed?RakApiVehicle.fields(stateReply):new JSONObject();
                         JSONObject location=locationAllowed?RakApiVehicle.fields(s.location()):new JSONObject();
                         requests+=(stateAllowed?1:0)+(locationAllowed?1:0);
-                        post(caps,state,location,s.external(),true);
+                        JSONObject diagnostic=RakTelemetrySummary.of(caps,state,location,stateReply);
+                        String signature=diagnostic.toString();if(!signature.equals(lastDiagnostic)){s.telemetryDiagnostic(diagnostic);lastDiagnostic=signature;}
+                        post(caps,state,location,stateReply,s.external(),true);
                         for(int n=0;n<20&&current()&&!refresh.get();n++)Thread.sleep(250);
                         check();refresh.set(false);
                         caps=s.capabilities();requests++;

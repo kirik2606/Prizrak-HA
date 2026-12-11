@@ -248,7 +248,15 @@ public final class RakApiProbe extends Instrumentation {
             } else if ("sensor_types".equals(mode)) {
                 RakSensorChecks.run();
             } else if ("sensor_contract".equals(mode)) {
-                RakSensorChecks.server(context);
+                RakSensorChecks.server(context,args.getString("server",""));
+            } else if ("rak_car_pair".equals(mode)) {
+                RakApiProfiles.forgetActive(context);
+                RakApiIdentity.Pending candidate=RakApiIdentity.pair(context,invitation());
+                RakApiProfiles.savePending(context,candidate);
+                result.putString("code",candidate.code);
+                result.putString("client_id",candidate.profile.clientId);
+            } else if ("rak_car_fresh".equals(mode)||"rak_car_stale".equals(mode)) {
+                new RakCarReadProbe(this,context).run("rak_car_stale".equals(mode));
             } else if ("reject_old_qr".equals(mode)) {
                 boolean rejected=false;try{invitation();}catch(IllegalArgumentException expected){rejected=true;}
                 require(rejected&&!RakApiProfiles.configured(SecureStorage.prefs(context)));

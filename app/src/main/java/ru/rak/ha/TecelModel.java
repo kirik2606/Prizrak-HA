@@ -6,13 +6,29 @@ final class TecelModel {
  static final String[][] SENSORS={
   {"serial_no","serial_no",""},{"last_update","last_update",""},{"last_device_exchange_time","last_device_exchange_time",""},
   {"latitude","geo.lat","°"},{"longitude","geo.lon","°"},{"gnss_speed","geo_ext.gnss_speed","km/h"},{"altitude","geo_ext.gnss_height","m"},{"satellites","geo_ext.gnss_sat_used",""},{"azimuth","geo_ext.gnss_azimuth","°"},
-  {"battery_voltage","accum_voltage","V"},{"fuel_level","fuel_level","L"},{"temperature","inside_temp","°C"},{"outside_temperature","outside_temp","°C"},{"engine_temperature","engine_temp","°C"},{"speed","speed","km/h"},{"rpm","rpm","RPM"},{"odometer","route","km"},{"gsm_level","gsm_level","%"},
+  {"battery_voltage","accum_voltage","V"},{"fuel_level","fuel_level",""},{"temperature","inside_temp","°C"},{"outside_temperature","outside_temp","°C"},{"engine_temperature","engine_temp","°C"},{"speed","speed","km/h"},{"rpm","rpm","RPM"},{"odometer","route","km"},{"gsm_level","gsm_level","%"},{"sim_vendor","sim_1_vendor",""},{"sim_balance","balance.value",""},
   {"driver_seat_heating","driver_seat_heating_state",""},{"front_pass_seat_heating","front_pass_seat_heating_state",""},{"rear_left_seat_heating","rear_left_seat_heating_state",""},{"rear_right_seat_heating","rear_right_seat_heating_state",""},{"front_window_heating","front_window_heating_state",""},{"rear_window_heating","rear_window_heating_state",""},{"mirror_heating","mirror_heating_state",""},{"wheel_heating","wheel_heating_state",""}
  };
  static final String[][] BINARY={{"driver_door","driver_door"},{"front_pass_door","front_pass_door"},{"rear_left_door","rear_left_door"},{"rear_right_door","rear_right_door"},{"trunk","trunk"},{"hood","hood"},{"central_lock","central_lock"},{"connection","connection_state"},{"guard","guard"},{"alarm","alarm"},{"ignition","ignition_switch"},{"parking_brake","parking_brake"},{"gps","geo.gps_state"}};
- static String value(JSONObject data,String path){Object v=data;for(String key:path.split("\\.")){if(!(v instanceof JSONObject))return "";v=((JSONObject)v).opt(key);}return v==null||v==JSONObject.NULL?"":String.valueOf(v);}
- static String binary(String key,String value){if(value.isEmpty()||"Unknown".equalsIgnoreCase(value)||"null".equalsIgnoreCase(value)||"None".equalsIgnoreCase(value))return "unknown";
-  switch(key){case "connection":return "Connected".equals(value)?"on":"Disconnected".equals(value)?"off":"unknown";
+ static final Set<String> MERGE_OBJECTS=new HashSet<>(Arrays.asList("geo","geo_ext","balance","balance_sim2"));
+ static Object raw(JSONObject data,String path){Object v=data;for(String key:path.split("\\.")){if(!(v instanceof JSONObject))return null;v=((JSONObject)v).opt(key);}return v==JSONObject.NULL?null:v;}
+ /** Missing nested key is not a new observation. Explicit null/replacement of its parent is. */
+ static boolean touched(JSONObject patch,String path){Object value=patch;String[] keys=path.split("\\.");for(String key:keys){if(!(value instanceof JSONObject))return true;JSONObject object=(JSONObject)value;if(!object.has(key))return false;value=object.opt(key);}return true;}
+ static boolean unknown(String text){if(text==null)return true;String token=text.trim().toLowerCase(Locale.ROOT);return Arrays.asList("","unknown","null","none","unavailable","unrecognized","unsupported","not supported","not available","not installed","undefined","invalid","no data","n/a").contains(token);}
+ static String value(JSONObject data,String path){Object v=raw(data,path);return v instanceof String&&!unknown((String)v)||v instanceof Number||v instanceof Boolean?String.valueOf(v):"";}
+ static String number(Object v,double min,double max,boolean numericOnly){if(!(v instanceof Number)&&!(v instanceof String&&!numericOnly))return "unknown";try{double n=Double.parseDouble(v.toString());return Double.isFinite(n)&&n>=min&&n<=max?v.toString():"unknown";}catch(RuntimeException invalid){return "unknown";}}
+ static String sensorValue(JSONObject data,String key,String path){
+  Object raw=raw(data,path);
+  if("gsm_level".equals(key)){String level=number(raw,0,10,false);return "unknown".equals(level)?level:java.math.BigDecimal.valueOf(Double.parseDouble(level)*10).stripTrailingZeros().toPlainString();}
+  if(Arrays.asList("serial_no","last_update","last_device_exchange_time","sim_vendor","driver_seat_heating","front_pass_seat_heating","rear_left_seat_heating","rear_right_seat_heating","front_window_heating","rear_window_heating","mirror_heating","wheel_heating").contains(key))return raw instanceof String&&!unknown((String)raw)?(String)raw:"unknown";
+  double min=Arrays.asList("speed","gnss_speed","rpm","fuel_level","battery_voltage","odometer","satellites").contains(key)?0:Double.NEGATIVE_INFINITY;
+  double max=Double.POSITIVE_INFINITY;if("latitude".equals(key)){min=-90;max=90;}if("longitude".equals(key)){min=-180;max=180;}
+  return number(raw,min,max,false);
+ }
+ static boolean secondSimPresent(JSONObject data){return Boolean.TRUE.equals(data.opt("is_dual_sim"))&&Boolean.TRUE.equals(data.opt("sim_2_is_plugged"));}
+ static boolean secondSimAbsent(JSONObject data){return Boolean.FALSE.equals(data.opt("is_dual_sim"))||Boolean.FALSE.equals(data.opt("sim_2_is_plugged"));}
+ static String binary(String key,String value){if(unknown(value))return "unknown";
+  switch(key){case "connection":return "Connected".equals(value)?"on":Arrays.asList("Disconnected","ConnectFailed","WaitingForConnect").contains(value)?"off":"unknown";
    case "guard":return VehicleSafety.guard(value);
    case "alarm":return "Off".equals(value)?"off":"on";
    case "ignition":return "EngineOffNoKey".equals(value)||"EngineOff".equals(value)?"off":"on";
@@ -20,5 +36,13 @@ final class TecelModel {
    case "gps":return "Actual".equals(value)?"on":"NotActual".equals(value)||"Invalid".equals(value)?"off":"unknown";
    default:return "Open".equals(value)?"on":"Closed".equals(value)||"Close".equals(value)?"off":"unknown";
   }}
- static JSONObject merge(JSONObject into,JSONObject patch)throws JSONException{Iterator<String> keys=patch.keys();while(keys.hasNext()){String k=keys.next();Object v=patch.get(k);if(v instanceof JSONObject&&into.optJSONObject(k)!=null)merge(into.optJSONObject(k),(JSONObject)v);else into.put(k,v);}return into;}
+ // A completion acknowledgement is not proof of physical execution.
+ static boolean commandRejected(JSONObject reply){
+  Object error=reply.opt("error"),result=reply.opt("result");
+  if(error!=null&&error!=JSONObject.NULL&&!String.valueOf(error).isEmpty())return true;
+  if(Boolean.FALSE.equals(result))return true;
+  if(result instanceof JSONObject){JSONObject row=(JSONObject)result;Object inner=row.opt("error");return Boolean.FALSE.equals(row.opt("success"))||inner!=null&&inner!=JSONObject.NULL&&!String.valueOf(inner).isEmpty();}
+  return false;
+ }
+ static JSONObject merge(JSONObject into,JSONObject patch)throws JSONException{Iterator<String> keys=patch.keys();while(keys.hasNext()){String k=keys.next();Object v=patch.get(k);if(MERGE_OBJECTS.contains(k)&&v instanceof JSONObject&&into.optJSONObject(k)!=null){JSONObject target=into.optJSONObject(k),nested=(JSONObject)v;Iterator<String> child=nested.keys();while(child.hasNext()){String name=child.next();target.put(name,nested.get(name));}}else into.put(k,v);}return into;}
 }

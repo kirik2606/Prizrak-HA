@@ -120,7 +120,8 @@ assert 'HERO_DEFAULTS={"battery_voltage","fuel_level","odometer","temperature","
 assert 'HERO_ALTERNATES={"outside_temperature","speed"}' in cloud
 assert 'belongs(e)&&("rak_v1".equals(e.optString("platform"))||m==null||!"6".equals(m[2]))&&(id.startsWith("sensor.")||id.startsWith("binary_sensor.")||id.startsWith("device_tracker."))' in cloud
 assert 'case 6:return 8;default:return 7;' in cloud
-assert 'Integer.parseInt(m[2])<=5' in cloud
+assert 'Integer.parseInt(m[2])<=5' not in cloud
+assert 'boolean slotSensor(JSONObject e)' in cloud and 'return belongs(e)&&(id.startsWith("sensor.")||id.startsWith("binary_sensor.")||id.startsWith("device_tracker."))' in cloud
 assert 'c.dashboardSensor(e)' in (java / "HistoryScreen.java").read_text()
 assert 'c.dashboardSensor(entity)' in (java / "HistoryClient.java").read_text()
 assert 'if(dashboardSensor(e)&&!hiddenRakSensor(e))ss.add(e)' in cloud and 'if(m==null)return 7' in cloud
@@ -191,17 +192,19 @@ assert 'progress("APK скачан и проверен",n,declared,rate)' in upd
 assert 'SystemClock.elapsedRealtime()-readyDisplayAt>=900' in updates
 assert 'SystemClock.elapsedRealtime()-dailyReadyAt<900' in updates
 assert "handler.postDelayed(this,100)" in updates
-# Startup readiness is local geometry, not network/telemetry availability.
+# Startup retains the branded first cycle, uses real initial resolution and local geometry.
 startup = (java / "StartupCover.java").read_text()
-assert "CYCLE_MS=1200,FADE_MS=280,LAYOUT_STABLE_MS=120" in startup and "MAX_CYCLES=5" in startup
-assert "if(layoutReady(now)||cycles>=MAX_CYCLES)" in startup
-assert "void rendered(){ready=true;}" in startup and "startup.rendered();" in cloud
-assert "startupSnapshotReady" not in cloud
+assert "CYCLE_MS=1200,FADE_MS=280,LAYOUT_STABLE_MS=120" in startup and "MAX_WAIT_MS=6000" in startup
+assert "if(canClose(elapsed,resolved,resolved&&layoutReady(now),MotionUi.enabled()))" in startup
+assert "elapsed>=MAX_WAIT_MS||resolved&&stable&&(!motion||elapsed>=CYCLE_MS)" in startup
+assert "void rendered(boolean initialResolved,String currentStage)" in startup and "startup.rendered(startupResolved(),startupStage());" in cloud
+assert "tecelSeen.containsKey(selected)" in cloud and "hasDisplayCache()||blocked" in cloud
 assert "panes.isLaidOut()" in startup and "!panes.layoutKey.isEmpty()" in startup
 assert "geometry(hiddenContent,17)" in startup and "now-stableSince>=LAYOUT_STABLE_MS" in startup
 assert "addOnPreDrawListener(layoutObserver)" in startup and "removeOnPreDrawListener(layoutObserver)" in startup
 assert "removeCallbacks(tick);removeLayoutObserver();" in startup
-assert "if(reload&&!hasDisplayCache())showStartup();" in cloud
+assert "if(reload)showStartup();" in cloud
+assert "showStartup();startupSeen=startup!=null&&!startup.disposed;" in cloud
 assert 'if(a.demo()||startupSeen)return;' in cloud and "RESUME_COVER_IDLE_MS=30000" in cloud
 # Last-known snapshots are display-only and do not enter command state.
 snapshot = (java / "DashboardSnapshot.java").read_text()
@@ -278,17 +281,18 @@ for job, end in (("build", "safety-and-lint"), ("android-api-v2", "signed-upgrad
 assert "needs: [release-needed, safety-and-lint]" in workflow
 
 # Full release gates are mandatory; no skipped-job workaround or cross-run APK reuse.
-assert "needs: [release-needed, history-secrets, safety-and-lint, android-api-v2, signed-upgrade]" in workflow
+assert "needs: [release-needed, history-secrets, safety-and-lint, dependency-review, android-api-v2, signed-upgrade]" in workflow
 assert "needs: [release-needed, safety-and-lint, history-secrets]" in workflow
 assert "needs.release-needed.outputs.publish == 'true' || needs.release-needed.outputs.scope == 'full'" in workflow
 assert "python3 tests/test_ci_scope.py" in workflow
 
 # 1.0.2 read-only expansion; hiding cannot alter live authorization or command model.
 assert 'sensor_visibility:' in cloud and 'hiddenRakSensor(e)' in cloud
-assert 'if(ready&&!a.demo()&&!OnlineSettings.direct(p))return s;' in cloud
+assert 'if(ready&&!a.demo()&&!OnlineSettings.direct(p))return RakApiVehicle.displayProjection(s);' in cloud
+assert 'lastKnownValue(key,field)' in (java / "RakApiVehicle.java").read_text()
+assert 'c.states.get(id)' in snapshot and 'RakApiVehicle.displayProjection(s)' in snapshot
 assert 'RakApiVehicle.textField(key)' in history_client
 assert 'RakApiVehicle.id("serial_no")' in snapshot
-assert 'b674605f80b82f39d9d4a29dd659cd5e20c7a61f' in workflow
 
 assert 'action.accepted=true;action.rakBaseline=job.baseline' in cloud
 assert 'RakCommandObservation.confirmed' in cloud
@@ -313,7 +317,26 @@ assert "warning.equals(fresh.warning" in scenario_ui
 assert "scenario.create_dynamic" not in dynamic and "call_service" not in dynamic
 for obsolete in ("1.0.0", "1.0.1", "1.0.2", "1.0.3", "1.0.4", "1.0.5", "1.0.6"):
     assert "server: '" + obsolete + "'" not in workflow
-assert workflow.count("server: '2.0.0'") == 4
+# The tracked compatibility registry is the source of truth for release support.
+import json
+compatibility = json.loads((root / "COMPATIBILITY.json").read_text())
+assert compatibility["schema_version"] == 1
+current = compatibility["releases"][version]
+assert current["version_code"] == int(re.search(r"versionCode (\d+)", gradle).group(1))
+assert current["integration"] and len(current["integration"]) == len({row["version"] for row in current["integration"]})
+assert current["android_api"] == ["29", "35", "36", "37.0"]
+for row in current["integration"]:
+    assert re.fullmatch(r"[a-f0-9]{40}", row["revision"])
+expected_matrix = {(api, row["version"], row["revision"]) for api in current["android_api"] for row in current["integration"]}
+actual_matrix = re.findall(r"(?m)^          - api: '?([\d.]+)'?\n            server: '([^']+)'\n            revision: ([a-f0-9]{40})$", workflow)
+assert len(actual_matrix) == len(expected_matrix) and set(actual_matrix) == expected_matrix, "CI matrix differs from COMPATIBILITY.json"
+assert current["previous_apk"] in compatibility["releases"]
+assert "releases/download/v" + current["previous_apk"] + "/RAK-HA-v" + current["previous_apk"] + ".apk" in workflow
+assert "refs/heads/rc/dynamic-sensors-tecel" in workflow
+assert "--latest=true" in workflow and "--prerelease --latest=false" not in workflow
+assert "for(JSONObject e:displayEntities())if(slotSensor(e))" in cloud and "slotAllowed(" not in cloud
+assert "slotOptionKey(e)" in cloud and "dashboardValue(e,s,m)" in cloud
+assert "github.event_name != 'pull_request'" in workflow
 
 # 4.7.4: offline export, route isolation and secret-free diagnostics.
 connection_log=(java/"RakConnectionLog.java").read_text()
@@ -325,7 +348,6 @@ assert "ACTION_CREATE_DOCUMENT" in main and "RakConnectionLog.write" in main
 assert "Скачать логи" in pair_settings and "Очистить логи" in pair_settings
 assert "RakApiSession.connectAt" in profiles and "session.capabilities()" in profiles
 assert "5000,15000,30000,60000,120000" in cloud
-assert "b674605f80b82f39d9d4a29dd659cd5e20c7a61f" in workflow
 
 # 5.0 HTTPS transport gate: no legacy mobile wire, no trust-all or automatic HTTP retry.
 transport=(java/"RakApiTransport.java").read_text()
