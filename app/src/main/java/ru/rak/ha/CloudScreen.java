@@ -475,22 +475,54 @@ final class CloudScreen {
   if(id.startsWith("device_tracker.")){if("home".equals(raw))return "Дома";if("not_home".equals(raw))return "Вне дома";}
   return metricValue(s,null);
  }
+ String groupPreference(int group){return visibilityPref()+":group:"+group;}
+ boolean dashboardGroupExpanded(int group){return p.getBoolean(groupPreference(group),true);}
+ final HashMap<Integer,View> dashboardHeaders=new HashMap<>();
+ final HashMap<Integer,LinearLayout> dashboardGroups=new HashMap<>();
+ LinearLayout addDashboardGroup(int group,int count,String[] representative,int margin){
+  String key=groupPreference(group),title=DASHBOARD_GROUPS[group];
+  LinearLayout header=new LinearLayout(a);header.setGravity(Gravity.CENTER_VERTICAL);
+  header.setMinimumHeight(a.dp(48));header.setPadding(a.dp(12),a.dp(8),a.dp(12),a.dp(8));
+  header.setBackground(a.panel(MainActivity.PANEL,DesignTokens.CARD));
+  LinearLayout.LayoutParams hp=new LinearLayout.LayoutParams(-1,-2);hp.setMargins(margin,a.dp(DesignTokens.GAP),margin,margin);data.addView(header,hp);
+  ImageView icon=new ImageView(a);icon.setImageResource(metricIcon(representative));icon.setColorFilter(MainActivity.ACCENT);
+  header.addView(icon,new LinearLayout.LayoutParams(a.dp(20),a.dp(20)));
+  TextView label=a.text(title,15,MainActivity.TEXT);label.setTypeface(null,Typeface.BOLD);label.setPadding(a.dp(10),0,a.dp(6),0);
+  header.addView(label,new LinearLayout.LayoutParams(0,-2,1));
+  TextView number=a.text(String.valueOf(count),12,MainActivity.MUTED);number.setPadding(0,0,a.dp(10),0);header.addView(number);
+  TextView arrow=a.text("",18,MainActivity.ACCENT);header.addView(arrow);
+  LinearLayout body=a.vertical();data.addView(body);boolean expanded=dashboardGroupExpanded(group);
+  body.setVisibility(expanded?View.VISIBLE:View.GONE);arrow.setText(expanded?"⌃":"⌄");
+  header.setContentDescription(title+", "+count+". "+(expanded?"Свернуть":"Раскрыть"));
+  header.setFocusable(true);header.setOnClickListener(v->{
+   if(!key.equals(groupPreference(group)))return;
+   boolean open=body.getVisibility()!=View.VISIBLE;
+   p.edit().putBoolean(key,open).apply();
+   android.transition.TransitionManager.beginDelayedTransition(data,new android.transition.AutoTransition().setDuration(180));
+   body.setVisibility(open?View.VISIBLE:View.GONE);arrow.setText(open?"⌃":"⌄");
+   header.setContentDescription(title+", "+count+". "+(open?"Свернуть":"Раскрыть"));
+  });
+  dashboardHeaders.put(group,header);dashboardGroups.put(group,body);
+  return body;
+ }
  String dashboardLayout="";final HashMap<String,TextView> dashboardRows=new HashMap<>(),dashboardLabels=new HashMap<>();final HashMap<String,ImageView> dashboardIcons=new HashMap<>();TextView dashboardAge;Button dashboardMap;
  void renderDashboard(){
   ArrayList<JSONObject> ss=new ArrayList<>();for(JSONObject e:displayEntities())if(dashboardSensor(e)&&!hiddenRakSensor(e))ss.add(e);
   Collections.sort(ss,(x,y)->{String[] mx=metric(x),my=metric(y);int ix=mx==null?999:Arrays.asList(METRICS).indexOf(mx),iy=my==null?999:Arrays.asList(METRICS).indexOf(my);int order=Integer.compare(ix,iy);return order!=0?order:x.optString("entity_id").compareTo(y.optString("entity_id"));});
   boolean stale=metricStale();for(JSONObject e:ss){String id=e.optString("entity_id");if(snapshot.values.containsKey(id)&&displayStale(id)){stale=true;break;}}int columns=metricColumns(data);StringBuilder layout=new StringBuilder(metricScope()).append(columns).append("|").append(mapCoordinates()!=null).append("|").append(HistoryScreen.sensorAllowed(this));for(JSONObject e:ss)layout.append("|").append(e.optString("entity_id"));
   if(layout.toString().equals(dashboardLayout)&&!ss.isEmpty()&&dashboardAge!=null){dashboardAge.setVisibility(stale?View.VISIBLE:View.GONE);for(JSONObject e:ss){String id=e.optString("entity_id");TextView val=dashboardRows.get(id);if(val==null)continue;String[] m=metric(e);JSONObject s=displayState(id);String value=dashboardValue(e,s,m);boolean muted=displayStale(id)||"—".equals(value);if(!value.contentEquals(val.getText()))val.setText(value);val.setTextColor(muted?MainActivity.MUTED:MainActivity.TEXT);dashboardIcons.get(id).setColorFilter(muted?MainActivity.MUTED:MainActivity.ACCENT);TextView title=dashboardLabels.get(id);String label=m==null?label(e,s):m[1];if(!label.contentEquals(title.getText()))title.setText(label);animateMetric(val,"all:"+id,muted);}return;}
-  dashboardLayout=layout.toString();data.removeAllViews();dashboardRows.clear();dashboardLabels.clear();dashboardIcons.clear();dashboardAge=a.text("Последние показания · актуальность не подтверждена",13,MainActivity.MUTED);data.addView(dashboardAge);dashboardAge.setVisibility(stale&&!ss.isEmpty()?View.VISIBLE:View.GONE);
+  dashboardLayout=layout.toString();android.transition.TransitionManager.endTransitions(data);data.removeAllViews();dashboardRows.clear();dashboardLabels.clear();dashboardIcons.clear();dashboardHeaders.clear();dashboardGroups.clear();dashboardAge=a.text("Последние показания · актуальность не подтверждена",13,MainActivity.MUTED);data.addView(dashboardAge);dashboardAge.setVisibility(stale&&!ss.isEmpty()?View.VISIBLE:View.GONE);
   if(rakPresentation()){Button visibility=a.button("Настроить датчики",false);LinearLayout.LayoutParams vp=new LinearLayout.LayoutParams(-1,-2);vp.setMargins(a.dp(DesignTokens.CARD_MARGIN),a.dp(DesignTokens.GAP),a.dp(DesignTokens.CARD_MARGIN),a.dp(DesignTokens.GAP));data.addView(visibility,vp);visibility.setOnClickListener(v->sensorVisibility());}
-  boolean mapAdded=false;int visible=0;int cardMargin=a.dp(DesignTokens.CARD_MARGIN);for(int group=0;group<DASHBOARD_GROUPS.length;group++){int n=0;LinearLayout row=null;
+  boolean mapAdded=false;int visible=0;int cardMargin=a.dp(DesignTokens.CARD_MARGIN);for(int group=0;group<DASHBOARD_GROUPS.length;group++){int n=0;LinearLayout row=null,body=null;
+   int count=0;for(JSONObject e:ss)if(dashboardGroup(metric(e))==group)count++;
+   if(count==0)continue;
    for(JSONObject e:ss){String[] m=metric(e);if(dashboardGroup(m)!=group)continue;
     String id=e.optString("entity_id");JSONObject s=displayState(id);String value=dashboardValue(e,s,m);boolean muted=displayStale(id)||"—".equals(value);
-    if(n==0){TextView heading=a.text(DASHBOARD_GROUPS[group],17,MainActivity.ACCENT);heading.setPadding(a.dp(4),a.dp(6),0,a.dp(2));data.addView(heading);}
-    if(n%columns==0){row=new LinearLayout(a);row.setBaselineAligned(false);data.addView(row);}LinearLayout card=a.vertical();GradientDrawable bg=new GradientDrawable();bg.setColor(MainActivity.PANEL);bg.setCornerRadius(a.dp(DesignTokens.CARD));card.setBackground(bg);card.setPadding(a.dp(9),a.dp(5),a.dp(9),a.dp(5));card.setMinimumHeight(a.dp(70));
+    if(n==0)body=addDashboardGroup(group,count,m,cardMargin);
+    if(n%columns==0){row=new LinearLayout(a);row.setBaselineAligned(false);body.addView(row);}LinearLayout card=a.vertical();GradientDrawable bg=new GradientDrawable();bg.setColor(MainActivity.PANEL);bg.setCornerRadius(a.dp(DesignTokens.CARD));card.setBackground(bg);card.setPadding(a.dp(9),a.dp(5),a.dp(9),a.dp(5));card.setMinimumHeight(a.dp(70));
     ImageView im=new ImageView(a);im.setImageResource(metricIcon(m));im.setColorFilter(muted?MainActivity.MUTED:MainActivity.ACCENT);card.addView(im,new LinearLayout.LayoutParams(a.dp(18),a.dp(18)));TextView val=a.text(value,19,muted?MainActivity.MUTED:MainActivity.TEXT);val.setTypeface(null,Typeface.BOLD);card.addView(val);animateMetric(val,"all:"+id,muted);TextView title=a.text(m==null?label(e,s):m[1],12,MainActivity.MUTED);card.addView(title);dashboardRows.put(id,val);dashboardLabels.put(id,title);dashboardIcons.put(id,im);LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-2,1);lp.setMargins(cardMargin,cardMargin,cardMargin,cardMargin);row.addView(card,lp);if(HistoryScreen.sensorAllowed(this)&&!RakSensorCatalog.extra(id))card.setOnClickListener(v->HistoryScreen.sensor(this,id));n++;
    }if(n%columns!=0)for(int i=n%columns;i<columns;i++){LinearLayout.LayoutParams filler=new LinearLayout.LayoutParams(0,1,1);int margin=a.dp(DesignTokens.CARD_MARGIN);filler.setMargins(margin,0,margin,0);row.addView(new View(a),filler);}
-   visible+=n;if(group==0&&n>0){mapAdded=true;Button map=DashboardButtons.map(a,mapCoordinates()!=null);LinearLayout.LayoutParams mapParams=new LinearLayout.LayoutParams(-1,-2);mapParams.setMargins(cardMargin,cardMargin,cardMargin,cardMargin);data.addView(map,mapParams);map.setOnClickListener(v->{double[] coordinates=mapCoordinates();if(coordinates!=null){if(a.demo())DemoSession.map(a);else VehicleMap.open(a,coordinates);}});}
+   visible+=n;if(group==0&&n>0){mapAdded=true;Button map=DashboardButtons.map(a,mapCoordinates()!=null);LinearLayout.LayoutParams mapParams=new LinearLayout.LayoutParams(-1,-2);mapParams.setMargins(cardMargin,cardMargin,cardMargin,cardMargin);body.addView(map,mapParams);map.setOnClickListener(v->{double[] coordinates=mapCoordinates();if(coordinates!=null){if(a.demo())DemoSession.map(a);else VehicleMap.open(a,coordinates);}});}
   }
   if(!mapAdded&&mapCoordinates()!=null){Button map=DashboardButtons.map(a,true);data.addView(map);map.setOnClickListener(v->{double[] coordinates=mapCoordinates();if(coordinates!=null){if(a.demo())DemoSession.map(a);else VehicleMap.open(a,coordinates);}});}
   if(visible==0)data.addView(a.text(ready?"Нет доступных параметров":"Ожидание параметров автомобиля…",14,MainActivity.MUTED));
