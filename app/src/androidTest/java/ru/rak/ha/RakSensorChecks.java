@@ -13,9 +13,9 @@ final class RakSensorChecks {
     }
     static void server(android.content.Context c,String expectedServer)throws Exception{
         try(RakApiSession s=RakApiSession.connect(c,RakApiProfiles.active(c))){
-            require("2.0.0".equals(expectedServer)||"2.0.1rc2".equals(expectedServer));
+            require("2.0.1rc2".equals(expectedServer));
             boolean extended=RakSensorCatalog.enabled(s.capabilities());
-            require(extended=="2.0.1rc2".equals(expectedServer));
+            require(extended);
             JSONObject payload=extended?s.stateExtended():s.state();
             if(extended){
                 require(payload.getInt("sensor_catalog_version")==1&&payload.getJSONArray("sensors").length()==0);

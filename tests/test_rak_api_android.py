@@ -145,7 +145,7 @@ def await_ha_ready(admin):
 def main():
     global local_origin, alternate_origin, unavailable_origin, changed_ip_origin
     server = os.environ["RAK_SERVER_VERSION"]
-    assert server in ("2.0.0", "2.0.1rc2")
+    assert server == "2.0.1rc2"
     # Ledger must be newly created and empty before any synthetic operation.
     assert_press_counts({}, "initial")
     # await_startup explicitly refuses an already-onboarded HA.
@@ -157,7 +157,7 @@ def main():
     flow = start(admin, "rak_ha")
     choices = selection(flow)
     # rc2 explicitly disambiguates supported source domains; never select by position.
-    suffix = " · Prizrak Monitoring" if server == "2.0.1rc2" else ""
+    suffix = " · Prizrak Monitoring"
     expected_labels = {"synthetic-a" + suffix, "synthetic-b" + suffix}
     assert len(choices) == 2 and {row["label"] for row in choices} == expected_labels, "Unexpected synthetic source choices"
     selected = next(row for row in choices if row["label"] == "synthetic-a" + suffix)

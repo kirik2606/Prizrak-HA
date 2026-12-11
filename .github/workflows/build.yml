@@ -350,18 +350,6 @@ jobs:
       matrix:
         include:
           - api: 29
-            server: '2.0.0'
-            revision: b674605f80b82f39d9d4a29dd659cd5e20c7a61f
-          - api: 35
-            server: '2.0.0'
-            revision: b674605f80b82f39d9d4a29dd659cd5e20c7a61f
-          - api: 36
-            server: '2.0.0'
-            revision: b674605f80b82f39d9d4a29dd659cd5e20c7a61f
-          - api: '37.0'
-            server: '2.0.0'
-            revision: b674605f80b82f39d9d4a29dd659cd5e20c7a61f
-          - api: 29
             server: '2.0.1rc2'
             revision: de78115662e8c65e9249064a1f259c723d2f61f9
           - api: 35

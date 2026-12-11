@@ -288,7 +288,6 @@ assert 'sensor_visibility:' in cloud and 'hiddenRakSensor(e)' in cloud
 assert 'if(ready&&!a.demo()&&!OnlineSettings.direct(p))return s;' in cloud
 assert 'RakApiVehicle.textField(key)' in history_client
 assert 'RakApiVehicle.id("serial_no")' in snapshot
-assert 'b674605f80b82f39d9d4a29dd659cd5e20c7a61f' in workflow
 
 assert 'action.accepted=true;action.rakBaseline=job.baseline' in cloud
 assert 'RakCommandObservation.confirmed' in cloud
@@ -313,9 +312,21 @@ assert "warning.equals(fresh.warning" in scenario_ui
 assert "scenario.create_dynamic" not in dynamic and "call_service" not in dynamic
 for obsolete in ("1.0.0", "1.0.1", "1.0.2", "1.0.3", "1.0.4", "1.0.5", "1.0.6"):
     assert "server: '" + obsolete + "'" not in workflow
-assert workflow.count("server: '2.0.0'") == 4
-assert workflow.count("server: '2.0.1rc2'") == 4
-assert "de78115662e8c65e9249064a1f259c723d2f61f9" in workflow
+# The tracked compatibility registry is the source of truth for release support.
+import json
+compatibility = json.loads((root / "COMPATIBILITY.json").read_text())
+assert compatibility["schema_version"] == 1
+current = compatibility["releases"][version]
+assert current["version_code"] == int(re.search(r"versionCode (\d+)", gradle).group(1))
+assert current["integration"] and len(current["integration"]) == len({row["version"] for row in current["integration"]})
+assert current["android_api"] == ["29", "35", "36", "37.0"]
+for row in current["integration"]:
+    assert re.fullmatch(r"[a-f0-9]{40}", row["revision"])
+expected_matrix = {(api, row["version"], row["revision"]) for api in current["android_api"] for row in current["integration"]}
+actual_matrix = re.findall(r"(?m)^          - api: '?([\d.]+)'?\n            server: '([^']+)'\n            revision: ([a-f0-9]{40})$", workflow)
+assert len(actual_matrix) == len(expected_matrix) and set(actual_matrix) == expected_matrix, "CI matrix differs from COMPATIBILITY.json"
+assert current["previous_apk"] in compatibility["releases"]
+assert "releases/download/v" + current["previous_apk"] + "/RAK-HA-v" + current["previous_apk"] + ".apk" in workflow
 assert "refs/heads/rc/dynamic-sensors-tecel" in workflow
 assert "--prerelease --latest=false" in workflow
 assert "github.event_name != 'pull_request'" in workflow
@@ -330,7 +341,6 @@ assert "ACTION_CREATE_DOCUMENT" in main and "RakConnectionLog.write" in main
 assert "Скачать логи" in pair_settings and "Очистить логи" in pair_settings
 assert "RakApiSession.connectAt" in profiles and "session.capabilities()" in profiles
 assert "5000,15000,30000,60000,120000" in cloud
-assert "b674605f80b82f39d9d4a29dd659cd5e20c7a61f" in workflow
 
 # 5.0 HTTPS transport gate: no legacy mobile wire, no trust-all or automatic HTTP retry.
 transport=(java/"RakApiTransport.java").read_text()

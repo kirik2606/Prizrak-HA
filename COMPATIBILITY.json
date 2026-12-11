@@ -1,0 +1,54 @@
+{
+  "schema_version": 1,
+  "policy": "Only explicitly owner-approved Integration versions are supported and tested per Android release. Confirm backward compatibility with the owner before implementation; do not extend the matrix by default. Previous releases are historical. Signed APK upgrade testing is independent.",
+  "releases": {
+    "5.0.0": {
+      "version_code": 96,
+      "channel": "stable",
+      "integration": [
+        {
+          "version": "2.0.0",
+          "revision": "b674605f80b82f39d9d4a29dd659cd5e20c7a61f"
+        }
+      ],
+      "android_api": [
+        "29",
+        "35"
+      ]
+    },
+    "5.1.0": {
+      "version_code": 97,
+      "channel": "stable",
+      "integration": [
+        {
+          "version": "2.0.0",
+          "revision": "b674605f80b82f39d9d4a29dd659cd5e20c7a61f"
+        }
+      ],
+      "android_api": [
+        "29",
+        "35",
+        "36",
+        "37.0"
+      ]
+    },
+    "5.2.0": {
+      "version_code": 98,
+      "channel": "prerelease",
+      "integration": [
+        {
+          "version": "2.0.1rc2",
+          "revision": "de78115662e8c65e9249064a1f259c723d2f61f9"
+        }
+      ],
+      "android_api": [
+        "29",
+        "35",
+        "36",
+        "37.0"
+      ],
+      "previous_apk": "5.1.0",
+      "backward_compatibility": "2.0.0 not supported or required in CI by owner decision; no intentional protocol regression; pending full CI"
+    }
+  }
+}
