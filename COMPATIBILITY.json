@@ -73,8 +73,8 @@
       "channel": "prerelease",
       "integration": [
         {
-          "version": "2.0.1rc3",
-          "revision": "c63e48001565a5f05303f2b54d55e5131037058b"
+          "version": "2.0.1rc4",
+          "revision": "976a157672c64bba9eb00a6254104a4cd80e1b08"
         }
       ],
       "android_api": [
@@ -84,7 +84,7 @@
         "37.0"
       ],
       "previous_apk": "5.2.1",
-      "backward_compatibility": "Only current user stack; diagnostic candidate, pending CI and reproduction #23",
+      "backward_compatibility": "Only candidate rc4 with separate last_known_value; RAK Car 1.0.0 synthetic contract, pending full CI and actual device check #23",
       "rak_car": [
         {
           "version": "1.0.0",

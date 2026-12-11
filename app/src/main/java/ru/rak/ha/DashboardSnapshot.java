@@ -30,8 +30,8 @@ final class DashboardSnapshot {
   LinkedHashMap<String,JSONObject> next=new LinkedHashMap<>();
   try{for(JSONObject e:c.entities.values())if(c.dashboardSensor(e)){
    String id=e.optString("entity_id");if(RakSensorCatalog.extra(id))continue;JSONObject clean=c.obj("entity_id",id,"device_id",e.optString("device_id"),"unique_id",e.optString("unique_id"),"platform",e.optString("platform"),"name",e.optString("name",""),"original_name",e.optString("original_name",""));next.put(id,clean);
-   JSONObject s=c.states.get(id);
-   // Do not retain serial number on disk, or replace a live missing HA value with an older one.
+   JSONObject s=c.states.get(id);if("rak_v1".equals(e.optString("platform")))s=RakApiVehicle.displayProjection(s);
+   // Only the server-authorized display projection may retain last-known values; no fallback for missing fields.
    if("rak_v1".equals(e.optString("platform"))&&(id.equals(RakApiVehicle.id("serial_no"))||s==null||!c.valid(s.optString("state","")))){values.remove(id);continue;}
    if(s!=null&&!c.valid(s.optString("state",""))){values.remove(id);continue;}
    if(s==null)continue;

@@ -13,7 +13,7 @@ final class RakSensorChecks {
     }
     static void server(android.content.Context c,String expectedServer)throws Exception{
         try(RakApiSession s=RakApiSession.connect(c,RakApiProfiles.active(c))){
-            require("2.0.1rc3".equals(expectedServer));
+            require("2.0.1rc4".equals(expectedServer));
             boolean extended=RakSensorCatalog.enabled(s.capabilities());
             require(extended);
             JSONObject payload=extended?s.stateExtended():s.state();
@@ -63,6 +63,14 @@ final class RakSensorChecks {
         require(result.get(0).id.equals("sensor.rak_extra_future_metric")&&result.get(0).value.equals("42")&&result.get(0).unit.equals("%"));
         require(result.get(1).value.equals("0001")&&result.get(1).kind.equals("text"));
         require(result.get(2).value.equals("unknown"));
+        JSONObject staleRow=catalogRow("stale_extra","number",JSONObject.NULL,JSONObject.NULL).put("quality","unavailable").put("last_known_value",12);
+        RakSensorCatalog.Sensor stale=RakSensorCatalog.parse(new JSONObject().put("sensor_catalog_version",1).put("sensors",new org.json.JSONArray().put(staleRow))).get(0);
+        require(stale.value.equals("12")&&stale.quality.equals("stale"));
+        JSONObject staleFixed=field(JSONObject.NULL,"unavailable","V").put("last_known_value",12);
+        JSONObject live=RakApiVehicle.presentation("battery_voltage",staleFixed);
+        require("unknown".equals(live.optString("state"))&&"12".equals(RakApiVehicle.displayProjection(live).optString("state")));
+        require("unknown".equals(RakApiVehicle.value("battery_voltage",staleFixed)));
+        require("unknown".equals(RakApiVehicle.lastKnownValue("battery_voltage",staleFixed.put("ha_observed_at",JSONObject.NULL))));
         require(result.get(0).observed.equals("2026-01-01T10:00:00Z")&&result.get(0).measured.equals("2026-01-01T08:00:00Z"));
         require(result.get(1).presentation().isNull("vehicle_measured_at"));
         require(!RakApiVehicle.knownField("future_metric")&&RakSensorCatalog.extra(result.get(0).id));

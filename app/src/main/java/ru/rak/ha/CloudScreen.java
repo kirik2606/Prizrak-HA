@@ -360,8 +360,8 @@ final class CloudScreen {
  void syncDisplay(){snapshot.sync(this);}
  boolean hasDisplayCache(){snapshot.load(this);return !snapshot.values.isEmpty();}
  Collection<JSONObject> displayEntities(){snapshot.load(this);return ready||a.demo()?entities.values():snapshot.entities.isEmpty()?entities.values():snapshot.entities.values();}
- JSONObject displayState(String id){JSONObject s=states.get(id);if(ready&&!a.demo()&&!OnlineSettings.direct(p))return s;if((ready||a.demo())&&s!=null)return s;snapshot.load(this);JSONObject saved=snapshot.values.get(id);return saved!=null?saved:s;}
- boolean displayStale(String id){JSONObject s=states.get(id);if(metricStale()||s==null||!valid(s.optString("state","")))return true;if(!a.demo()&&OnlineSettings.direct(p)){JSONObject e=entities.get(id);String[] m=e==null?null:metric(e);if(e!=null&&RakSensorCatalog.extra(id))return !fieldFresh(e.optString("catalog_key"));if(m!=null)return !fieldFresh(m[0]);}return false;}
+ JSONObject displayState(String id){JSONObject s=states.get(id);if(ready&&!a.demo()&&!OnlineSettings.direct(p))return RakApiVehicle.displayProjection(s);if((ready||a.demo())&&s!=null)return s;snapshot.load(this);JSONObject saved=snapshot.values.get(id);return saved!=null?saved:s;}
+ boolean displayStale(String id){JSONObject s=states.get(id);if(metricStale()||s==null||"stale".equals(s.optString("quality"))||!valid(s.optString("state","")))return true;if(!a.demo()&&OnlineSettings.direct(p)){JSONObject e=entities.get(id);String[] m=e==null?null:metric(e);if(e!=null&&RakSensorCatalog.extra(id))return !fieldFresh(e.optString("catalog_key"));if(m!=null)return !fieldFresh(m[0]);}return false;}
  String displayValue(String domain,String key){String found=null;for(JSONObject e:displayEntities()){String[] m=metric(e);if(belongs(e)&&m!=null&&domain.equals(m[3])&&key.equals(m[0])){if(found!=null)return "";JSONObject s=displayState(e.optString("entity_id"));if(s!=null)found=s.optString("state","");}}return found==null?"":found;}
  String metricScope(){return (a.demo()?"demo":OnlineSettings.direct(p)?"tecel":"ha")+":"+selected+":";}
  // Read-only visibility preference scoped to the paired vehicle. Never used by stateOf, commands, map or widgets.
@@ -369,7 +369,7 @@ final class CloudScreen {
  boolean sensorInventoryPresentation(){return rakPresentation()||!a.demo()&&OnlineSettings.direct(p)&&!selected.isEmpty();}
  String visibilityPref(){return "sensor_visibility:"+metricScope();}
  Set<String> hiddenSensors(){return new HashSet<>(p.getStringSet(visibilityPref(),Collections.emptySet()));}
- boolean missingSensor(JSONObject e){JSONObject s=states.get(e.optString("entity_id"));return s==null||!valid(s.optString("state",""));}
+ boolean missingSensor(JSONObject e){JSONObject s=displayState(e.optString("entity_id"));return s==null||!valid(s.optString("state",""));}
  boolean hiddenRakSensor(JSONObject e){
   if(!sensorInventoryPresentation())return false;
   String id=e.optString("entity_id");
@@ -439,6 +439,7 @@ final class CloudScreen {
   String engine="";int engineState=-1;try{double rev=Double.parseDouble(rpm);if(!Double.isNaN(rev)&&!Double.isInfinite(rev)&&rev>=0){engineState=rev>0?1:0;engine=rev>0?"Заведён":"Заглушён";}}catch(NumberFormatException ignored){}
   if(engineState<0){if("on".equals(ignition)){engineState=2;engine="Зажигание вкл.";}else if("off".equals(ignition)){engineState=3;engine="Зажигание выкл.";}}
   diagram.update(doors,stale,lock,guard,engineState,engine);renderCarMetrics();
+  for(int i=0;i<CAR_DEFAULTS.length;i++){JSONObject e=slotEntity(slotKey(true,i));if(e!=null&&displayStale(e.optString("entity_id"))&&!"—".equals(slotValue(slotKey(true,i),true)))stale=true;}
   String summary=open.isEmpty()?(known==6?"Все двери, капот и багажник закрыты":known==0?"":"Открытых среди известных нет · "+known+"/6"):"Открыто: "+android.text.TextUtils.join(", ",open)+(known<6?" · данные неполные":"");
   doorSummary.setText(stale?"Последние показания":summary);doorSummary.setVisibility(stale||!summary.isEmpty()?View.VISIBLE:View.GONE);doorSummary.setTextColor(stale?neutral:open.isEmpty()?(known==6?good:neutral):amber);
  }
@@ -501,9 +502,9 @@ final class CloudScreen {
    if(HERO_COUNT%columns!=0)for(int i=HERO_COUNT%columns;i<columns;i++){LinearLayout.LayoutParams filler=new LinearLayout.LayoutParams(0,1,1);int margin=a.dp(DesignTokens.CARD_MARGIN);filler.setMargins(margin,0,margin,0);row.addView(new View(a),filler);}
    heroAge=a.text("Последние показания",12,MainActivity.MUTED);heroMetrics.addView(heroAge);
   }
-  boolean stale=metricStale();for(int i=0;i<HERO_COUNT;i++){String key=slotKey(false,i),value=slotValue(key,false),label=slotLabel(key,false);JSONObject source=slotEntity(key);boolean muted=stale||"—".equals(value)||source==null||displayStale(source.optString("entity_id"));ImageView im=heroIcons.get(i);int icon=metricIcon(metricSpec(key));if(!Integer.valueOf(icon).equals(im.getTag())){im.setImageResource(icon);im.setTag(icon);}im.setColorFilter(muted?MainActivity.MUTED:MainActivity.ACCENT);
+  boolean stale=metricStale(),anyStale=stale;for(int i=0;i<HERO_COUNT;i++){String key=slotKey(false,i),value=slotValue(key,false),label=slotLabel(key,false);JSONObject source=slotEntity(key);boolean muted=stale||"—".equals(value)||source==null||displayStale(source.optString("entity_id"));if(source!=null&&displayStale(source.optString("entity_id"))&&!"—".equals(value))anyStale=true;ImageView im=heroIcons.get(i);int icon=metricIcon(metricSpec(key));if(!Integer.valueOf(icon).equals(im.getTag())){im.setImageResource(icon);im.setTag(icon);}im.setColorFilter(muted?MainActivity.MUTED:MainActivity.ACCENT);
    TextView val=heroValues.get(i);if(!value.contentEquals(val.getText()))val.setText(value);val.setTextColor(muted?MainActivity.MUTED:MainActivity.TEXT);animateMetric(val,"hero:"+i+":"+key,muted);TextView title=heroLabels.get(i);if(!label.contentEquals(title.getText()))title.setText(label);heroCards.get(i).setContentDescription(label+", "+value+". Удерживайте для выбора датчика");
-  }heroAge.setVisibility(stale?View.VISIBLE:View.GONE);
+  }heroAge.setVisibility(anyStale?View.VISIBLE:View.GONE);
  }
  boolean hiddenMetric(JSONObject e){String id=e.optString("entity_id"),uid=e.optString("unique_id");if("rak_v1".equals(e.optString("platform"))){String[] spec=metric(e);return spec!=null&&("6".equals(spec[2])||"sim_vendor".equals(spec[0])||"sim_balance".equals(spec[0]));}if(id.startsWith("sensor.")){for(String key:new String[]{"sim_vendor","sim_balance","sim_1_vendor","sim_2_vendor","sim_1_balance","sim_2_balance"})if(uid.endsWith("_"+key)||id.endsWith("_"+key))return true;}return id.startsWith("binary_sensor.")&&(uid.endsWith("_connection")||id.endsWith("_connection"));}
  int metricColumns(View panel){int width=panel.getWidth();if(width<=0&&panel.getParent() instanceof View)width=((View)panel.getParent()).getWidth();if(width<=0)return 2;return width<a.dp(250)?1:width>=a.dp(510)?3:2;}

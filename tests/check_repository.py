@@ -287,7 +287,9 @@ assert "python3 tests/test_ci_scope.py" in workflow
 
 # 1.0.2 read-only expansion; hiding cannot alter live authorization or command model.
 assert 'sensor_visibility:' in cloud and 'hiddenRakSensor(e)' in cloud
-assert 'if(ready&&!a.demo()&&!OnlineSettings.direct(p))return s;' in cloud
+assert 'if(ready&&!a.demo()&&!OnlineSettings.direct(p))return RakApiVehicle.displayProjection(s);' in cloud
+assert 'lastKnownValue(key,field)' in (java / "RakApiVehicle.java").read_text()
+assert 'c.states.get(id)' in snapshot and 'RakApiVehicle.displayProjection(s)' in snapshot
 assert 'RakApiVehicle.textField(key)' in history_client
 assert 'RakApiVehicle.id("serial_no")' in snapshot
 

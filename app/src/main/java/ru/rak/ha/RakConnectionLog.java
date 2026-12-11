@@ -145,7 +145,7 @@ final class RakConnectionLog {
         synchronized void attach(Throwable e){e.addSuppressed(new Diagnostic(stage,httpStatus,lastError));}
         // Only allowlisted counters and booleans. Never log values, names or raw payloads.
         synchronized void telemetry(JSONObject summary){
-            try{append(context,new JSONObject(summary.toString()).put("utc",Instant.now().toString()).put("attempt",attempt).put("route",external?"external":"local").put("stage",Stage.TELEMETRY.name()).put("code",Code.OK.name()).put("elapsed_ms",SystemClock.elapsedRealtime()-start));}catch(Exception ignored){}
+            try{JSONObject safe=new JSONObject();for(String key:new String[]{"read_available","location_available","catalog_enabled"})safe.put(key,summary.optBoolean(key));for(String prefix:new String[]{"state","location"})for(String suffix:new String[]{"fields","usable","unavailable","unknown","invalid","last_known"}){String key=prefix+"_"+suffix;safe.put(key,Math.max(0,Math.min(96,summary.optInt(key))));}safe.put("catalog_rows",Math.max(0,Math.min(96,summary.optInt("catalog_rows"))));append(context,safe.put("utc",Instant.now().toString()).put("attempt",attempt).put("route",external?"external":"local").put("stage",Stage.TELEMETRY.name()).put("code",Code.OK.name()).put("elapsed_ms",SystemClock.elapsedRealtime()-start));}catch(Exception ignored){}
         }
         private void emit(Stage value,Code code,int status,Throwable failure){
             if(context==null)return;

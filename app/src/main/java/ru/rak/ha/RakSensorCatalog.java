@@ -75,13 +75,16 @@ final class RakSensorCatalog {
             String value="unknown";
             Object raw=row.opt("value");
             String observed=RakApiVehicle.observed(row);
-            if(("valid".equals(quality)||"unverified".equals(quality))&&!observed.isEmpty()){
+            boolean stale="unavailable".equals(quality)&&raw==JSONObject.NULL&&row.has("last_known_value")&&!observed.isEmpty();
+            if(stale)raw=row.opt("last_known_value");
+            if((stale||"valid".equals(quality)||"unverified".equals(quality))&&!observed.isEmpty()){
                 if("number".equals(kind)&&raw instanceof Number&&Double.isFinite(((Number)raw).doubleValue()))
                     value=raw.toString();
                 if("text".equals(kind)&&printable(raw,128)
                     &&!java.util.Arrays.asList("unknown","unavailable","none","null").contains(((String)raw).trim().toLowerCase(Locale.ROOT)))
                     value=(String)raw;
             }
+            if(stale&&!"unknown".equals(value))quality="stale";
             if("unknown".equals(value)&&("valid".equals(quality)||"unverified".equals(quality)))quality="invalid";
             rows.put(id,new Sensor(id,row.optString("name"),kind,value,unit,quality,observed,timestamp(row.opt("vehicle_measured_at"))));
         }

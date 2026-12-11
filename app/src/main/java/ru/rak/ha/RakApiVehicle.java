@@ -49,7 +49,9 @@ final class RakApiVehicle {
     static JSONObject fields(JSONObject response) throws Exception { return response.getJSONObject("fields"); }
     static String value(String key, JSONObject field) {
         if (field == null || !("valid".equals(field.opt("quality")) || "unverified".equals(field.opt("quality")))) return "unknown";
-        Object v = field.opt("value");
+        return typedValue(key,field.opt("value"));
+    }
+    private static String typedValue(String key,Object v){
         if (BINARY.contains(key)) return v instanceof Boolean ? ((Boolean)v ? "on" : "off") : "unknown";
         if (textField(key)) {
             if (!(v instanceof String)) return "unknown";
@@ -72,8 +74,18 @@ final class RakApiVehicle {
         if (!(t instanceof String)) return "";
         try { return java.time.OffsetDateTime.parse((String)t).toInstant().toString(); } catch (Exception e) { return ""; }
     }
+    // The last-known display channel must never replace state used by commands, history or widgets.
+    static String lastKnownValue(String key,JSONObject field){
+        if(field==null||!Arrays.asList(STATE).contains(key)||!"unavailable".equals(field.opt("quality"))||field.opt("value")!=JSONObject.NULL||observed(field).isEmpty())return "unknown";
+        return typedValue(key,field.opt("last_known_value"));
+    }
+    static JSONObject displayProjection(JSONObject live){
+        if(live==null||!"unavailable".equals(live.optString("quality"))||!"unknown".equals(live.optString("state")))return live;
+        String known=live.optString("display_state","");if(known.isEmpty()||"unknown".equals(known))return live;
+        try{return new JSONObject(live.toString()).put("state",known).put("quality","stale");}catch(Exception invalid){return live;}
+    }
     static JSONObject presentation(String key, JSONObject field) throws Exception {
-        return new JSONObject().put("entity_id", id(key)).put("state", value(key,field))
+        return new JSONObject().put("entity_id", id(key)).put("state", value(key,field)).put("display_state",lastKnownValue(key,field))
                 .put("last_updated", observed(field)).put("last_changed", observed(field))
                 .put("attributes",new JSONObject().put("unit_of_measurement",unit(field)))
                 .put("quality", field == null ? "unknown" : field.optString("quality","unknown"))

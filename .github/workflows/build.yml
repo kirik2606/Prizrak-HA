@@ -97,7 +97,7 @@ jobs:
         run: |
           set -euo pipefail
           test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/rc/dynamic-sensors-tecel" --jq .object.sha)" = "$GITHUB_SHA"
-          gh release create v5.2.2 RAK-HA-v5.2.2.apk RAK-HA-v5.2.2-licenses.md RAK-HA-v5.2.2-sbom.json --title 'RAK HA v5.2.2 (RC)' --notes 'Кандидат диагностики телеметрии: Integration 2.0.1rc3, сквозной синтетический RAK Car, обезличенные счётчики. Ручная установка; тестовый пререлиз. Реальный автомобиль не проверялся.' --target "$GITHUB_SHA" --prerelease --latest=false
+          gh release create v5.2.2 RAK-HA-v5.2.2.apk RAK-HA-v5.2.2-licenses.md RAK-HA-v5.2.2-sbom.json --title 'RAK HA v5.2.2 (RC)' --notes 'Кандидат восстановления отображения телеметрии: Integration 2.0.1rc4, окно 120 с, маркировка последних показаний, сквозной синтетический RAK Car. Ручная установка; тестовый пререлиз. Реальный автомобиль не проверялся.' --target "$GITHUB_SHA" --prerelease --latest=false
   safety-and-lint:
     needs: release-needed
     runs-on: ubuntu-latest
@@ -350,17 +350,17 @@ jobs:
       matrix:
         include:
           - api: 29
-            server: '2.0.1rc3'
-            revision: c63e48001565a5f05303f2b54d55e5131037058b
+            server: '2.0.1rc4'
+            revision: 976a157672c64bba9eb00a6254104a4cd80e1b08
           - api: 35
-            server: '2.0.1rc3'
-            revision: c63e48001565a5f05303f2b54d55e5131037058b
+            server: '2.0.1rc4'
+            revision: 976a157672c64bba9eb00a6254104a4cd80e1b08
           - api: 36
-            server: '2.0.1rc3'
-            revision: c63e48001565a5f05303f2b54d55e5131037058b
+            server: '2.0.1rc4'
+            revision: 976a157672c64bba9eb00a6254104a4cd80e1b08
           - api: '37.0'
-            server: '2.0.1rc3'
-            revision: c63e48001565a5f05303f2b54d55e5131037058b
+            server: '2.0.1rc4'
+            revision: 976a157672c64bba9eb00a6254104a4cd80e1b08
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
