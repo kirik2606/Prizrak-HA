@@ -9,16 +9,25 @@ import org.json.JSONObject;
 
 /** One online source; separate encrypted credentials and saved vehicle selections. */
 final class OnlineSettings {
- static boolean direct(SharedPreferences p){return "tecel".equals(p.getString("online_source","ha"));}
+ static String source(SharedPreferences p){return p.getString("online_source","ha");}
+ static boolean external(String source){return "pandora".equals(source)||"starline".equals(source)||"zont".equals(source);}
+ static boolean external(SharedPreferences p){return external(source(p));}
+ static boolean direct(SharedPreferences p){return "tecel".equals(source(p))||external(p);}
+ static String label(String source){switch(source){case "tecel":return "Tecel";case "pandora":return "Pandora";case "starline":return "StarLine";case "zont":return "ZONT";default:return "Home Assistant";}}
+ static String directProvider(SharedPreferences p){String v=p.getString("direct_provider",direct(p)?source(p):"tecel");return external(v)?v:"tecel";}
+ static String deviceKey(String source){return external(source)?"external_device":"tecel".equals(source)?"tecel_device":"ha_device";}
  static boolean direct(Context c){return direct(c.getSharedPreferences("settings",0));}
- static boolean saved(SharedPreferences p){return p.contains("tecel_cipher")&&p.contains("tecel_iv");}
+ static boolean saved(SharedPreferences p){return external(p)?externalSaved(p):tecelSaved(p);}
+ static boolean tecelSaved(SharedPreferences p){return p.contains("tecel_cipher")&&p.contains("tecel_iv");}
+ static boolean externalSaved(SharedPreferences p){return p.contains("external_cipher")&&p.contains("external_iv")&&!p.getString("external_device","").isEmpty();}
  static boolean haSaved(SharedPreferences p){return RakApiProfiles.configured(p);}
- static String name(SharedPreferences p){return direct(p)?"Tecel · экспериментально":"Home Assistant";}
+ static String name(SharedPreferences p){return direct(p)?label(source(p))+" · экспериментально":"Home Assistant";}
  static JSONObject credentials(Context c)throws Exception{byte[] bytes=SecureStorage.read(c,SecureStorage.Kind.TECEL);try{return bytes.length==0?new JSONObject():new JSONObject(new String(bytes,java.nio.charset.StandardCharsets.UTF_8));}finally{java.util.Arrays.fill(bytes,(byte)0);}}
  static void store(MainActivity a,SharedPreferences.Editor ed,String login,String password)throws Exception{byte[] bytes=new JSONObject().put("login",login).put("password",password).toString().getBytes(java.nio.charset.StandardCharsets.UTF_8);SecureStorage.write(a,ed,SecureStorage.Kind.TECEL,bytes);}
- static boolean canSwitch(MainActivity a){if(a.cloud.scenarios.busy()||a.cloud.pendingAction!=null||WidgetCommand.busy(a)||WidgetCommand.appCommand.get()||WidgetRead.running.get()||a.cloud.pairing.busy.get()||a.cloud.rakCommand!=null){a.notice("Дождитесь завершения команды");return false;}return true;}
+ static boolean canSwitch(MainActivity a){if(ExternalSettings.busy.get()||a.cloud.external!=null&&a.cloud.external.busy||a.cloud.scenarios.busy()||a.cloud.pendingAction!=null||WidgetCommand.busy(a)||WidgetCommand.appCommand.get()||WidgetRead.running.get()||a.cloud.pairing.busy.get()||a.cloud.rakCommand!=null){a.notice("Дождитесь завершения команды");return false;}return true;}
  static void select(MainActivity a,SharedPreferences.Editor ed,boolean direct,boolean changed)throws Exception{
-  boolean old=direct(a.prefs);a.cloud.pause();if(old!=direct){ed.putString(old?"tecel_device":"ha_device",a.prefs.getString("cloud_device",""));ed.putString("cloud_device",changed?"":a.prefs.getString(direct?"tecel_device":"ha_device",""));}else if(changed)ed.remove("cloud_device");
+  String old=source(a.prefs),next=direct?"tecel":"ha";a.cloud.pause();if(!old.equals(next)){ed.putString(deviceKey(old),a.prefs.getString("cloud_device",""));ed.putString("cloud_device",changed?"":a.prefs.getString(deviceKey(next),""));}else if(changed)ed.remove("cloud_device");
+  if(direct)ed.putString("direct_provider","tecel").remove("external_cipher").remove("external_iv").remove("external_device").remove("external_name");
   ed.putString("online_source",direct?"tecel":"ha").putBoolean("onboarding_seen",true);if(!ed.commit())throw new Exception();SecureStorage.cleanup(a);if(changed)DashboardSnapshot.clearSource(a,direct);a.cloud.resetSource();VehicleWidgets.clear(a);if(a.resumed)a.cloud.resume();a.cloud.show();
  }
  static final String TECEL_TERMS="https://tecel.ru/terms.html",TECEL_PRIVACY="https://tecel.ru/privacy.html";
@@ -30,26 +39,30 @@ final class OnlineSettings {
   new UiDialog(a).setTitle("Прямое подключение Tecel").setMessage("Это экспериментальный независимый клиент, использующий неофициальный протокол. Поставщик не подтверждал разрешение на использование этого API сторонним приложением. Используйте только свою учётную запись и разрешённый доступ, в личных некоммерческих целях. Соблюдайте условия сервиса. Доступ может быть ограничен или прекращён; не обходите ограничения. Возможны конфликты с другими клиентами. Home Assistant остаётся рекомендуемым режимом. Продолжить?").setView(links).setNegativeButton("Отмена",null).setPositiveButton("Продолжить",(dialog,k)->{if(a.resumed&&!a.gate.locked&&LegalScreen.accepted(a.prefs)&&direct(a.prefs)==source&&canSwitch(a))next.run();}).show();
  }
  static void chooseSetup(MainActivity a,boolean direct){if(direct!=direct(a.prefs)){switchSource(a,direct);return;}if(direct)confirmTecel(a,()->tecel(a));else a.cloud.settings();}
- static void switchSource(MainActivity a,boolean direct){if(direct){if(!direct(a.prefs)&&canSwitch(a))confirmTecel(a,()->switchSourceNow(a,true));}else switchSourceNow(a,false);}
- private static void switchSourceNow(MainActivity a,boolean direct){
-  if(direct==direct(a.prefs)||!canSwitch(a))return;
+ static void switchSource(MainActivity a,boolean direct){if(direct){if(!direct(a.prefs)&&canSwitch(a)){String provider=directProvider(a.prefs);if(external(provider)&&externalSaved(a.prefs))switchSourceNow(a,provider);else if(tecelSaved(a.prefs))confirmTecel(a,()->switchSourceNow(a,"tecel"));else chooseDirect(a);}}else switchSourceNow(a,"ha");}
+ static void chooseDirect(MainActivity a){if(!VehicleProfiles.allowed(a)||!canSwitch(a))return;String profile=VehicleProfiles.token(a.prefs);String[] providers={"tecel","pandora","starline","zont"};new UiDialog(a).setTitle("Прямое подключение · экспериментально").setItems(new String[]{"Tecel","Pandora","StarLine","ZONT"},(d,i)->{if(!VehicleProfiles.allowed(a)||!VehicleProfiles.current(a.prefs,profile))return;String provider=providers[i];if("tecel".equals(provider)){confirmTecel(a,()->{if(externalSaved(a.prefs))new UiDialog(a).setTitle("Заменить сигнализацию?").setMessage("Прямое подключение другого производителя будет удалено. HA и SMS останутся.").setNegativeButton("Отмена",null).setPositiveButton("Заменить",(dd,k)->replaceTecel(a,profile)).show();else switchSourceNow(a,"tecel");});}else ExternalSettings.show(a,provider);}).setNegativeButton("Отмена",null).show();}
+ static void replaceTecel(MainActivity a,String profile){if(!VehicleProfiles.current(a.prefs,profile)||!VehicleProfiles.allowed(a)||!canSwitch(a))return;a.cloud.pause();if(!a.prefs.edit().remove("external_cipher").remove("external_iv").remove("external_device").remove("external_name").putString("direct_provider","tecel").commit()){a.notice("Не удалось заменить подключение");a.cloud.resume();return;}SecureStorage.delete(a,SecureStorage.Kind.EXTERNAL);switchSourceNow(a,"tecel");}
+ private static void switchSourceNow(MainActivity a,String next){
+  if(next.equals(source(a.prefs))){if("tecel".equals(next))tecel(a);return;}if(!canSwitch(a))return;
   try{
-   boolean old=direct(a.prefs);a.cloud.pause();
-   SharedPreferences.Editor ed=a.prefs.edit().putString(old?"tecel_device":"ha_device",a.prefs.getString("cloud_device","")).putString("cloud_device",a.prefs.getString(direct?"tecel_device":"ha_device","")).putString("online_source",direct?"tecel":"ha");
+   String old=source(a.prefs);a.cloud.pause();
+   SharedPreferences.Editor ed=a.prefs.edit().putString(deviceKey(old),a.prefs.getString("cloud_device","")).putString("cloud_device",a.prefs.getString(deviceKey(next),"")).putString("online_source",next);if(!"ha".equals(next))ed.putString("direct_provider",next);
    if(!ed.commit())throw new Exception();a.cloud.resetSource();VehicleWidgets.clear(a);
-   if(a.haConfigured()){if(a.resumed)a.cloud.resume();show(a);}else if(direct)tecel(a);else a.cloud.settings();
+   if(a.haConfigured()){if(a.resumed)a.cloud.resume();show(a);}else if(external(next))ExternalSettings.show(a,next);else if("tecel".equals(next))tecel(a);else a.cloud.settings();
   }catch(Exception e){a.notice("Не удалось сменить источник");}
  }
  static void show(MainActivity a){a.base("online_settings","Онлайн-подключение",VehicleProfiles.label(a.prefs,VehicleProfiles.active(a.prefs)));a.settingsBack(()->a.settings());
   a.settingsEntry("Выбрать автомобиль","Сохранённые профили",R.drawable.ic_nav_car,()->VehicleProfiles.choose(a));
   boolean direct=direct(a.prefs);int from=a.root.getChildCount();a.root.addView(a.text("Активный источник: "+name(a.prefs),15,MainActivity.TEXT));
-  Button change=a.button(direct?"Переключить на Home Assistant":"Переключить на Tecel",false);a.root.addView(change);change.setOnClickListener(v->{if(!direct){switchSource(a,true);return;}new UiDialog(a).setTitle("Переключить на Home Assistant?").setMessage("Текущее онлайн-подключение будет остановлено. Сохранённые настройки останутся на устройстве.").setNegativeButton("Отмена",null).setPositiveButton("Переключить",(d,k)->switchSource(a,false)).show();});
+  Button change=a.button(direct?"Переключить на Home Assistant":"Переключить на "+label(directProvider(a.prefs)),false);a.root.addView(change);change.setOnClickListener(v->{if(!direct){switchSource(a,true);return;}new UiDialog(a).setTitle("Переключить на Home Assistant?").setMessage("Текущее онлайн-подключение будет остановлено. Сохранённые настройки останутся на устройстве.").setNegativeButton("Отмена",null).setPositiveButton("Переключить",(d,k)->switchSource(a,false)).show();});
   a.root.addView(a.text("Для этого автомобиля работает один источник. Для другой машины добавьте отдельный профиль. SMS — резервный способ текущего профиля.",13,MainActivity.MUTED));a.wrapCard(from,"Режим работы",R.drawable.ic_signal);
-  if(direct)a.settingsEntry("Настройки Tecel",saved(a.prefs)?"Логин · пароль · автомобиль":"Подключение не настроено",R.drawable.ic_signal,()->tecel(a));
+  a.settingsEntry("Выбрать сигнализацию","Одна на автомобиль · экспериментально",R.drawable.ic_signal,()->chooseDirect(a));
+  if(external(a.prefs))a.settingsEntry("Настройки "+label(source(a.prefs)),externalSaved(a.prefs)?"Учётная запись · автомобиль":"Подключение не настроено",R.drawable.ic_signal,()->ExternalSettings.show(a,source(a.prefs)));
+  else if(direct)a.settingsEntry("Настройки Tecel",saved(a.prefs)?"Логин · пароль · автомобиль":"Подключение не настроено",R.drawable.ic_signal,()->tecel(a));
   else a.settingsEntry("Настройки Home Assistant",haSaved(a.prefs)?"Сопряжение · локальный и внешний адрес":"Подключение не настроено",R.drawable.ic_signal,()->a.cloud.settings());
   from=a.root.getChildCount();a.root.addView(a.text("HA поддерживает сессию на сервере. Tecel подключается с телефона напрямую по неофициальному протоколу. В прямом режиме виджеты подключаются к Tecel для чтения и подтверждённых команд без открытия главного экрана.",13,MainActivity.MUTED));a.wrapCard(from,"О подключениях",R.drawable.ic_guard_status);
  }
- static void tecel(MainActivity a){if(!direct(a.prefs)){show(a);return;}a.base("tecel_settings","Tecel","Экспериментальное подключение");a.settingsBack(()->show(a));
+ static void tecel(MainActivity a){if(!"tecel".equals(source(a.prefs))){show(a);return;}a.base("tecel_settings","Tecel","Экспериментальное подключение");a.settingsBack(()->show(a));
   int warning=a.root.getChildCount();a.root.addView(a.text("Неофициальный протокол · личное некоммерческое использование. Разрешение поставщика на сторонний API не подтверждено. Соблюдайте условия сервиса.",14,MainActivity.WARN));Button terms=a.button("Условия Tecel",false);a.root.addView(terms);terms.setOnClickListener(v->openPolicy(a,TECEL_TERMS));Button privacy=a.button("Конфиденциальность Tecel",false);a.root.addView(privacy);privacy.setOnClickListener(v->openPolicy(a,TECEL_PRIVACY));a.wrapCard(warning,"Важно",R.drawable.ic_guard_status);
   int from=a.root.getChildCount();EditText login=new EditText(a);login.setSingleLine(true);login.setSaveEnabled(false);login.setImportantForAutofill(android.view.View.IMPORTANT_FOR_AUTOFILL_NO);login.setImeOptions(android.view.inputmethod.EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING);login.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS);login.setHint("Логин аккаунта Призрак");a.styleField(login);a.root.addView(login);
   SecretField passwordEntry=SecretField.themed(a,saved(a.prefs)?"Пароль сохранён · пустое поле — не менять":"Пароль аккаунта Призрак",false);EditText password=passwordEntry.input;a.root.addView(passwordEntry);try{login.setText(credentials(a).optString("login",""));}catch(Exception ignored){}

@@ -12,7 +12,7 @@ final class VehicleProfiles {
  static final String PREFIX="vehicle_profile_archive:", TITLE="vehicle_profile_title";
  static final int LIMIT=16;
  private static final Set<String> KEYS=new HashSet<>(Arrays.asList(
-  TITLE,"online_source","cloud_device","ha_device","tecel_device","cloud_name","tecel_name",
+  TITLE,"direct_provider","external_device","external_name","external_cipher","external_iv","online_source","cloud_device","ha_device","tecel_device","cloud_name","tecel_name",
   "cloud_cipher","cloud_iv","tecel_cipher","tecel_iv","rak_pair_cipher","rak_pair_iv","rak_pending_cipher","rak_pending_iv",
   "cloud_wifi_names","cloud_url","cloud_backup_url","cloud_http","number","cipher","iv","legacy","sms_contact_number","sms_contact_name",
   "parameters_expanded","hold_to_send",SmsProfile.MODEL,SmsProfile.PASSWORD));
@@ -44,13 +44,13 @@ final class VehicleProfiles {
  static boolean allowed(MainActivity a){return a.resumed&&a.gate!=null&&!a.gate.locked&&!a.demo()&&LegalScreen.accepted(a.prefs);}
  static void choose(MainActivity a){
   if(!allowed(a))return;ArrayList<String> ids=ids(a.prefs);ArrayList<String> rows=new ArrayList<>();String before=token(a.prefs);
-  for(String id:ids)rows.add((id.equals(active(a.prefs))?"✓  ":"")+label(a.prefs,id)+" · "+("tecel".equals(source(a.prefs,id))?"Tecel":"HA"));
+  for(String id:ids)rows.add((id.equals(active(a.prefs))?"✓  ":"")+label(a.prefs,id)+" · "+OnlineSettings.label(source(a.prefs,id)));
   rows.add("Добавить автомобиль");new UiDialog(a).setTitle("Выберите автомобиль").setItems(rows.toArray(new String[0]),(d,n)->{
    if(!allowed(a)||!current(a.prefs,before))return;if(n==ids.size())add(a);else if(!ids.get(n).equals(active(a.prefs)))switchTo(a,ids.get(n),null,null);
   }).setNegativeButton("Отмена",null).show();
  }
  static void manage(MainActivity a){if(a.gate==null||a.gate.locked||a.demo()||!LegalScreen.accepted(a.prefs))return;a.base("vehicle_profiles","Автомобили","Отдельные подключения и настройки");a.settingsBack(()->a.settings());
-  for(String id:ids(a.prefs))a.settingsEntry(label(a.prefs,id),("tecel".equals(source(a.prefs,id))?"Tecel":"Home Assistant")+(id.equals(active(a.prefs))?" · выбран":""),R.drawable.ic_nav_car,()->{if(id.equals(active(a.prefs)))OnlineSettings.show(a);else switchTo(a,id,null,null);});
+  for(String id:ids(a.prefs))a.settingsEntry(label(a.prefs,id),OnlineSettings.label(source(a.prefs,id))+(id.equals(active(a.prefs))?" · выбран":""),R.drawable.ic_nav_car,()->{if(id.equals(active(a.prefs)))OnlineSettings.show(a);else switchTo(a,id,null,null);});
   a.settingsEntry("Добавить автомобиль","Новая учётная запись или сопряжение HA",R.drawable.ic_nav_car,()->add(a));
   a.settingsEntry("Название текущего автомобиля",label(a.prefs,active(a.prefs)),R.drawable.ic_nav_settings,()->rename(a));
   a.root.addView(a.text("Активен один автомобиль. Виджеты следуют активному профилю; перед командой проверьте название автомобиля. PIN, оформление и ограничения Tecel общие.",13,MainActivity.MUTED));
@@ -75,7 +75,7 @@ final class VehicleProfiles {
    a.cloud=new CloudScreen(a);a.smsArrival.highest=-1;a.smsArrival.sender="";a.lastMainPage="";a.restorePage=a.defaultPage();VehicleWidgets.clear(a);
   }
   if(!ok){a.restoreScreen();a.startUnlocked();a.notice("Не удалось сменить автомобиль");return;}
-  if(name!=null||!a.haConfigured()){if(OnlineSettings.direct(a.prefs))OnlineSettings.tecel(a);else a.cloud.settings();}
+  if(name!=null||!a.haConfigured()){if(OnlineSettings.external(a.prefs))ExternalSettings.show(a,OnlineSettings.source(a.prefs));else if(OnlineSettings.direct(a.prefs))OnlineSettings.tecel(a);else a.cloud.settings();}
   else a.cloud.show();a.startUnlocked();
  }
 }
