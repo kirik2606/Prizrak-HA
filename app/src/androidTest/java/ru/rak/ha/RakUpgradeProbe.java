@@ -31,7 +31,7 @@ public final class RakUpgradeProbe extends Instrumentation {
         return new RakApiIdentity.Profile(SERVER,RakApiWire.b64(der),"https://127.0.0.1:49152","https://ha.example.org",CLIENT,ALIAS);
     }
     private void seed(Context c)throws Exception{
-        require("5.2.3".equals(AppUpdates.version(c)),"old version");
+        require("5.2.4".equals(AppUpdates.version(c)),"old version");
         SharedPreferences.Editor ed=SecureStorage.prefs(c).edit();
         for(SecureStorage.Kind k:new SecureStorage.Kind[]{SecureStorage.Kind.HA,SecureStorage.Kind.TECEL,SecureStorage.Kind.SMS})
             SecureStorage.write(c,ed,k,bytes(sample(k)));
@@ -53,7 +53,7 @@ public final class RakUpgradeProbe extends Instrumentation {
     }
     @SuppressWarnings("deprecation")
     private void validateCandidate(Context c)throws Exception{
-        require("5.2.3".equals(AppUpdates.version(c)),"old verifier");
+        require("5.2.4".equals(AppUpdates.version(c)),"old verifier");
         File pushed=new File(c.getExternalFilesDir(null),"rak-candidate.apk");
         File folder=AppUpdates.folder(c);require(folder.isDirectory()||folder.mkdirs(),"private update directory");
         File apk=new File(folder,"upgrade-probe.apk");
@@ -66,19 +66,19 @@ public final class RakUpgradeProbe extends Instrumentation {
         int flags=android.content.pm.PackageManager.GET_SIGNING_CERTIFICATES;
         android.content.pm.PackageInfo own=pm.getPackageInfo(c.getPackageName(),flags);
         android.content.pm.PackageInfo candidate=pm.getPackageArchiveInfo(apk.getAbsolutePath(),flags|android.content.pm.PackageManager.GET_SIGNATURES);
-        require(candidate!=null&&c.getPackageName().equals(candidate.packageName)&&"5.2.4".equals(candidate.versionName)
-                &&AppUpdates.code(candidate)==102&&AppUpdates.code(own)==101,"candidate identity/version");
+        require(candidate!=null&&c.getPackageName().equals(candidate.packageName)&&"5.2.5-rc.1".equals(candidate.versionName)
+                &&AppUpdates.code(candidate)==103&&AppUpdates.code(own)==102,"candidate identity/version");
         require(AppUpdates.signed(candidate)&&AppUpdates.signed(own),"both packages have the pinned current signer");
-        if(AppUpdates.verified(c,apk,"5.2.4"))legacyVerifier="PASS";
-        else throw new AssertionError("5.2.3 updater rejected signed candidate");
-        require(!AppUpdates.verified(c,apk,"5.2.3"),"wrong version rejected");
+        if(AppUpdates.verified(c,apk,"5.2.5-rc.1"))legacyVerifier="PASS";
+        else throw new AssertionError("5.2.4 updater rejected signed candidate");
+        require(!AppUpdates.verified(c,apk,"5.2.4"),"wrong version rejected");
         File bad=new File(c.getCacheDir(),"invalid.apk");
         try(FileOutputStream out=new FileOutputStream(bad)){out.write(bytes("not an APK"));}
-        require(!AppUpdates.verified(c,bad,"5.2.4"),"invalid APK rejected");
+        require(!AppUpdates.verified(c,bad,"5.2.5-rc.1"),"invalid APK rejected");
         bad.delete();
     }
     private void after(Context c)throws Exception{
-        require("5.2.4".equals(AppUpdates.version(c)),"upgraded version");
+        require("5.2.5-rc.1".equals(AppUpdates.version(c)),"upgraded version");
         for(SecureStorage.Kind k:new SecureStorage.Kind[]{SecureStorage.Kind.HA,SecureStorage.Kind.TECEL,SecureStorage.Kind.SMS})
             require(sample(k).equals(SecureStorage.readText(c,k)),"preserved encrypted "+k.name());
         SharedPreferences p=SecureStorage.prefs(c);
@@ -94,10 +94,50 @@ public final class RakUpgradeProbe extends Instrumentation {
         require(!AppUpdates.auto(c)&&!AppUpdates.download(c),"update settings");
         require(new ServiceReminders(c,"vehicle:local:").read().stream().anyMatch(i->"Synthetic service".equals(i.name)),"service reminder");
         providers(c);
+        exerciseProfiles(c,paired);
         File apk=new File(AppUpdates.folder(c),"upgrade-probe.apk");
         require(apk.isFile()&&AppUpdates.signed(AppUpdates.archiveInfo(c,apk)),"new archive parser verifies pinned signer");
-        require(!AppUpdates.verified(c,apk,"5.2.4"),"same version rejected");
+        require(!AppUpdates.verified(c,apk,"5.2.5-rc.1"),"same version rejected");
         apk.delete();new File(c.getExternalFilesDir(null),"rak-candidate.apk").delete();
+    }
+    /** Isolated emulator: no connections, no command dispatch, real encrypted envelopes and signing keys. */
+    private void exerciseProfiles(Context c,RakApiIdentity.Profile first)throws Exception{
+        SharedPreferences p=SecureStorage.prefs(c);
+        require(VehicleProfiles.PRIMARY.equals(VehicleProfiles.active(p)),"legacy primary retained");
+        String initial=VehicleProfiles.token(p),oldCipher=p.getString("rak_pair_cipher","");
+        p.edit().putString("metric_slot:ha:"+RakApiVehicle.device(first)+":hero:0","rpm").commit();
+        String ha="33333333-3333-4333-8333-333333333333",tecel="44444444-4444-4444-8444-444444444444",other="55555555-5555-4555-8555-555555555555";
+        require(VehicleProfiles.swap(p,ha,"Car 2","ha"),"add second HA");
+        require(!RakApiProfiles.configured(p)&&!OnlineSettings.saved(p)&&!p.contains("cipher")&&p.getString("cloud_device","").isEmpty(),"empty independent connection");
+        require(!VehicleProfiles.current(p,initial),"old widget token invalid");
+        String client="66666666-6666-4666-8666-666666666666",alias="rak_api_v1_sign_"+client;
+        java.security.KeyPairGenerator keys=java.security.KeyPairGenerator.getInstance("EC","AndroidKeyStore");
+        keys.initialize(new android.security.keystore.KeyGenParameterSpec.Builder(alias,android.security.keystore.KeyProperties.PURPOSE_SIGN).setAlgorithmParameterSpec(new java.security.spec.ECGenParameterSpec("secp256r1")).setDigests(android.security.keystore.KeyProperties.DIGEST_SHA256).build());
+        keys.generateKeyPair();
+        RakApiIdentity.Profile second=new RakApiIdentity.Profile(SERVER,RakApiWire.b64(SecureStorage.store().getCertificate(alias).getPublicKey().getEncoded()),"https://127.0.0.1:49153","https://ha2.example.org",client,alias);
+        SharedPreferences.Editor ed=p.edit();SecureStorage.write(c,ed,SecureStorage.Kind.RAK_PAIR,bytes(second.json().toString()));require(ed.putString("cloud_device",RakApiVehicle.device(second)).putString("ha_device",RakApiVehicle.device(second)).commit(),"second HA credentials");
+        String secondToken=VehicleProfiles.token(p);RakApiVehicle.Access access=new RakApiVehicle.Access(c,RakApiVehicle.device(second));
+        require(access.current()&&second.same(RakApiProfiles.active(c)),"second HA identity");
+        require(VehicleProfiles.swap(p,tecel,"Car 3","tecel"),"add Tecel");
+        require(!access.current()&&!VehicleProfiles.current(p,secondToken)&&!RakApiProfiles.configured(p)&&!OnlineSettings.saved(p),"old HA session invalid");
+        ed=p.edit();SecureStorage.write(c,ed,SecureStorage.Kind.TECEL,bytes("{\"login\":\"synthetic-a\",\"password\":\"synthetic-a\"}"));require(ed.putString("cloud_device","101").commit(),"first Tecel credentials");
+        String scope=VehicleProfiles.scope(p);ServiceReminders.Item item=new ServiceReminders.Item();item.name="Car 3 service";item.date=LocalDate.of(2031,1,1);
+        require(new ServiceReminders(c,"vehicle:"+scope).save(Collections.singletonList(item)),"independent service list");
+        require(VehicleProfiles.swap(p,other,"Car 4","tecel"),"add second Tecel");
+        require(!OnlineSettings.saved(p)&&!p.contains("cloud_device"),"second Tecel empty");
+        ed=p.edit();SecureStorage.write(c,ed,SecureStorage.Kind.TECEL,bytes("{\"login\":\"synthetic-b\",\"password\":\"synthetic-b\"}"));require(ed.putString("cloud_device","101").commit(),"second Tecel credentials same device id");
+        require("synthetic-b".equals(OnlineSettings.credentials(c).optString("login")),"active Tecel B");
+        require(VehicleProfiles.swap(p,tecel,null,null),"switch Tecel B to A");
+        require("synthetic-a".equals(OnlineSettings.credentials(c).optString("login"))&&"101".equals(p.getString("cloud_device","")),"Tecel A isolated");
+        require(new ServiceReminders(c,"vehicle:"+VehicleProfiles.scope(p)).read().stream().anyMatch(x->"Car 3 service".equals(x.name)),"Car 3 service preserved");
+        require(VehicleProfiles.swap(p,ha,null,null),"return second HA");
+        require(second.same(RakApiProfiles.active(c))&&!access.current(),"HA key intact but old access never revives");
+        SecureStorage.cleanup(c);
+        require(VehicleProfiles.swap(p,VehicleProfiles.PRIMARY,null,null),"return primary");
+        require(first.same(RakApiProfiles.active(c))&&oldCipher.equals(p.getString("rak_pair_cipher",""))&&sample(SecureStorage.Kind.SMS).equals(SecureStorage.readText(c,SecureStorage.Kind.SMS)),"original encrypted HA/SMS preserved");
+        require(sample(SecureStorage.Kind.TECEL).equals(SecureStorage.readText(c,SecureStorage.Kind.TECEL))&&!VehicleProfiles.current(p,initial),"original Tecel preserved, old widget grant invalid");
+        require(p.getString("metric_slot:ha:"+RakApiVehicle.device(first)+":hero:0","").equals("rpm")&&new ServiceReminders(c,"vehicle:local:").read().stream().anyMatch(x->"Synthetic service".equals(x.name)),"primary local preferences preserved");
+        require(UpdatePolicy.candidate(AppUpdates.version(c))&&!UpdatePolicy.version(AppUpdates.version(c)),"RC updater stays manual");
     }
     @Override public void onStart(){
         Bundle result=new Bundle();
