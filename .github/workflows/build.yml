@@ -99,9 +99,9 @@ jobs:
           test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/rc/dynamic-sensors-tecel" --jq .object.sha)" = "$GITHUB_SHA"
           # Only publish the APK for the already published, exact tested server commit.
           server_sha="$(jq -er '.releases["5.2.4"].integration[0].revision' COMPATIBILITY.json)"
-          test "$(gh api repos/kirik2606/RAK-HA-Integration/commits/v2.0.1rc5 --jq .sha)" = "$server_sha"
-          gh api repos/kirik2606/RAK-HA-Integration/releases/tags/v2.0.1rc5 | jq -e '.prerelease and (.draft | not) and any(.assets[]; .name == "rak_ha-2.0.1rc5.zip")' >/dev/null
-          gh release create v5.2.4 RAK-HA-v5.2.4.apk RAK-HA-v5.2.4-licenses.md RAK-HA-v5.2.4-sbom.json --title 'RAK HA v5.2.4' --notes 'Стабильный Android: полный каталог для 6 основных карточек и 4 показателей автомобиля; выбор сохраняется при отсутствии датчика. Обновлены документы безопасности и конфиденциальности. Проверенная серверная версия: Integration 2.0.1rc5 (отдельный пререлиз). Источник RAK Car 1.0.0 проверен синтетически, реальный автомобиль не испытан.' --target "$GITHUB_SHA" --latest=true
+          test "$(gh api repos/kirik2606/RAK-HA-Integration/commits/v2.0.1 --jq .sha)" = "$server_sha"
+          gh api repos/kirik2606/RAK-HA-Integration/releases/tags/v2.0.1 | jq -e '(.prerelease | not) and (.draft | not) and any(.assets[]; .name == "rak_ha-2.0.1.zip")' >/dev/null
+          gh release create v5.2.4 RAK-HA-v5.2.4.apk RAK-HA-v5.2.4-licenses.md RAK-HA-v5.2.4-sbom.json --title 'RAK HA v5.2.4' --notes 'Стабильный Android: полный каталог для 6 основных карточек и 4 показателей автомобиля; выбор сохраняется при отсутствии датчика. Обновлены документы безопасности и конфиденциальности. Проверенная серверная версия: Integration 2.0.1 (стабильный выпуск). Источник RAK Car 1.0.0 проверен синтетически, реальный автомобиль не испытан.' --target "$GITHUB_SHA" --latest=true
   safety-and-lint:
     needs: release-needed
     runs-on: ubuntu-latest
@@ -354,17 +354,17 @@ jobs:
       matrix:
         include:
           - api: 29
-            server: '2.0.1rc5'
-            revision: caf7254b1ecc0d86fb96a3ba5d47ec0c0c8c2ee0
+            server: '2.0.1'
+            revision: a37a468e91040d02d48f2a2a76bb7d8b20018e88
           - api: 35
-            server: '2.0.1rc5'
-            revision: caf7254b1ecc0d86fb96a3ba5d47ec0c0c8c2ee0
+            server: '2.0.1'
+            revision: a37a468e91040d02d48f2a2a76bb7d8b20018e88
           - api: 36
-            server: '2.0.1rc5'
-            revision: caf7254b1ecc0d86fb96a3ba5d47ec0c0c8c2ee0
+            server: '2.0.1'
+            revision: a37a468e91040d02d48f2a2a76bb7d8b20018e88
           - api: '37.0'
-            server: '2.0.1rc5'
-            revision: caf7254b1ecc0d86fb96a3ba5d47ec0c0c8c2ee0
+            server: '2.0.1'
+            revision: a37a468e91040d02d48f2a2a76bb7d8b20018e88
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:

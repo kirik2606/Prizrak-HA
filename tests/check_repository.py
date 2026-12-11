@@ -120,7 +120,8 @@ assert 'HERO_DEFAULTS={"battery_voltage","fuel_level","odometer","temperature","
 assert 'HERO_ALTERNATES={"outside_temperature","speed"}' in cloud
 assert 'belongs(e)&&("rak_v1".equals(e.optString("platform"))||m==null||!"6".equals(m[2]))&&(id.startsWith("sensor.")||id.startsWith("binary_sensor.")||id.startsWith("device_tracker."))' in cloud
 assert 'case 6:return 8;default:return 7;' in cloud
-assert 'Integer.parseInt(m[2])<=5' in cloud
+assert 'Integer.parseInt(m[2])<=5' not in cloud
+assert 'boolean slotSensor(JSONObject e)' in cloud and 'return belongs(e)&&(id.startsWith("sensor.")||id.startsWith("binary_sensor.")||id.startsWith("device_tracker."))' in cloud
 assert 'c.dashboardSensor(e)' in (java / "HistoryScreen.java").read_text()
 assert 'c.dashboardSensor(entity)' in (java / "HistoryClient.java").read_text()
 assert 'if(dashboardSensor(e)&&!hiddenRakSensor(e))ss.add(e)' in cloud and 'if(m==null)return 7' in cloud

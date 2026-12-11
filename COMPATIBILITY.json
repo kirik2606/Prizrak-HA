@@ -123,8 +123,8 @@
       "channel": "stable",
       "integration": [
         {
-          "version": "2.0.1rc5",
-          "revision": "caf7254b1ecc0d86fb96a3ba5d47ec0c0c8c2ee0"
+          "version": "2.0.1",
+          "revision": "a37a468e91040d02d48f2a2a76bb7d8b20018e88"
         }
       ],
       "android_api": [
@@ -134,7 +134,7 @@
         "37.0"
       ],
       "previous_apk": "5.2.3",
-      "backward_compatibility": "Owner approved stable Android publication with tested Integration 2.0.1rc5 only; no claim for earlier server versions; synthetic source, live car not exercised",
+      "backward_compatibility": "Owner approved stable Android and Integration 2.0.1; exact final server pin; no claim for earlier versions; synthetic source, live car not exercised",
       "rak_car": [
         {
           "version": "1.0.0",
