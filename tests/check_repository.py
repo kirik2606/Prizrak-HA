@@ -38,7 +38,7 @@ assert "good=accent;" in palette and "good=l?" not in palette
 assert "good=MainActivity.ACCENT" in cloud
 assert "status.setTextColor(statusTone)" in cloud and "AppPalette.statusSurface(MainActivity.BG,statusTone)" in cloud
 assert "int statusTone=ready&&" in cloud and "MainActivity.GOOD" not in cloud
-assert "int tone=j<=3?ACCENT:TEXT;" in main and "(j==10||j==12)?WARN" not in main
+assert "int tone=c.icon<=3?ACCENT:TEXT;" in main and "(j==10||j==12)?WARN" not in main
 assert "int tone=MainActivity.ACCENT;" in cloud and "k==3||k==0?MainActivity.WARN" not in cloud
 assert "smsPermissionStatus.setTextColor(ok?ACCENT:WARN)" in main
 assert "success?MainActivity.ACCENT:MainActivity.WARN" in (java / "ActionBanner.java").read_text()
@@ -101,7 +101,10 @@ assert "HIDE_OVERLAY_WINDOWS" in manifest and "setHideOverlayWindows(true)" in t
 assert "FLAG_WINDOW_IS_OBSCURED" in touch and "FLAG_WINDOW_IS_PARTIALLY_OBSCURED" in touch and "ACTION_CANCEL" in touch
 assert "touchGuard.dispatch" in main and "touchGuard.dispatch" in auth
 assert "SafeTouch.ProtectedDialog" in dialog and auth.count("new SafeTouch.ProtectedDialog(")==2
-assert 'configure(hold&&!"825#On".equals(c[1]),confirm,sendNow)' in main
+assert 'configure(hold&&!c.confirmOnly,confirm,sendNow)' in main
+assert 'SmsProtocol.body(' in main and 'SmsProfile.MODEL' in main
+assert 'SmsProtocol.body(' in (java / "SmsWidgetTransport.java").read_text()
+assert 'smsPassword==SmsProfile.password(prefs)' in auth
 assert "PinPolicy.valid" in gate and "PinPolicy.delayMs(count)" in gate and "PinPolicy.valid" in auth
 assert "BIOMETRIC_WEAK" not in gate+auth and "BIOMETRIC_STRONG" in gate and "BIOMETRIC_STRONG" in auth
 assert "new InputFilter.LengthFilter(4)" in (java / "SecretField.java").read_text()
