@@ -28,16 +28,24 @@ final class RakSensorCatalog {
     }
 
     static final class Sensor {
-        final String id, name, kind, value, unit, quality, observed;
+        final String id, name, kind, value, unit, quality, observed, measured;
         Sensor(String id,String name,String kind,String value,String unit,String quality,String observed) {
-            this.id=id;this.name=name;this.kind=kind;this.value=value;this.unit=unit;this.quality=quality;this.observed=observed;
+            this(id,name,kind,value,unit,quality,observed,"");
+        }
+        Sensor(String id,String name,String kind,String value,String unit,String quality,String observed,String measured) {
+            this.id=id;this.name=name;this.kind=kind;this.value=value;this.unit=unit;this.quality=quality;this.observed=observed;this.measured=measured;
         }
         JSONObject presentation() throws Exception {
             return new JSONObject().put("entity_id",id).put("state",value)
                 .put("last_updated",observed).put("last_changed",observed)
                 .put("attributes",new JSONObject().put("unit_of_measurement",unit).put("friendly_name",name))
-                .put("quality",quality).put("vehicle_measured_at",JSONObject.NULL);
+                .put("quality",quality).put("vehicle_measured_at",measured.isEmpty()?JSONObject.NULL:measured);
         }
+    }
+
+    private static String timestamp(Object raw) {
+        if(!(raw instanceof String))return "";
+        try{return java.time.OffsetDateTime.parse((String)raw).toInstant().toString();}catch(java.time.DateTimeException invalid){return "";}
     }
 
     static ArrayList<Sensor> parse(JSONObject snapshot) {
@@ -75,7 +83,7 @@ final class RakSensorCatalog {
                     value=(String)raw;
             }
             if("unknown".equals(value)&&("valid".equals(quality)||"unverified".equals(quality)))quality="invalid";
-            rows.put(id,new Sensor(id,row.optString("name"),kind,value,unit,quality,observed));
+            rows.put(id,new Sensor(id,row.optString("name"),kind,value,unit,quality,observed,timestamp(row.opt("vehicle_measured_at"))));
         }
         return new ArrayList<>(rows.values());
     }
