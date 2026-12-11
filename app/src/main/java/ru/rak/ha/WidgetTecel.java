@@ -14,7 +14,7 @@ import java.util.Map;
 final class WidgetTecel implements TecelClient.Listener {
  interface ReadResult { void complete(boolean ok); }
  final Context c;
- final SharedPreferences settings,cache;
+ final SharedPreferences settings,cache;final String vehicleProfile;
  final String device,cipher,iv;
  final WidgetCommand.Grant grant;
  final long ticket;
@@ -37,14 +37,14 @@ final class WidgetTecel implements TecelClient.Listener {
  }};
  private WidgetTecel(Context c,WidgetCommand.Grant grant,long ticket,Runnable done,ReadResult readResult){
   this.c=c.getApplicationContext();this.grant=grant;this.ticket=ticket;this.done=done;this.readResult=readResult;
-  settings=this.c.getSharedPreferences("settings",0);cache=this.c.getSharedPreferences(VehicleWidgets.CACHE,0);
+  settings=this.c.getSharedPreferences("settings",0);vehicleProfile=VehicleProfiles.token(settings);cache=this.c.getSharedPreferences(VehicleWidgets.CACHE,0);
   device=grant==null?settings.getString("cloud_device",""):grant.device;
   cipher=settings.getString("tecel_cipher","");iv=settings.getString("tecel_iv","");
  }
  static void command(Context c,WidgetCommand.Grant grant,long ticket,Runnable done){new WidgetTecel(c,grant,ticket,done,null).start();}
  static void read(Context c,ReadResult callback){new WidgetTecel(c,null,0,null,callback).start();}
  boolean current(){
-  return !DemoSession.enabled(c)&&OnlineSettings.direct(settings)&&!device.isEmpty()&&device.equals(settings.getString("cloud_device",""))
+  return VehicleProfiles.current(settings,vehicleProfile)&&!DemoSession.enabled(c)&&OnlineSettings.direct(settings)&&!device.isEmpty()&&device.equals(settings.getString("cloud_device",""))
     &&!cipher.isEmpty()&&cipher.equals(settings.getString("tecel_cipher",""))&&iv.equals(settings.getString("tecel_iv",""));
  }
  boolean authorized(){

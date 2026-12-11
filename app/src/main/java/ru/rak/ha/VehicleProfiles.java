@@ -49,7 +49,7 @@ final class VehicleProfiles {
    if(!allowed(a)||!current(a.prefs,before))return;if(n==ids.size())add(a);else if(!ids.get(n).equals(active(a.prefs)))switchTo(a,ids.get(n),null,null);
   }).setNegativeButton("Отмена",null).show();
  }
- static void manage(MainActivity a){if(!allowed(a))return;a.base("vehicle_profiles","Автомобили","Отдельные подключения и настройки");a.settingsBack(()->a.settings());
+ static void manage(MainActivity a){if(a.gate==null||a.gate.locked||a.demo()||!LegalScreen.accepted(a.prefs))return;a.base("vehicle_profiles","Автомобили","Отдельные подключения и настройки");a.settingsBack(()->a.settings());
   for(String id:ids(a.prefs))a.settingsEntry(label(a.prefs,id),("tecel".equals(source(a.prefs,id))?"Tecel":"Home Assistant")+(id.equals(active(a.prefs))?" · выбран":""),R.drawable.ic_nav_car,()->{if(id.equals(active(a.prefs)))OnlineSettings.show(a);else switchTo(a,id,null,null);});
   a.settingsEntry("Добавить автомобиль","Новая учётная запись или сопряжение HA",R.drawable.ic_nav_car,()->add(a));
   a.settingsEntry("Название текущего автомобиля",label(a.prefs,active(a.prefs)),R.drawable.ic_nav_settings,()->rename(a));
@@ -64,7 +64,7 @@ final class VehicleProfiles {
   }).show();
  }
  static void switchTo(MainActivity a,String target,String name,String source){
-  if(!allowed(a)||!OnlineSettings.canSwitch(a)||a.cloud.pairing.busy.get()||a.cloud.rakCommand!=null||WidgetRead.running.get()||a.pendingCode!=null||a.smsContactPicking){a.notice("Дождитесь завершения операции");return;}
+  if(!allowed(a)||!OnlineSettings.canSwitch(a)||a.cloud.pairing.busy.get()||a.cloud.pairing.permissionInFlight||a.cloud.rakCommand!=null||WidgetRead.running.get()||a.pendingCode!=null||a.smsContactPicking){a.notice("Дождитесь завершения операции");return;}
   boolean ok;
   synchronized(WidgetCommand.lock){if(WidgetCommand.sending.get()||WidgetCommand.appCommand.get()||WidgetCommand.busy(a)||WidgetRead.running.get())return;
    a.cloud.pause();a.cloud.detach();a.pendingCode=null;a.pendingLabel=null;a.widgetAction="";a.widgetDevice="";a.widgetTimer.removeCallbacks(a.widgetTimeout);a.clearSmsNotices();a.dismissBanner();
