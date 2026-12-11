@@ -44,7 +44,7 @@ final class RakDashboard implements AutoCloseable {
                     session=s;check();
                     long until=SystemClock.elapsedRealtime()+780000;
                     JSONObject caps=s.capabilities();
-                    int requests=1;
+                    int requests=1;String lastDiagnostic="";
                     while(current()&&requests<51&&SystemClock.elapsedRealtime()<until){
                         check();
                         boolean stateAllowed=RakApiVehicle.available(caps,"vehicle_data_available");
@@ -53,6 +53,8 @@ final class RakDashboard implements AutoCloseable {
                         JSONObject state=stateAllowed?RakApiVehicle.fields(stateReply):new JSONObject();
                         JSONObject location=locationAllowed?RakApiVehicle.fields(s.location()):new JSONObject();
                         requests+=(stateAllowed?1:0)+(locationAllowed?1:0);
+                        JSONObject diagnostic=RakTelemetrySummary.of(caps,state,location,stateReply);
+                        String signature=diagnostic.toString();if(!signature.equals(lastDiagnostic)){s.telemetryDiagnostic(diagnostic);lastDiagnostic=signature;}
                         post(caps,state,location,stateReply,s.external(),true);
                         for(int n=0;n<20&&current()&&!refresh.get();n++)Thread.sleep(250);
                         check();refresh.set(false);

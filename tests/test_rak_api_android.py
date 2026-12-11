@@ -145,7 +145,7 @@ def await_ha_ready(admin):
 def main():
     global local_origin, alternate_origin, unavailable_origin, changed_ip_origin
     server = os.environ["RAK_SERVER_VERSION"]
-    assert server == "2.0.1rc2"
+    assert server == "2.0.1rc3"
     # Ledger must be newly created and empty before any synthetic operation.
     assert_press_counts({}, "initial")
     # await_startup explicitly refuses an already-onboarded HA.
@@ -303,6 +303,30 @@ def main():
     assert submit(admin, phone, {"permissions": [], "revoke": True, "confirm": True}, OPTIONS)["reason"] == "phone_saved"
     run("revoked")
     assert_press_counts(counts, "revoked")
+    # Separate read-only RAK Car end-to-end pass. No real cloud, commands or autonomous grant.
+    subprocess.run(["adb", "shell", "am", "force-stop", "ru.rak.ha"], check=True)
+    time.sleep(61)
+    await_ha_ready(admin)
+    assert start(admin, "rak_car")["type"] == "create_entry"
+    loaded(admin, "rak_car")
+    flow = start(admin, "rak_ha")
+    choice = next(row for row in selection(flow) if row["label"] == "rak-only · RAK Car Integration")
+    assert submit(admin, flow, {"vehicle": choice["value"], "external_url": ""})["type"] == "create_entry"
+    entry_car = next(e["entry_id"] for e in loaded(admin, "rak_ha") if e["entry_id"] != entry)
+    form_car = menu(admin, entry_car, "pair")
+    qr_car = json.loads(next(f for f in form_car["data_schema"] if f["name"] == "qr")["selector"]["qr_code"]["data"])
+    proof_car = run("rak_car_pair", qr=encoded(qr_car))
+    assert submit(admin, form_car, {"code": proof_car["code"]}, OPTIONS)["reason"] == "pairing_complete"
+    phone_car = submit(admin, menu(admin, entry_car, "phones"), {"client": proof_car["client_id"]}, OPTIONS)
+    assert submit(admin, phone_car, {"permissions": ["vehicle_read", "vehicle_location"], "revoke": False, "confirm": True}, OPTIONS)["reason"] == "phone_saved"
+    run("rak_car_fresh")
+    subprocess.run(["adb", "shell", "am", "force-stop", "ru.rak.ha"], check=True)
+    from datetime import datetime, timedelta, timezone
+    path = "/api/states/sensor.rak_car_rak_only_battery_voltage"
+    old = expect("GET", path, 200, token=admin)
+    expect("POST", path, 200, token=admin, body={"state": old["state"], "attributes": {**old["attributes"], "quality": "stale", "last_known": True, "field_observed_at": (datetime.now(timezone.utc)-timedelta(seconds=150)).isoformat()}})
+    run("rak_car_stale")
+    assert_press_counts(counts, "rak_car_read_only")
 
 
 if __name__ == "__main__":

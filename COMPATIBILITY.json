@@ -66,7 +66,32 @@
         "37.0"
       ],
       "previous_apk": "5.2.0",
-      "backward_compatibility": "Same approved Integration 2.0.1rc2; no change to server contract; pending full CI"
+      "backward_compatibility": "Integration 2.0.1rc2, release CI 48754423292 passed; RAK Car end-to-end not tested"
+    },
+    "5.2.2": {
+      "version_code": 100,
+      "channel": "prerelease",
+      "integration": [
+        {
+          "version": "2.0.1rc3",
+          "revision": "c63e48001565a5f05303f2b54d55e5131037058b"
+        }
+      ],
+      "android_api": [
+        "29",
+        "35",
+        "36",
+        "37.0"
+      ],
+      "previous_apk": "5.2.1",
+      "backward_compatibility": "Only current user stack; diagnostic candidate, pending CI and reproduction #23",
+      "rak_car": [
+        {
+          "version": "1.0.0",
+          "revision": "b3edfbcf685eb258b5cb1e7b96e8f07ffcc2efcf",
+          "verification": "synthetic public entity contract; live cloud not exercised"
+        }
+      ]
     }
   }
 }

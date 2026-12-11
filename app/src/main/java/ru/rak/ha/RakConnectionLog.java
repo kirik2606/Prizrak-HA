@@ -16,7 +16,7 @@ import java.util.UUID;
 /** Private bounded journal. Never accept arbitrary messages, URLs, payloads or exception text. */
 final class RakConnectionLog {
     private static final int LIMIT = 65536;
-    enum Stage { ROUTE, ADDRESS_REQUIRED, URL, LAN_POLICY, LAN_PERMISSION, DNS, TCP, TLS, HTTP, SESSION, SERVER_KEY, SERVER_INFO, AUTH_CHALLENGE, AUTH_PROVE, CAPABILITIES, PAIR_BEGIN, PAIR_PROVE, FALLBACK }
+    enum Stage { ROUTE, ADDRESS_REQUIRED, URL, LAN_POLICY, LAN_PERMISSION, DNS, TCP, TLS, HTTP, SESSION, SERVER_KEY, SERVER_INFO, AUTH_CHALLENGE, AUTH_PROVE, CAPABILITIES, PAIR_BEGIN, PAIR_PROVE, FALLBACK, TELEMETRY }
     enum Code { START, OK, SKIPPED, FAILED, DENIED, TIMEOUT, HTTP_STATUS, FORBIDDEN, UNAVAILABLE, NETWORK_FALLBACK }
     enum ErrorClass { NONE, DNS, TCP, NO_ROUTE, TIMEOUT, TLS, CERTIFICATE, SECURITY, PROTOCOL, IO, INVALID, INTERRUPTED, OTHER }
     private static File file(Context c, boolean old) {
@@ -143,6 +143,10 @@ final class RakConnectionLog {
         synchronized void fail(Throwable failure){ErrorClass kind=classify(failure);if(kind!=ErrorClass.IO||lastError==ErrorClass.NONE)lastError=kind;Code code=stage==Stage.LAN_PERMISSION?Code.DENIED:failure instanceof RakApiTransport.Refused?(((RakApiTransport.Refused)failure).forbidden?Code.FORBIDDEN:Code.UNAVAILABLE):classify(failure)==ErrorClass.TIMEOUT?Code.TIMEOUT:Code.FAILED;emit(stage,code,0,failure);}
         synchronized Stage stage(){return stage;}
         synchronized void attach(Throwable e){e.addSuppressed(new Diagnostic(stage,httpStatus,lastError));}
+        // Only allowlisted counters and booleans. Never log values, names or raw payloads.
+        synchronized void telemetry(JSONObject summary){
+            try{append(context,new JSONObject(summary.toString()).put("utc",Instant.now().toString()).put("attempt",attempt).put("route",external?"external":"local").put("stage",Stage.TELEMETRY.name()).put("code",Code.OK.name()).put("elapsed_ms",SystemClock.elapsedRealtime()-start));}catch(Exception ignored){}
+        }
         private void emit(Stage value,Code code,int status,Throwable failure){
             if(context==null)return;
             try {
