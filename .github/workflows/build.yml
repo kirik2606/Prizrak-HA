@@ -492,7 +492,7 @@ jobs:
             (cd "$RUNNER_TEMP/rak-build/$kind"; sha256sum --check SHA256SUMS; test "$(cat source-sha)" = "$GITHUB_SHA")
           done
           cp "$RUNNER_TEMP/rak-build/upgrade/previous.apk" "$RUNNER_TEMP/rak-previous.apk"
-          echo "84ec79054c8f81449403bd38f123f8f33f1ac21a0d23651b8cfb98dffd164cb2  $RUNNER_TEMP/rak-previous.apk" | sha256sum --check
+          echo "6025db87713336e703efd1070e15c923dbcd4565a2574b9410a35489bcf26b8b  $RUNNER_TEMP/rak-previous.apk" | sha256sum --check
           if [ ! -d "$ANDROID_HOME/build-tools/36.0.0" ]; then
             "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'build-tools;36.0.0'
           fi
