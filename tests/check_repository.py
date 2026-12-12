@@ -181,7 +181,11 @@ assert 'if(!commandWaiting&&progress>0)' in hold_button
 assert "if(group==waitingGroup){tile.setEnabled(false);tile.setAlpha(1f)" in cloud
 assert "tile.showCommandWaiting(" in cloud and "tile.showCommandCompletion(completionAt)" in cloud
 assert "pendingAction=null;if(old!=null){finishWaitingVisual(old.key)" in cloud
-assert "final Runnable actionTimeout=()->{if(rakCommand!=null)rakCommand.close();clearAction();};" in cloud
+timeout_body = cloud.split("final Runnable actionTimeout=()->{",1)[1].split("};",1)[0]
+assert "if(rakCommand!=null)rakCommand.close();" in timeout_body
+assert "clearAction();" in timeout_body and timeout_body.index("rakCommand.close()") < timeout_body.index("clearAction()")
+assert 'if(manual&&active)a.banner("Выполнение не подтверждено"' in timeout_body
+assert 'pendingAction!=null&&pendingAction.manualGuard' in timeout_body
 assert "void endAction(boolean success,String title,String detail){if(pendingAction==null)return;clearAction();if(active)a.banner(title,detail,success);}" in cloud
 assert "ui.postDelayed(demoWaitEnd,1400)" in cloud and "void detach(){resetWaitingVisual();" in cloud
 assert "void pause(){resetWaitingVisual();" in cloud
