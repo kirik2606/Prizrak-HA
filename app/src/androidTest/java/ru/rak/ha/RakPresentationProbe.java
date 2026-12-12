@@ -54,6 +54,19 @@ final class RakPresentationProbe {
         if(view instanceof android.view.ViewGroup){android.view.ViewGroup group=(android.view.ViewGroup)view;for(int i=0;i<group.getChildCount();i++){View found=findDescription(group.getChildAt(i),description);if(found!=null)return found;}}
         return null;
     }
+    private static View findText(View view,String text){
+        if(view instanceof android.widget.TextView&&text.contentEquals(((android.widget.TextView)view).getText()))return view;
+        if(view instanceof android.view.ViewGroup){android.view.ViewGroup group=(android.view.ViewGroup)view;for(int i=0;i<group.getChildCount();i++){View found=findText(group.getChildAt(i),text);if(found!=null)return found;}}
+        return null;
+    }
+    private static void pressOnlinePicker(MainActivity a){
+        OnlineSettings.show(a);
+        View label=findText(a.root,"Выбрать автомобиль");require(label!=null,"online picker entry");
+        View row=(View)label.getParent().getParent();require(row.performClick(),"open online profile picker");
+    }
+    private static View pickerTrash(MainActivity a,String id){
+        View trash=findDescription(activeDialog(a).getWindow().getDecorView(),"Удалить автомобиль "+VehicleProfiles.label(a.prefs,id));require(trash!=null,"picker trash present");return trash;
+    }
     private static void newVehicleChoices(MainActivity a)throws Exception {
         SharedPreferences p=a.prefs;String original=VehicleProfiles.active(p),before=VehicleProfiles.token(p),cipher=p.getString("rak_pair_cipher","");
         int count=VehicleProfiles.ids(p).size();
@@ -73,17 +86,29 @@ final class RakPresentationProbe {
             require(!OnlineSettings.saved(p)&&!RakApiProfiles.configured(p)&&!p.contains("external_cipher")&&!p.contains("tecel_cipher")&&!p.contains("rak_pair_cipher"),"new profile isolated");
             require(!VehicleProfiles.current(p,before)&&VehicleProfiles.ids(p).size()==count+i+1,"distinct profile");
         }
-        // Remove the active profile using its trash button, then an archived one.
-        String removed=VehicleProfiles.active(p),removedLabel=VehicleProfiles.label(p,removed),oldToken=VehicleProfiles.token(p);
-        VehicleProfiles.manage(a);
-        View trash=findDescription(a.root,"Удалить автомобиль "+removedLabel);
-        require(trash!=null,"active trash present");trash.performClick();pressDialog(a,"Отмена");
+        // Delete the active profile directly in the chooser, including the cancel path.
+        String removed=VehicleProfiles.active(p),oldToken=VehicleProfiles.token(p);
+        VehicleProfiles.choose(a);
+        pickerTrash(a,removed).performClick();pressDialog(a,"Отмена");
         require(VehicleProfiles.current(p,oldToken)&&VehicleProfiles.ids(p).contains(removed),"cancel preserves profile");
-        trash.performClick();pressDialog(a,"Удалить");
+        pickerTrash(a,removed).performClick();pressDialog(a,"Удалить");
         require(!VehicleProfiles.ids(p).contains(removed)&&!VehicleProfiles.current(p,oldToken),"active deletion and invalidation");
+        require(findButton(activeDialog(a).getWindow().getDecorView(),"Добавить автомобиль")!=null,"picker reopened after deletion");
+        pressDialog(a,"Отмена");
         if(!original.equals(VehicleProfiles.active(p)))VehicleProfiles.switchTo(a,original,null,null);
         require(original.equals(VehicleProfiles.active(p))&&cipher.equals(p.getString("rak_pair_cipher",""))&&RakApiProfiles.configured(p),"original HA preserved");
-        a.cloud.pause();VehicleProfiles.manage(a);
+        a.cloud.pause();
+        // Dashboard title and online settings both expose the same delete action.
+        require(a.screenTitle.performClick(),"dashboard profile picker");
+        for(String id:VehicleProfiles.ids(p))pickerTrash(a,id);
+        pressDialog(a,"Отмена");
+        pressOnlinePicker(a);
+        String archived=null;for(String id:VehicleProfiles.ids(p))if(!id.equals(original)){archived=id;break;}
+        require(archived!=null,"archived profile for online picker");
+        pickerTrash(a,archived).performClick();pressDialog(a,"Удалить");
+        require(!VehicleProfiles.ids(p).contains(archived)&&original.equals(VehicleProfiles.active(p))&&cipher.equals(p.getString("rak_pair_cipher","")),"online picker archived deletion isolated");
+        pressDialog(a,"Отмена");
+        VehicleProfiles.manage(a);
         for(String id:new java.util.ArrayList<>(VehicleProfiles.ids(p)))if(!id.equals(original)){
             View archivedTrash=findDescription(a.root,"Удалить автомобиль "+VehicleProfiles.label(p,id));
             require(archivedTrash!=null,"archived trash present");archivedTrash.performClick();pressDialog(a,"Удалить");

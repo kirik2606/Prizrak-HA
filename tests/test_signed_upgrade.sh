@@ -30,7 +30,7 @@ adb shell am force-stop ru.rak.ha
 adb install --no-incremental -r "$RUNNER_TEMP/rak-candidate.apk"
 # Assert the actual target version, without terminating adb early under pipefail.
 package_info="$(adb shell dumpsys package ru.rak.ha)"
-grep -Eq 'versionCode=110([[:space:]]|$)' <<< "$package_info"
+grep -Eq 'versionCode=111([[:space:]]|$)' <<< "$package_info"
 # Start the new target in a cold process; do not clear application data.
 adb shell am force-stop ru.rak.ha
 probe after

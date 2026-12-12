@@ -74,36 +74,47 @@ final class VehicleProfiles {
   snapshotEdit.commit();reminderEdit.commit();
  }
  static boolean allowed(MainActivity a){return a.resumed&&a.gate!=null&&!a.gate.locked&&!a.demo()&&LegalScreen.accepted(a.prefs);}
+ /** Every local profile list uses the same explicit, accessible delete action. */
+ static ImageButton trashButton(MainActivity a,String id,Runnable action){
+  ImageButton trash=new ImageButton(a);trash.setImageResource(R.drawable.ic_delete_vehicle);trash.setColorFilter(MainActivity.WARN);
+  trash.setContentDescription("Удалить автомобиль "+label(a.prefs,id));trash.setPadding(a.dp(12),a.dp(12),a.dp(12),a.dp(12));
+  trash.setBackground(new android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(a.ripple()),null,new android.graphics.drawable.ColorDrawable(android.graphics.Color.WHITE)));
+  trash.setLayoutParams(new LinearLayout.LayoutParams(a.dp(DesignTokens.TOUCH),a.dp(DesignTokens.TOUCH)));trash.setOnClickListener(v->action.run());return trash;
+ }
  static void choose(MainActivity a){
-  if(!allowed(a))return;ArrayList<String> ids=ids(a.prefs);ArrayList<String> rows=new ArrayList<>();String before=token(a.prefs);
-  for(String id:ids)rows.add((id.equals(active(a.prefs))?"✓  ":"")+label(a.prefs,id)+" · "+OnlineSettings.label(source(a.prefs,id)));
-  rows.add("Добавить автомобиль");new UiDialog(a).setTitle("Выберите автомобиль").setItems(rows.toArray(new String[0]),(d,n)->{
-   if(!allowed(a)||!current(a.prefs,before))return;if(n==ids.size())add(a);else if(!ids.get(n).equals(active(a.prefs)))switchTo(a,ids.get(n),null,null);
-  }).setNegativeButton("Отмена",null).show();
+  if(!allowed(a))return;ArrayList<String> ids=ids(a.prefs);String before=token(a.prefs);LinearLayout list=a.vertical();
+  final android.app.Dialog[] picker=new android.app.Dialog[1];
+  for(String id:ids){
+   LinearLayout row=new LinearLayout(a);row.setGravity(Gravity.CENTER_VERTICAL);row.setBaselineAligned(false);
+   android.widget.Button select=a.button((id.equals(active(a.prefs))?"✓  ":"")+label(a.prefs,id)+" · "+OnlineSettings.label(source(a.prefs,id)),false);
+   row.addView(select,new LinearLayout.LayoutParams(0,-2,1));
+   select.setOnClickListener(v->{picker[0].dismiss();if(!allowed(a)||!current(a.prefs,before)||!ids(a.prefs).contains(id))return;if(!id.equals(active(a.prefs)))switchTo(a,id,null,null);});
+   row.addView(trashButton(a,id,()->{picker[0].dismiss();if(allowed(a)&&current(a.prefs,before)&&ids(a.prefs).contains(id))confirmRemove(a,id,true);}));
+   list.addView(row,new LinearLayout.LayoutParams(-1,-2));
+  }
+  android.widget.Button add=a.button("Добавить автомобиль",false);list.addView(add,new LinearLayout.LayoutParams(-1,-2));add.setOnClickListener(v->{picker[0].dismiss();if(allowed(a)&&current(a.prefs,before))add(a);});
+  picker[0]=new UiDialog(a).setTitle("Выберите автомобиль").setView(list).setNegativeButton("Отмена",null).show();
  }
  static void manage(MainActivity a){if(a.gate==null||a.gate.locked||a.demo()||!LegalScreen.accepted(a.prefs))return;a.base("vehicle_profiles","Автомобили","Отдельные подключения и настройки");a.settingsBack(()->a.settings());
   for(String id:ids(a.prefs)){
    a.settingsEntry(label(a.prefs,id),OnlineSettings.label(source(a.prefs,id))+(id.equals(active(a.prefs))?" · выбран":""),R.drawable.ic_nav_car,()->{if(id.equals(active(a.prefs)))OnlineSettings.show(a);else switchTo(a,id,null,null);});
    LinearLayout row=(LinearLayout)a.root.getChildAt(a.root.getChildCount()-1);
    row.removeViewAt(row.getChildCount()-1);
-   ImageButton trash=new ImageButton(a);trash.setImageResource(R.drawable.ic_delete_vehicle);trash.setColorFilter(MainActivity.WARN);
-   trash.setContentDescription("Удалить автомобиль "+label(a.prefs,id));trash.setPadding(a.dp(12),a.dp(12),a.dp(12),a.dp(12));
-   trash.setBackground(new android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(a.ripple()),null,new android.graphics.drawable.ColorDrawable(android.graphics.Color.WHITE)));
-   row.addView(trash,new LinearLayout.LayoutParams(a.dp(DesignTokens.TOUCH),a.dp(DesignTokens.TOUCH)));
-   trash.setOnClickListener(v->confirmRemove(a,id));
+   row.addView(trashButton(a,id,()->confirmRemove(a,id,false)));
   }
   a.settingsEntry("Добавить автомобиль","Новая учётная запись или сопряжение HA",R.drawable.ic_nav_car,()->add(a));
   a.settingsEntry("Название текущего автомобиля",label(a.prefs,active(a.prefs)),R.drawable.ic_nav_settings,()->rename(a));
   a.root.addView(a.text("Активен один автомобиль. Виджеты следуют активному профилю; перед командой проверьте название автомобиля. PIN, оформление и ограничения Tecel общие.",13,MainActivity.MUTED));
  }
- static void confirmRemove(MainActivity a,String target){
+ static void confirmRemove(MainActivity a,String target,boolean picker){
   if(!allowed(a)||!ids(a.prefs).contains(target))return;
   String before=token(a.prefs);String name=label(a.prefs,target);
-  new UiDialog(a).setTitle("Удалить автомобиль?").setMessage(name+"\nБудут удалены локальные подключения HA, сигнализации, SMS, настройки и напоминания этого профиля. Автомобиль в облаке производителя и на сервере HA останется.").setNegativeButton("Отмена",null).setPositiveButton("Удалить",(d,k)->{
-   if(allowed(a)&&current(a.prefs,before)&&ids(a.prefs).contains(target))removeFromApp(a,target);
+  android.app.Dialog confirmation=new UiDialog(a).setTitle("Удалить автомобиль?").setMessage(name+"\nБудут удалены локальные подключения HA, сигнализации, SMS, настройки и напоминания этого профиля. Автомобиль в облаке производителя и на сервере HA останется.").setNegativeButton("Отмена",(d,k)->{if(picker&&allowed(a)&&current(a.prefs,before))choose(a);}).setPositiveButton("Удалить",(d,k)->{
+   if(allowed(a)&&current(a.prefs,before)&&ids(a.prefs).contains(target))removeFromApp(a,target,picker);
   }).show();
+  confirmation.setOnCancelListener(d->{if(picker&&allowed(a)&&current(a.prefs,before))choose(a);});
  }
- static void removeFromApp(MainActivity a,String target){
+ static void removeFromApp(MainActivity a,String target,boolean picker){
   if(!allowed(a)||!OnlineSettings.canSwitch(a)||a.cloud.pairing.permissionInFlight||a.pendingCode!=null||a.smsContactPicking||a.rakExportPending){a.notice("Дождитесь завершения операции");return;}
   boolean ok;boolean selected=target.equals(active(a.prefs));
   synchronized(WidgetCommand.lock){
@@ -121,7 +132,8 @@ final class VehicleProfiles {
    if(selected){a.cloud=new CloudScreen(a);a.smsArrival.highest=-1;a.smsArrival.sender="";a.lastMainPage="";a.restorePage=a.defaultPage();VehicleWidgets.clear(a);}
   }
   if(!ok){a.notice("Не удалось удалить автомобиль");if(selected){a.restoreScreen();a.startUnlocked();}return;}
-  manage(a);if(selected)a.startUnlocked();
+  if(picker){if(selected)a.restoreScreen();else if("online_settings".equals(a.page))OnlineSettings.show(a);if(selected)a.startUnlocked();choose(a);}
+  else{manage(a);if(selected)a.startUnlocked();}
  }
  static void rename(MainActivity a){if(!allowed(a))return;String before=token(a.prefs);EditText name=new EditText(a);name.setSingleLine(true);name.setText(label(a.prefs,active(a.prefs)));a.styleField(name);new UiDialog(a).setTitle("Название автомобиля").setView(name).setNegativeButton("Отмена",null).setPositiveButton("Сохранить",(d,k)->{if(!allowed(a)||!current(a.prefs,before))return;String n=name.getText().toString().trim();if(n.isEmpty()||n.length()>80){a.notice("Введите название до 80 символов");return;}if(a.prefs.edit().putString(TITLE,n).commit())manage(a);else a.notice("Не удалось сохранить название");}).show();}
  static void add(MainActivity a){if(!allowed(a))return;if(ids(a.prefs).size()>=LIMIT){a.notice("Достигнут лимит автомобилей");return;}

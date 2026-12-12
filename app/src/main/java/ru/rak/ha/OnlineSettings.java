@@ -56,7 +56,7 @@ final class OnlineSettings {
   }catch(Exception e){a.notice("Не удалось сменить источник");}
  }
  static void show(MainActivity a){a.base("online_settings","Онлайн-подключение",VehicleProfiles.label(a.prefs,VehicleProfiles.active(a.prefs)));a.settingsBack(()->a.settings());
-  a.settingsEntry("Выбрать автомобиль","Сохранённые профили",R.drawable.ic_nav_car,()->VehicleProfiles.choose(a));
+  a.settingsEntry("Выбрать автомобиль","Добавить, выбрать или удалить профиль",R.drawable.ic_nav_car,()->VehicleProfiles.choose(a));
   boolean direct=direct(a.prefs);int from=a.root.getChildCount();a.root.addView(a.text("Активный источник: "+name(a.prefs),15,MainActivity.TEXT));
   Button change=a.button(direct?"Переключить на Home Assistant":"Переключить на "+label(directProvider(a.prefs)),false);a.root.addView(change);change.setOnClickListener(v->{if(!direct){switchSource(a,true);return;}new UiDialog(a).setTitle("Переключить на Home Assistant?").setMessage("Текущее онлайн-подключение будет остановлено. Сохранённые настройки останутся на устройстве.").setNegativeButton("Отмена",null).setPositiveButton("Переключить",(d,k)->switchSource(a,false)).show();});
   a.root.addView(a.text("Для этого автомобиля работает один источник. Для другой машины добавьте отдельный профиль. SMS — резервный способ текущего профиля.",13,MainActivity.MUTED));a.wrapCard(from,"Режим работы",R.drawable.ic_signal);

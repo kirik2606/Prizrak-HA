@@ -385,6 +385,7 @@ vehicles=(java/"VehicleProfiles.java").read_text()
 assert "putString(ACTIVE,target).putLong(EPOCH" in vehicles and "synchronized(SecureStorage.class)" in vehicles
 assert "VehicleProfiles.credentialPrefixes(p)" in storage and "VehicleProfiles.anyCredential" in storage
 assert "VehicleProfiles.scope(p)" in cloud and "VehicleProfiles.choose(a)" in cloud
+assert "trashButton(a,id" in vehicles and "confirmRemove(a,id,true)" in vehicles and "confirmRemove(a,id,false)" in vehicles
 assert "VehicleProfiles.current(prefs,vehicleProfile)" in auth and "VehicleProfiles.token(c)" in widgets
 assert "VehicleProfiles.token(c)" in smswidget and "VehicleProfiles.current" in (java/"RakApiVehicle.java").read_text()
 assert "VehicleProfiles.current" in (java/"WidgetRefreshWork.java").read_text()
