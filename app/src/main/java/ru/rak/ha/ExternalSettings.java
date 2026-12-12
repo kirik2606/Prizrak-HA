@@ -20,9 +20,9 @@ final class ExternalSettings {
   a.root.addView(a.text("Неофициальный независимый клиент. Используйте только свою учётную запись и разрешённые ключи. Команды могут не выполняться; проверяйте состояние автомобиля. При успешном сохранении другое прямое подключение этого профиля будет заменено. HA и SMS не меняются.",14,MainActivity.WARN));
   login=field("Логин",false);password=field("Пароль",true);
   appId=field("Свой App ID",false);appSecret=field("Свой App Secret",true);contact=field("Контакт для API (X-ZONT-Client)",false);token=field("Собственный токен",true);
-  boolean star="starline".equals(provider),zont="zont".equals(provider);
-  appId.setVisibility(star?View.VISIBLE:View.GONE);appSecret.setVisibility(star?View.VISIBLE:View.GONE);contact.setVisibility(zont?View.VISIBLE:View.GONE);token.setVisibility(star?View.GONE:View.VISIBLE);
-  a.root.addView(a.text(star?"Требуются ключи своего приложения StarLine Open API. В этом выпуске подключение без App ID не поддерживается.":zont?"Укажите контакт и токен. Если токена нет, используется логин и пароль для его получения.":"Требуется собственный access token и логин/пароль Pandora. Автоматическое получение токена ещё не подтверждено.",13,MainActivity.MUTED));
+  boolean star="starline".equals(provider),zont="zont".equals(provider),pandora="pandora".equals(provider);
+  appId.setVisibility(star||pandora?View.VISIBLE:View.GONE);appSecret.setVisibility(star||pandora?View.VISIBLE:View.GONE);contact.setVisibility(zont?View.VISIBLE:View.GONE);token.setVisibility(zont?View.VISIBLE:View.GONE);if(pandora){appId.setHint("Разрешённый OAuth Client ID");appSecret.setHint("Разрешённый OAuth Client Secret");}
+  a.root.addView(a.text(star?"Требуются ключи своего приложения StarLine Open API. В этом выпуске подключение без App ID не поддерживается.":zont?"Укажите контакт и токен. Если токена нет, используется логин и пароль для его получения.":"Введите логин, пароль и разрешённые данные OAuth-клиента Pandora. Токен будет получен автоматически. Встроенная авторизация без данных клиента пока недоступна.",13,MainActivity.MUTED));
   submit=a.button("Проверить и выбрать автомобиль",true);a.root.addView(submit);submit.setOnClickListener(v->start());
   if(OnlineSettings.externalSaved(a.prefs)&&provider.equals(OnlineSettings.directProvider(a.prefs))){
    Button forget=a.button("Удалить подключение",false);a.root.addView(forget);forget.setOnClickListener(v->new UiDialog(a).setTitle("Удалить прямое подключение?").setNegativeButton("Отмена",null).setPositiveButton("Удалить",(d,k)->forget()).show());
@@ -38,7 +38,7 @@ final class ExternalSettings {
    api=new DirectCloudApi(provider,new JSONObject());
    if("starline".equals(provider)){appToken=api.starApplication(id,secret);star(null,null,null);return;}
    if("zont".equals(provider)){if(email.isEmpty())throw new IllegalArgumentException();api.credentials=own.isEmpty()?api.zontToken(user,pass,email):DirectCloudModel.obj("provider",provider,"account",user,"client_email",email,"token",own);}
-   else api.credentials=api.pandoraLogin(user,pass,own);
+   else api.credentials=api.pandoraLogin(user,pass,id,secret);
    choose();
   }catch(Exception e){failure(e);}},"external-auth").start();
  }

@@ -2,7 +2,23 @@ package ru.rak.ha;
 import org.json.JSONObject;
 final class DirectCloudChecks {
  static void require(boolean value){if(!value)throw new AssertionError("Direct cloud projection");}
+ static void pandoraAuthChecks()throws Exception{
+  final int[] requests={0};
+  JSONObject session=PandoraAuth.login((path,body,headers)->{
+   requests[0]++;
+   if(requests[0]==1){require("oauth/token".equals(path));require(headers.containsKey("Authorization"));return new JSONObject().put("access_token","synthetic-access");}
+   require(requests[0]==2&&"api/users/login".equals(path)&&headers.isEmpty());
+   require(body instanceof okhttp3.FormBody);okhttp3.FormBody form=(okhttp3.FormBody)body;
+   java.util.Map<String,String> fields=new java.util.HashMap<>();for(int i=0;i<form.size();i++)fields.put(form.name(i),form.value(i));
+   require("synthetic-user".equals(fields.get("login"))&&"synthetic-pass".equals(fields.get("password"))&&"synthetic-access".equals(fields.get("access_token")));
+   return new JSONObject().put("user_id",123);
+  },"synthetic-user","synthetic-pass","synthetic-client","synthetic-client-secret");
+  require(requests[0]==2&&"123".equals(session.optString("account"))&&"synthetic-access".equals(session.optString("token"))&&!session.has("password")&&!session.has("client_secret"));
+  try{PandoraAuth.login((path,body,headers)->{throw new AssertionError("request without client authorization");},"user","pass","","");throw new AssertionError("missing client accepted");}catch(DirectCloudApi.Failure expected){}
+  final int[] failed={0};try{PandoraAuth.login((path,body,headers)->{failed[0]++;return new JSONObject();},"user","pass","client","fixture");throw new AssertionError("missing token accepted");}catch(DirectCloudApi.Failure expected){require(failed[0]==1);}
+ }
  static void run()throws Exception{
+  pandoraAuthChecks();
   DirectCloudModel.Vehicle star=DirectCloudModel.starline(new JSONObject("{\"device_id\":12,\"status\":1,\"functions\":[\"state\"],\"car_state\":{\"arm\":true,\"ign\":false},\"battery\":12.6}"),true);
   require("Close".equals(star.state.opt("central_lock"))&&"derived_from_guard".equals(star.state.opt("central_lock_source")));
   require(star.commands.contains("guard_off")&&!star.state.has("rpm")&&!star.state.has("engine_running"));

@@ -126,9 +126,9 @@ final class DirectCloudApi implements AutoCloseable {
   if(Boolean.FALSE.equals(o.opt("ok")))throw new Failure("ZONT отклонил авторизацию",true,false);
   return DirectCloudModel.obj("provider",provider,"account",user,"client_email",contact,"token",secret(o,"token"));
  }
- JSONObject pandoraLogin(String username,String password,String ownToken)throws Exception{
-  JSONObject data=request(url(PANDORA_API,"api/users/login"),form("login",username,"password",password,"lang","ru","v","3","utc_offset","0","access_token",ownToken),Collections.emptyMap()).object();
-  return DirectCloudModel.obj("provider",provider,"account",numericId(data.opt("user_id")),"token",ownToken);
+ /** Two-stage login, using only the explicitly authorized OAuth client of this installation. */
+ JSONObject pandoraLogin(String username,String password,String clientId,String clientSecret)throws Exception{
+  return PandoraAuth.login((path,body,headers)->request(url(PANDORA_API,path),body,headers).object(),username,password,clientId,clientSecret);
  }
  JSONArray pandoraDevices()throws Exception{return request(url(PANDORA_API,"api/devices","access_token",secret(credentials,"token")),null,Collections.emptyMap()).array();}
  JSONObject pandoraUpdates()throws Exception{return request(url(PANDORA_API,"api/updates","ts","-1","access_token",secret(credentials,"token")),null,Collections.emptyMap()).object();}
