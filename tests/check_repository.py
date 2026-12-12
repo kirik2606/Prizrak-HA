@@ -405,4 +405,11 @@ assert 'secrets.STARLINE_APP_SECRET' not in workflow and 'secrets.STARLINE_APP_I
 assert 'OnlineSettings.connectionSources(true)' in vehicles and 'OnlineSettings.validSource(newSource)' in vehicles
 assert 'OnlineSettings.connectionLabels(sources)' in vehicles
 assert 'ed.putString("direct_provider",newSource)' in vehicles
-assert 'connectionSources(false)' in (java/'OnlineSettings.java').read_text()
+online_ui = (java/'OnlineSettings.java').read_text()
+assert 'chooseSource(a,false)' in online_ui and 'chooseSource(a,true)' in online_ui
+assert 'connectionSources(includeHa)' in online_ui and 'connectionLabels(providers)' in online_ui
+assert 'VehicleProfiles.current(a.prefs,profile)' in online_ui
+assert 'if(navigation!=null)return;' in main and 'back.setContentDescription("Назад")' in main
+assert 'retainDirect(c,e)' in snapshot and 'values.keySet().retainAll(next.keySet())' in snapshot
+assert 'oldSpeed(displayState(id),System.currentTimeMillis())' in cloud
+
