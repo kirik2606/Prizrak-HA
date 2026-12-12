@@ -45,12 +45,15 @@ final class DirectCloudApi implements AutoCloseable {
  static RequestBody json(JSONObject value){return RequestBody.create(JSON,value.toString());}
  static RequestBody form(String... fields){FormBody.Builder b=new FormBody.Builder();for(int i=0;i<fields.length;i+=2)b.add(fields[i],fields[i+1]);return b.build();}
  Reply request(HttpUrl url,RequestBody body,Map<String,String> headers)throws Exception{
-  if(closed)throw new Failure("Подключение закрыто",false,false);
-  if(cooldown(provider)>0)throw new Failure("Ограничение частоты запросов",false,true);
   Request.Builder request=new Request.Builder().url(url).header("Accept","application/json");
   for(Map.Entry<String,String> h:headers.entrySet())request.header(h.getKey(),h.getValue());
   if(body!=null)request.post(body);else request.get();
-  Call call=HTTP.newCall(request.build());active=call;
+  return request(request.build());
+ }
+ Reply request(Request request)throws Exception{
+  if(closed)throw new Failure("Подключение закрыто",false,false);
+  if(cooldown(provider)>0)throw new Failure("Ограничение частоты запросов",false,true);
+  Call call=HTTP.newCall(request);active=call;
   if(closed){call.cancel();throw new Failure("Подключение закрыто",false,false);}
   try(Response response=call.execute()){
    int code=response.code();
@@ -75,29 +78,58 @@ final class DirectCloudApi implements AutoCloseable {
  }
  static JSONObject starDesc(JSONObject value)throws Failure{JSONObject desc=value.optJSONObject("desc");if(desc==null)throw new Failure("StarLine отклонил авторизацию",true,false);return desc;}
  String starApplication(String appId,String appSecret)throws Exception{
-  JSONObject first=request(url(STAR_ID,"application/getCode/","appId",appId,"secret",digest("MD5",appSecret)),null,Collections.emptyMap()).object();
+  JSONObject first=request(url(STAR_ID,"application/getCode","appId",appId,"secret",digest("MD5",appSecret)),null,Collections.emptyMap()).object();
   if(!"1".equals(String.valueOf(first.opt("state"))))throw new Failure("StarLine отклонил ключ приложения",true,false);
   String code=secret(starDesc(first),"code");
-  JSONObject second=request(url(STAR_ID,"application/getToken/","appId",appId,"secret",digest("MD5",appSecret+code)),null,Collections.emptyMap()).object();
+  JSONObject second=request(url(STAR_ID,"application/getToken","appId",appId,"secret",digest("MD5",appSecret+code)),null,Collections.emptyMap()).object();
   if(!"1".equals(String.valueOf(second.opt("state"))))throw new Failure("StarLine отклонил ключ приложения",true,false);
   return secret(starDesc(second),"token");
  }
  static final class StarChallenge {
   final String type,value,url;StarChallenge(String type,String value,String url){this.type=type;this.value=value;this.url=url;}
  }
- StarChallenge starLogin(String appToken,String username,String password,String sms,String sid,String captcha)throws Exception{
+ /** Published StarLine ID UserLogin contract: token header, not a URL parameter. */
+ static Request starLoginRequest(String appToken,String username,String password,String sms,String sid,String captcha)throws Exception{
   FormBody.Builder data=new FormBody.Builder().add("login",username).add("pass",digest("SHA-1",password));
   if(sms!=null&&!sms.isEmpty())data.add("smsCode",sms);
   if(sid!=null&&captcha!=null&&!captcha.isEmpty())data.add("captchaSid",sid).add("captchaCode",captcha);
-  JSONObject reply=request(url(STAR_ID,"user/login/","token",appToken),data.build(),Collections.emptyMap()).object(),desc=starDesc(reply);
-  if("1".equals(String.valueOf(reply.opt("state")))&&desc.opt("user_token") instanceof String)return new StarChallenge("complete",secret(desc,"user_token"),"");
-  if(desc.has("phone"))return new StarChallenge("mfa","","");
+  return new Request.Builder().url(url(STAR_ID,"user/login")).header("Accept","application/json").header("token",appToken).post(data.build()).build();
+ }
+ StarChallenge starLogin(String appToken,String username,String password,String sms,String sid,String captcha)throws Exception{
+  return starLoginResponse(request(starLoginRequest(appToken,username,password,sms,sid,captcha)).object());
+ }
+ static StarChallenge starLoginResponse(JSONObject reply)throws Exception{
+  JSONObject desc=starDesc(reply);
+  if("1".equals(String.valueOf(reply.opt("state")))&&desc.opt("user_token") instanceof String&&!desc.optString("user_token").isEmpty())return new StarChallenge("complete",secret(desc,"user_token"),"");
   if(desc.opt("captchaSid") instanceof String){
    String link=secret(desc,"captchaImg");HttpUrl captchaUrl=HttpUrl.parse(link);
    if(captchaUrl==null||!"id.starline.ru".equals(captchaUrl.host())||!captchaUrl.encodedPath().startsWith("/apiV3/captcha/")||!captchaUrl.username().isEmpty()||!captchaUrl.password().isEmpty()||captchaUrl.fragment()!=null)throw new Failure("Неподдерживаемая CAPTCHA",true,false);
    return new StarChallenge("captcha",secret(desc,"captchaSid"),captchaUrl.newBuilder().scheme("https").port(443).build().toString());
   }
+  if("Need confirmation".equals(desc.opt("message"))||desc.has("phone"))return new StarChallenge("mfa","","");
   throw new Failure("StarLine отклонил авторизацию",true,false);
+ }
+ /** Fetch only the validated identity-host CAPTCHA; do not send tokens or open another app. */
+ android.graphics.Bitmap starCaptcha(String link)throws Exception{
+  HttpUrl target=HttpUrl.parse(link);
+  if(target==null||!target.isHttps()||!"id.starline.ru".equals(target.host())||target.port()!=443||!target.encodedPath().startsWith("/apiV3/captcha/")||!target.username().isEmpty()||!target.password().isEmpty()||target.fragment()!=null)throw new Failure("Неподдерживаемая CAPTCHA",true,false);
+  if(closed)throw new Failure("Подключение закрыто",false,false);
+  if(cooldown(provider)>0)throw new Failure("Ограничение частоты запросов",false,true);
+  Call call=HTTP.newCall(new Request.Builder().url(target).header("Accept","image/*").build());active=call;
+  if(closed){call.cancel();throw new Failure("Подключение закрыто",false,false);}
+  try(Response response=call.execute()){
+   if(response.code()==429){limit(retryAfter(response.header("Retry-After")));throw new Failure("Сервис ограничил запросы",false,true);}
+   if(!response.isSuccessful()||response.body()==null)throw new Failure("Не удалось загрузить CAPTCHA",false,false);
+   byte[] image=response.peekBody(262145).bytes();
+   if(image.length>262144)throw new Failure("Слишком большая CAPTCHA",false,false);
+   android.graphics.BitmapFactory.Options options=new android.graphics.BitmapFactory.Options();options.inJustDecodeBounds=true;
+   android.graphics.BitmapFactory.decodeByteArray(image,0,image.length,options);
+   if(options.outWidth<1||options.outHeight<1||options.outWidth>1024||options.outHeight>1024)throw new Failure("Некорректная CAPTCHA",false,false);
+   android.graphics.Bitmap bitmap=android.graphics.BitmapFactory.decodeByteArray(image,0,image.length);
+   if(bitmap==null)throw new Failure("Некорректная CAPTCHA",false,false);
+   return bitmap;
+  }catch(Failure e){throw e;}catch(IOException e){throw new Failure("Не удалось загрузить CAPTCHA",false,false);}
+  finally{if(active==call)active=null;}
  }
  JSONObject starExchange(String slid)throws Exception{
   HttpUrl endpoint=url(STAR_API,"v2/auth.slid");Reply reply=request(endpoint,json(DirectCloudModel.obj("slid_token",slid)),Collections.emptyMap());JSONObject data=checkedStar(reply);

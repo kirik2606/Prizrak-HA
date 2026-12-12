@@ -31,7 +31,7 @@ public final class RakUpgradeProbe extends Instrumentation {
         return new RakApiIdentity.Profile(SERVER,RakApiWire.b64(der),"https://127.0.0.1:49152","https://ha.example.org",CLIENT,ALIAS);
     }
     private void seed(Context c)throws Exception{
-        require("5.3.0-rc.1".equals(AppUpdates.version(c)),"old version");
+        require("5.3.0-rc.2".equals(AppUpdates.version(c)),"old version");
         SharedPreferences.Editor ed=SecureStorage.prefs(c).edit();
         for(SecureStorage.Kind k:new SecureStorage.Kind[]{SecureStorage.Kind.HA,SecureStorage.Kind.TECEL,SecureStorage.Kind.SMS})
             SecureStorage.write(c,ed,k,bytes(sample(k)));
@@ -61,7 +61,7 @@ public final class RakUpgradeProbe extends Instrumentation {
     }
     @SuppressWarnings("deprecation")
     private void validateCandidate(Context c)throws Exception{
-        require("5.3.0-rc.1".equals(AppUpdates.version(c)),"old verifier");
+        require("5.3.0-rc.2".equals(AppUpdates.version(c)),"old verifier");
         File pushed=new File(c.getExternalFilesDir(null),"rak-candidate.apk");
         File folder=AppUpdates.folder(c);require(folder.isDirectory()||folder.mkdirs(),"private update directory");
         File apk=new File(folder,"upgrade-probe.apk");
@@ -74,19 +74,19 @@ public final class RakUpgradeProbe extends Instrumentation {
         int flags=android.content.pm.PackageManager.GET_SIGNING_CERTIFICATES;
         android.content.pm.PackageInfo own=pm.getPackageInfo(c.getPackageName(),flags);
         android.content.pm.PackageInfo candidate=pm.getPackageArchiveInfo(apk.getAbsolutePath(),flags|android.content.pm.PackageManager.GET_SIGNATURES);
-        require(candidate!=null&&c.getPackageName().equals(candidate.packageName)&&"5.3.0-rc.2".equals(candidate.versionName)
-                &&AppUpdates.code(candidate)==105&&AppUpdates.code(own)==104,"candidate identity/version");
+        require(candidate!=null&&c.getPackageName().equals(candidate.packageName)&&"5.3.0-rc.3".equals(candidate.versionName)
+                &&AppUpdates.code(candidate)==106&&AppUpdates.code(own)==105,"candidate identity/version");
         require(AppUpdates.signed(candidate)&&AppUpdates.signed(own),"both packages have the pinned current signer");
-        if(AppUpdates.verified(c,apk,"5.3.0-rc.2"))legacyVerifier="PASS";
-        else throw new AssertionError("5.3.0-rc.1 updater rejected signed candidate");
-        require(!AppUpdates.verified(c,apk,"5.3.0-rc.1"),"wrong version rejected");
+        if(AppUpdates.verified(c,apk,"5.3.0-rc.3"))legacyVerifier="PASS";
+        else throw new AssertionError("5.3.0-rc.2 updater rejected signed candidate");
+        require(!AppUpdates.verified(c,apk,"5.3.0-rc.2"),"wrong version rejected");
         File bad=new File(c.getCacheDir(),"invalid.apk");
         try(FileOutputStream out=new FileOutputStream(bad)){out.write(bytes("not an APK"));}
-        require(!AppUpdates.verified(c,bad,"5.3.0-rc.2"),"invalid APK rejected");
+        require(!AppUpdates.verified(c,bad,"5.3.0-rc.3"),"invalid APK rejected");
         bad.delete();
     }
     private void after(Context c)throws Exception{
-        require("5.3.0-rc.2".equals(AppUpdates.version(c)),"upgraded version");
+        require("5.3.0-rc.3".equals(AppUpdates.version(c)),"upgraded version");
         for(SecureStorage.Kind k:new SecureStorage.Kind[]{SecureStorage.Kind.HA,SecureStorage.Kind.TECEL,SecureStorage.Kind.SMS})
             require(sample(k).equals(SecureStorage.readText(c,k)),"preserved encrypted "+k.name());
         SharedPreferences p=SecureStorage.prefs(c);
@@ -111,7 +111,7 @@ public final class RakUpgradeProbe extends Instrumentation {
         require(VehicleProfiles.swap(p,archived,null,null),"select archived car for provider isolation");SharedPreferences.Editor ed=p.edit();SecureStorage.write(c,ed,SecureStorage.Kind.EXTERNAL,bytes("{\"provider\":\"zont\",\"token\":\"synthetic-fixture\"}"));require(ed.putString("direct_provider","zont").putString("online_source","zont").putString("external_device","123").putString("cloud_device","123").remove("tecel_cipher").remove("tecel_iv").commit(),"store new provider");require(OnlineSettings.external(p)&&OnlineSettings.saved(p),"external selected");require(VehicleProfiles.swap(p,VehicleProfiles.PRIMARY,null,null)&&!p.contains("external_cipher"),"external credential isolated from primary");require(VehicleProfiles.swap(p,archived,null,null)&&SecureStorage.readText(c,SecureStorage.Kind.EXTERNAL).contains("synthetic-fixture"),"external archive preserved");require(VehicleProfiles.swap(p,VehicleProfiles.PRIMARY,null,null),"restore primary");
         File apk=new File(AppUpdates.folder(c),"upgrade-probe.apk");
         require(apk.isFile()&&AppUpdates.signed(AppUpdates.archiveInfo(c,apk)),"new archive parser verifies pinned signer");
-        require(!AppUpdates.verified(c,apk,"5.3.0-rc.2"),"same version rejected");
+        require(!AppUpdates.verified(c,apk,"5.3.0-rc.3"),"same version rejected");
         apk.delete();new File(c.getExternalFilesDir(null),"rak-candidate.apk").delete();
     }
     /** Isolated emulator: no connections, no command dispatch, real encrypted envelopes and signing keys. */

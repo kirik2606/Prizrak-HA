@@ -18,8 +18,19 @@ final class DirectCloudChecks {
   final int[] failed={0};try{PandoraAuth.login((path,body,headers)->{failed[0]++;return new JSONObject();},"user","pass");throw new AssertionError("missing token accepted");}catch(DirectCloudApi.Failure expected){require(failed[0]==1);}
   final int[] denied={0};try{PandoraAuth.login((path,body,headers)->{denied[0]++;throw new DirectCloudApi.Failure("synthetic rejection",true,false);},"user","pass");throw new AssertionError("denial accepted");}catch(DirectCloudApi.Failure expected){require(denied[0]==1);}
  }
+ static void starlineAuthChecks()throws Exception{
+  okhttp3.Request request=DirectCloudApi.starLoginRequest("synthetic-app-token","user","password","1234","fixture-sid","abc");
+  require("POST".equals(request.method())&&"https://id.starline.ru/apiV3/user/login".equals(request.url().toString())&&"synthetic-app-token".equals(request.header("token"))&&request.url().query()==null);
+  okhttp3.FormBody body=(okhttp3.FormBody)request.body();java.util.Map<String,String> fields=new java.util.HashMap<>();
+  for(int i=0;i<body.size();i++)fields.put(body.name(i),body.value(i));
+  require("user".equals(fields.get("login"))&&"5baa61e4c9b93f3f0682250b6cf8331b7ee68fd8".equals(fields.get("pass"))&&"1234".equals(fields.get("smsCode"))&&"fixture-sid".equals(fields.get("captchaSid"))&&"abc".equals(fields.get("captchaCode"))&&!fields.containsKey("token"));
+  require("mfa".equals(DirectCloudApi.starLoginResponse(new JSONObject("{\"state\":0,\"desc\":{\"message\":\"Need confirmation\"}}")).type));
+  require("complete".equals(DirectCloudApi.starLoginResponse(new JSONObject("{\"state\":1,\"desc\":{\"user_token\":\"synthetic-slid\"}}")).type));
+  require("captcha".equals(DirectCloudApi.starLoginResponse(new JSONObject("{\"state\":0,\"desc\":{\"captchaSid\":\"fixture\",\"captchaImg\":\"http://id.starline.ru/apiV3/captcha/fixture\"}}")).type));
+  try{DirectCloudApi.starLoginResponse(new JSONObject("{\"state\":0,\"desc\":{\"captchaSid\":\"fixture\",\"captchaImg\":\"https://example.invalid/apiV3/captcha/fixture\"}}"));throw new AssertionError("foreign CAPTCHA accepted");}catch(DirectCloudApi.Failure expected){}
+ }
  static void run()throws Exception{
-  pandoraAuthChecks();
+  pandoraAuthChecks();starlineAuthChecks();
   DirectCloudModel.Vehicle star=DirectCloudModel.starline(new JSONObject("{\"device_id\":12,\"status\":1,\"functions\":[\"state\"],\"car_state\":{\"arm\":true,\"ign\":false},\"battery\":12.6}"),true);
   require("Close".equals(star.state.opt("central_lock"))&&"derived_from_guard".equals(star.state.opt("central_lock_source")));
   require(star.commands.contains("guard_off")&&!star.state.has("rpm")&&!star.state.has("engine_running"));
