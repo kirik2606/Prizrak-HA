@@ -389,3 +389,8 @@ assert "VehicleProfiles.current(prefs,vehicleProfile)" in auth and "VehicleProfi
 assert "VehicleProfiles.token(c)" in smswidget and "VehicleProfiles.current" in (java/"RakApiVehicle.java").read_text()
 assert "VehicleProfiles.current" in (java/"WidgetRefreshWork.java").read_text()
 assert "UpdatePolicy.candidate(version(c))" in updates
+
+# Pandora's Android login must require only the account credentials; no user-supplied token/client fields.
+assert 'api.pandoraLogin(user,pass);' in (java / 'ExternalSettings.java').read_text()
+assert 'JSONObject pandoraLogin(String username,String password)' in (java / 'DirectCloudApi.java').read_text()
+assert 'appId.setVisibility(star?View.VISIBLE:View.GONE)' in (java / 'ExternalSettings.java').read_text()
