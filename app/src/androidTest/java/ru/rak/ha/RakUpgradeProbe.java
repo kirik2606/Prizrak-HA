@@ -32,6 +32,17 @@ public final class RakUpgradeProbe extends Instrumentation {
     }
     private String previous(){return args.getString("previous","5.3.0-rc.10");}
     private boolean legacyStable(){return "5.2.4".equals(previous());}
+    private static final String ARCHIVED="77777777-7777-4777-8777-777777777777";
+    private static final String PANDORA="88888888-8888-4888-8888-888888888888";
+    private void checkArchivedProfiles(Context c,String stage){
+        if(legacyStable())return;
+        SharedPreferences p=SecureStorage.prefs(c);
+        require(VehicleProfiles.PRIMARY.equals(VehicleProfiles.active(p)),stage+": primary active");
+        require(VehicleProfiles.ids(p).contains(ARCHIVED),stage+": Tecel profile registered");
+        require(VehicleProfiles.ids(p).contains(PANDORA),stage+": Pandora profile registered");
+        require(p.contains(VehicleProfiles.prefix(ARCHIVED)+"tecel_cipher")&&p.contains(VehicleProfiles.prefix(ARCHIVED)+"tecel_iv"),stage+": archived Tecel encrypted envelope exists");
+        require(p.contains(VehicleProfiles.prefix(PANDORA)+"external_cipher")&&p.contains(VehicleProfiles.prefix(PANDORA)+"external_iv"),stage+": archived Pandora encrypted envelope exists");
+    }
     private void seed(Context c)throws Exception{
         require(previous().equals(AppUpdates.version(c)),"old version");
         SharedPreferences.Editor ed=SecureStorage.prefs(c).edit();
@@ -60,12 +71,14 @@ public final class RakUpgradeProbe extends Instrumentation {
         require(direct.putString("online_source","pandora").putString("direct_provider","pandora").putString("external_device","123").putString("cloud_device","123").commit(),"seed existing external credentials");
         require(VehicleProfiles.swap(SecureStorage.prefs(c),VehicleProfiles.PRIMARY,null,null),"restore primary before upgrade");
         }
+        checkArchivedProfiles(c,"after seed");
         require(c.getExternalFilesDir(null)!=null,"candidate directory");
         providers(c);
     }
     @SuppressWarnings("deprecation")
     private void validateCandidate(Context c)throws Exception{
         require(previous().equals(AppUpdates.version(c)),"old verifier");
+        checkArchivedProfiles(c,"before APK upgrade");
         File pushed=new File(c.getExternalFilesDir(null),"rak-candidate.apk");
         File folder=AppUpdates.folder(c);require(folder.isDirectory()||folder.mkdirs(),"private update directory");
         File apk=new File(folder,"upgrade-probe.apk");
@@ -82,7 +95,7 @@ public final class RakUpgradeProbe extends Instrumentation {
                 &&AppUpdates.code(candidate)==114&&AppUpdates.code(own)==(legacyStable()?102:113),"candidate identity/version");
         require(AppUpdates.signed(candidate)&&AppUpdates.signed(own),"both packages have the pinned current signer");
         if(AppUpdates.verified(c,apk,"5.3.0"))legacyVerifier="PASS";
-        else throw new AssertionError("5.3.0-rc.10 updater rejected signed candidate");
+        else throw new AssertionError(previous()+" updater rejected signed candidate");
         require(!AppUpdates.verified(c,apk,previous()),"wrong version rejected");
         File bad=new File(c.getCacheDir(),"invalid.apk");
         try(FileOutputStream out=new FileOutputStream(bad)){out.write(bytes("not an APK"));}
@@ -109,6 +122,7 @@ public final class RakUpgradeProbe extends Instrumentation {
         providers(c);
         String archived="77777777-7777-4777-7777-777777777777";
         if(!legacyStable()){
+        checkArchivedProfiles(c,"after APK upgrade");
         require(VehicleProfiles.swap(p,archived,null,null),"existing second profile survives upgrade");require("synthetic-existing-profile".equals(SecureStorage.readText(c,SecureStorage.Kind.TECEL))&&"123".equals(p.getString("cloud_device","")),"existing profile credentials preserved");require(VehicleProfiles.swap(p,VehicleProfiles.PRIMARY,null,null),"restore original after migration");
         String existingExternal="88888888-8888-4888-8888-888888888888";
         require(VehicleProfiles.swap(p,existingExternal,null,null),"existing Pandora survives upgrade");
@@ -173,7 +187,9 @@ public final class RakUpgradeProbe extends Instrumentation {
         require(VehicleProfiles.remove(deletion,next)&&!VehicleProfiles.current(deletion,token)&&VehicleProfiles.ids(deletion).size()==1&&VehicleProfiles.PRIMARY.equals(VehicleProfiles.active(deletion))&&!deletion.contains("number")&&!deletion.contains("metric_slot:profile:"+next+":zont:1:hero:0"),"last profile resets to empty primary");
         deletion.edit().clear().commit();
         require(p.getString("metric_slot:ha:"+RakApiVehicle.device(first)+":hero:0","").equals("rpm")&&new ServiceReminders(c,"vehicle:local:").read().stream().anyMatch(x->"Synthetic service".equals(x.name)),"primary local preferences preserved");
-        require(UpdatePolicy.candidate(AppUpdates.version(c))&&!UpdatePolicy.version(AppUpdates.version(c)),"RC updater stays manual");
+        require(UpdatePolicy.version(AppUpdates.version(c))&&!UpdatePolicy.candidate(AppUpdates.version(c)),"stable version is eligible for stable updater");
+        require(UpdatePolicy.compare("5.3.0","5.2.4")>0&&UpdatePolicy.compare("5.3.0-rc.10","5.2.4")==0,"stable upgrade is newer; RC remains excluded from numeric updater");
+        require(UpdatePolicy.candidate("5.3.0-rc.10")&&!UpdatePolicy.version("5.3.0-rc.10"),"RC updater stays manual");
     }
     @Override public void onStart(){
         Bundle result=new Bundle();
