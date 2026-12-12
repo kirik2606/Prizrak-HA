@@ -62,8 +62,8 @@ public final class RakUpgradeProbe extends Instrumentation {
         ServiceReminders.Item item=new ServiceReminders.Item();item.name="Synthetic service";item.date=LocalDate.of(2030,1,1);
         require(new ServiceReminders(c,"vehicle:local:").save(Collections.singletonList(item)),"seed service reminder");
         if(!legacyStable()){
-        String archived="77777777-7777-4777-8777-777777777777";require(VehicleProfiles.swap(SecureStorage.prefs(c),archived,"Existing car","tecel"),"seed existing second profile");SharedPreferences.Editor other=SecureStorage.prefs(c).edit();SecureStorage.write(c,other,SecureStorage.Kind.TECEL,bytes("synthetic-existing-profile"));require(other.putString("cloud_device","123").commit(),"seed archive");require(VehicleProfiles.swap(SecureStorage.prefs(c),VehicleProfiles.PRIMARY,null,null),"restore primary before upgrade");
-        String external="88888888-8888-4888-8888-888888888888";
+        String archived=ARCHIVED;require(VehicleProfiles.swap(SecureStorage.prefs(c),archived,"Existing car","tecel"),"seed existing second profile");SharedPreferences.Editor other=SecureStorage.prefs(c).edit();SecureStorage.write(c,other,SecureStorage.Kind.TECEL,bytes("synthetic-existing-profile"));require(other.putString("cloud_device","123").commit(),"seed archive");require(VehicleProfiles.swap(SecureStorage.prefs(c),VehicleProfiles.PRIMARY,null,null),"restore primary before upgrade");
+        String external=PANDORA;
         // Old RC1 cannot create external profiles directly; reproduce the former two-step HA -> provider setup.
         require(VehicleProfiles.swap(SecureStorage.prefs(c),external,"Existing Pandora","ha"),"seed existing Pandora profile");
         SharedPreferences.Editor direct=SecureStorage.prefs(c).edit();
@@ -120,11 +120,11 @@ public final class RakUpgradeProbe extends Instrumentation {
         require(!AppUpdates.auto(c)&&!AppUpdates.download(c),"update settings");
         require(new ServiceReminders(c,"vehicle:local:").read().stream().anyMatch(i->"Synthetic service".equals(i.name)),"service reminder");
         providers(c);
-        String archived="77777777-7777-4777-7777-777777777777";
+        String archived=ARCHIVED;
         if(!legacyStable()){
         checkArchivedProfiles(c,"after APK upgrade");
         require(VehicleProfiles.swap(p,archived,null,null),"existing second profile survives upgrade");require("synthetic-existing-profile".equals(SecureStorage.readText(c,SecureStorage.Kind.TECEL))&&"123".equals(p.getString("cloud_device","")),"existing profile credentials preserved");require(VehicleProfiles.swap(p,VehicleProfiles.PRIMARY,null,null),"restore original after migration");
-        String existingExternal="88888888-8888-4888-8888-888888888888";
+        String existingExternal=PANDORA;
         require(VehicleProfiles.swap(p,existingExternal,null,null),"existing Pandora survives upgrade");
         require("pandora".equals(OnlineSettings.source(p))&&OnlineSettings.saved(p)&&SecureStorage.readText(c,SecureStorage.Kind.EXTERNAL).contains("synthetic-existing-pandora"),"existing encrypted Pandora preserved");
         require(VehicleProfiles.swap(p,VehicleProfiles.PRIMARY,null,null),"restore primary after checking Pandora");
