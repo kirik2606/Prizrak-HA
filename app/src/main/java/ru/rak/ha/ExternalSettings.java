@@ -22,7 +22,7 @@ final class ExternalSettings {
   appId=field("Свой App ID",false);appSecret=field("Свой App Secret",true);contact=field("Контакт для API (X-ZONT-Client)",false);token=field("Собственный токен",true);
   boolean star="starline".equals(provider),zont="zont".equals(provider);
   appId.setVisibility(star?View.VISIBLE:View.GONE);appSecret.setVisibility(star?View.VISIBLE:View.GONE);contact.setVisibility(zont?View.VISIBLE:View.GONE);token.setVisibility(star?View.GONE:View.VISIBLE);
-  a.root.addView(a.text(star?"Требуются ключи своего приложения StarLine Open API. Подключение без App ID пока исследуется.":zont?"Укажите контакт и токен. Если токена нет, используется логин и пароль для его получения.":"Требуется собственный access token и логин/пароль Pandora. Автоматическое получение токена ещё не подтверждено.",13,MainActivity.MUTED));
+  a.root.addView(a.text(star?"Требуются ключи своего приложения StarLine Open API. В этом выпуске подключение без App ID не поддерживается.":zont?"Укажите контакт и токен. Если токена нет, используется логин и пароль для его получения.":"Требуется собственный access token и логин/пароль Pandora. Автоматическое получение токена ещё не подтверждено.",13,MainActivity.MUTED));
   submit=a.button("Проверить и выбрать автомобиль",true);a.root.addView(submit);submit.setOnClickListener(v->start());
   if(OnlineSettings.externalSaved(a.prefs)&&provider.equals(OnlineSettings.directProvider(a.prefs))){
    Button forget=a.button("Удалить подключение",false);a.root.addView(forget);forget.setOnClickListener(v->new UiDialog(a).setTitle("Удалить прямое подключение?").setNegativeButton("Отмена",null).setPositiveButton("Удалить",(d,k)->forget()).show());
