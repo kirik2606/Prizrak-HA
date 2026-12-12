@@ -49,6 +49,11 @@ final class RakPresentationProbe {
         require(b!=null&&b.isEnabled(),"new-vehicle choice: "+label);
         b.performClick();
     }
+    private static View findDescription(View view,String description){
+        if(description.contentEquals(view.getContentDescription()==null?"":view.getContentDescription()))return view;
+        if(view instanceof android.view.ViewGroup){android.view.ViewGroup group=(android.view.ViewGroup)view;for(int i=0;i<group.getChildCount();i++){View found=findDescription(group.getChildAt(i),description);if(found!=null)return found;}}
+        return null;
+    }
     private static void newVehicleChoices(MainActivity a)throws Exception {
         SharedPreferences p=a.prefs;String original=VehicleProfiles.active(p),before=VehicleProfiles.token(p),cipher=p.getString("rak_pair_cipher","");
         int count=VehicleProfiles.ids(p).size();
@@ -68,8 +73,23 @@ final class RakPresentationProbe {
             require(!OnlineSettings.saved(p)&&!RakApiProfiles.configured(p)&&!p.contains("external_cipher")&&!p.contains("tecel_cipher")&&!p.contains("rak_pair_cipher"),"new profile isolated");
             require(!VehicleProfiles.current(p,before)&&VehicleProfiles.ids(p).size()==count+i+1,"distinct profile");
         }
-        VehicleProfiles.switchTo(a,original,null,null);
+        // Remove the active profile using its trash button, then an archived one.
+        String removed=VehicleProfiles.active(p),removedLabel=VehicleProfiles.label(p,removed),oldToken=VehicleProfiles.token(p);
+        VehicleProfiles.manage(a);
+        View trash=findDescription(a.root,"Удалить автомобиль "+removedLabel);
+        require(trash!=null,"active trash present");trash.performClick();pressDialog(a,"Отмена");
+        require(VehicleProfiles.current(p,oldToken)&&VehicleProfiles.ids(p).contains(removed),"cancel preserves profile");
+        trash.performClick();pressDialog(a,"Удалить");
+        require(!VehicleProfiles.ids(p).contains(removed)&&!VehicleProfiles.current(p,oldToken),"active deletion and invalidation");
+        if(!original.equals(VehicleProfiles.active(p)))VehicleProfiles.switchTo(a,original,null,null);
         require(original.equals(VehicleProfiles.active(p))&&cipher.equals(p.getString("rak_pair_cipher",""))&&RakApiProfiles.configured(p),"original HA preserved");
+        a.cloud.pause();VehicleProfiles.manage(a);
+        for(String id:new java.util.ArrayList<>(VehicleProfiles.ids(p)))if(!id.equals(original)){
+            View archivedTrash=findDescription(a.root,"Удалить автомобиль "+VehicleProfiles.label(p,id));
+            require(archivedTrash!=null,"archived trash present");archivedTrash.performClick();pressDialog(a,"Удалить");
+            require(!VehicleProfiles.ids(p).contains(id)&&original.equals(VehicleProfiles.active(p))&&cipher.equals(p.getString("rak_pair_cipher","")),"archived deletion isolated");
+        }
+        require(VehicleProfiles.ids(p).size()==count,"created profiles removed");
     }
     void run(boolean restricted)throws Exception {
         // Pairing and legal acceptance have already been established by the synthetic harness.

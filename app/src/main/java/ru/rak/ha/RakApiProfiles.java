@@ -150,6 +150,25 @@ final class RakApiProfiles {
         // Local removal cannot revoke the server-side client. HA administrator controls revocation.
     }
 
+    static synchronized java.util.Set<String> profileAliases(Context context,String id) {
+        java.util.Set<String> result=new java.util.HashSet<>();
+        SharedPreferences p=SecureStorage.prefs(context);
+        String prefix=id.equals(VehicleProfiles.active(p))?"":VehicleProfiles.prefix(id);
+        for(SecureStorage.Kind kind:new SecureStorage.Kind[]{ACTIVE,PENDING}) {
+            try {
+                String cipher=p.getString(prefix+kind.cipher,""),iv=p.getString(prefix+kind.iv,"");
+                if(cipher.isEmpty()||iv.isEmpty())continue;
+                SecureStorage.policy(context,cipher);
+                byte[] raw=SecureStorage.decrypt(kind,cipher,iv);
+                try{result.add(RakApiIdentity.Profile.parse(new JSONObject(new String(raw,StandardCharsets.UTF_8))).alias);}
+                finally{Arrays.fill(raw,(byte)0);}
+            }catch(Exception ignored){/* Keep an unreadable key rather than guessing its alias. */}
+        }
+        return result;
+    }
+    static synchronized void removeUnusedAliases(Context context,java.util.Set<String> aliases) {
+        for(String alias:aliases)removeKeyIfUnused(context,alias);
+    }
     private static void removeKeyIfUnused(Context context, String alias) {
         try {
             RakApiIdentity.Profile active = read(context, ACTIVE), pending = read(context, PENDING);
