@@ -18,13 +18,13 @@ final class ProviderConfig {
  }
  static ProviderConfig parse(String json){try{return new ProviderConfig(new JSONObject(json));}catch(Exception ignored){return new ProviderConfig(new JSONObject());}}
  String value(String name){
+  if(!"ZONT_CLIENT_EMAIL".equals(name))return "";
   Object raw=values.opt(name);if(!(raw instanceof String))return "";
   String s=(String)raw;if(s.isEmpty()||s.length()>1024||!s.matches("[!-~]+"))return "";
   if("ZONT_CLIENT_EMAIL".equals(name)&&!s.matches("[^@\\s]+@[^@\\s]+\\.[^@\\s]+"))return "";
   return s;
  }
  boolean configured(String provider){
-  if("starline".equals(provider))return !value("STARLINE_APP_ID").isEmpty()&&!value("STARLINE_APP_SECRET").isEmpty();
   if("zont".equals(provider))return !value("ZONT_CLIENT_EMAIL").isEmpty();
   return true;
  }

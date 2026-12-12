@@ -394,11 +394,11 @@ assert "UpdatePolicy.candidate(version(c))" in updates
 assert 'api.pandoraLogin(user,pass);' in (java / 'ExternalSettings.java').read_text()
 assert 'JSONObject pandoraLogin(String username,String password)' in (java / 'DirectCloudApi.java').read_text()
 external_settings = (java / 'ExternalSettings.java').read_text()
-assert 'config.value("STARLINE_APP_ID")' in external_settings and 'config.value("STARLINE_APP_SECRET")' in external_settings
+assert 'api.starApplication(id,secret)' in external_settings and 'config.value("STARLINE_APP_ID")' not in external_settings and 'config.value("STARLINE_APP_SECRET")' not in external_settings
 assert 'api.zontToken(user,pass,config.value("ZONT_CLIENT_EMAIL"))' in external_settings
-assert 'field("Свой App' not in external_settings and 'field("Собственный токен"' not in external_settings
+assert 'field("Свой App ID",false)' in external_settings and 'field("Свой App Secret",true)' in external_settings and 'field("Собственный токен"' not in external_settings
 assert not (app / "src/release/assets/rak_provider_config.json").exists(), "Do not commit distribution configuration"
-assert 'secrets.STARLINE_APP_SECRET' in workflow and 'generate_provider_config.py' in workflow
+assert 'secrets.STARLINE_APP_SECRET' not in workflow and 'secrets.STARLINE_APP_ID' not in workflow and 'generate_provider_config.py' in workflow
 
 # Both source pickers must use the same validated catalog, and the real UI probe must exercise all new providers.
 assert 'OnlineSettings.connectionSources(true)' in vehicles and 'OnlineSettings.validSource(newSource)' in vehicles
