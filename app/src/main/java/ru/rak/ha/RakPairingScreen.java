@@ -105,7 +105,7 @@ final class RakPairingScreen {
     }
     void show(){
         MainActivity a=a();
-        a.base("cloud_settings","Home Assistant","RAK HA Integration 2.0.0 · HTTPS");
+        a.base("cloud_settings","Home Assistant","RAK HA Integration · HTTPS");
         a.settingsBack(()->OnlineSettings.show(a));
         rebuildOnResume=false;
         scanButton=null;qrPair=null;qrInput=null;qrStatus=null;qrProgress=null;
@@ -158,7 +158,7 @@ final class RakPairingScreen {
         if(configured){
             int manage=a.root.getChildCount();
             a.root.addView(a.text("Удаляет сопряжение на телефоне. Для отзыва серверного доступа удалите телефон также в HA.",13,MainActivity.MUTED));
-            Button forget=a.button("Удалить сопряжение",false);a.root.addView(forget);forget.setTextColor(MainActivity.WARN);
+            Button forget=a.destructive("Удалить сопряжение");a.root.addView(forget);forget.setTextColor(MainActivity.WARN);
             forget.setOnClickListener(v->new UiDialog(a).setTitle("Удалить сопряжение?").setMessage("Отзовите доступ этого устройства также в HA.").setNegativeButton("Отмена",null).setPositiveButton("Удалить",(d,k)->{
                 if(busy.get()||!OnlineSettings.canSwitch(a))return;c.pause();
                 work(forget,g->{if(current(g))RakApiProfiles.forgetActive(a);},()->{

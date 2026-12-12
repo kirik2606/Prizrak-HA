@@ -367,6 +367,31 @@
           "verification": "provider-contract reference; no live end-to-end claim"
         }
       ]
+    },
+    "5.3.0-rc.9": {
+      "version_code": 112,
+      "channel": "prerelease",
+      "integration": [
+        {
+          "version": "2.0.1",
+          "revision": "a37a468e91040d02d48f2a2a76bb7d8b20018e88"
+        }
+      ],
+      "android_api": [
+        "29",
+        "35",
+        "36",
+        "37.0"
+      ],
+      "previous_apk": "5.3.0-rc.8",
+      "backward_compatibility": "UI consolidation, display-only last known direct-provider sensors, speed age indication, required visual smoke; signed update from RC8. Exact Integration 2.0.1 retained.",
+      "rak_car": [
+        {
+          "version": "2.0.0-rc.2",
+          "revision": "6fb2188f812fea06f7712879b40bc6a7d8bb1b82",
+          "verification": "provider-contract reference; no live end-to-end claim"
+        }
+      ]
     }
   }
 }

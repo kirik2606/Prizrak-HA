@@ -67,6 +67,20 @@ final class RakPresentationProbe {
     private static View pickerTrash(MainActivity a,String id){
         View trash=findDescription(activeDialog(a).getWindow().getDecorView(),"Удалить автомобиль "+VehicleProfiles.label(a.prefs,id));require(trash!=null,"picker trash present");return trash;
     }
+    private static void lastKnownDirect(MainActivity a)throws Exception {
+        SharedPreferences p=a.prefs;String original=VehicleProfiles.active(p);a.cloud.pause();
+        String id=java.util.UUID.randomUUID().toString();require(VehicleProfiles.swap(p,id,"Synthetic cache","tecel"),"isolated cache profile");
+        CloudScreen c=new CloudScreen(a);c.selected="123";c.ready=true;c.devices.put("123",c.obj("id","123","name","Synthetic"));
+        c.tecelEntity("binary_sensor","123","guard");String key=c.tecelId("binary_sensor","123","guard");
+        c.tecelState("binary_sensor","123","guard","on","",java.time.Instant.now().toString());c.syncDisplay();
+        c.tecelState("binary_sensor","123","guard","unknown","",java.time.Instant.now().toString());c.syncDisplay();
+        require("on".equals(c.displayValue("binary_sensor","guard"))&&c.displayStale(key),"last guard shown as stale");
+        require(!"on".equals(c.stateOf("binary_sensor","guard")),"cached guard never live");
+        c.entities.clear();c.states.clear();c.syncDisplay();require("on".equals(c.displayValue("binary_sensor","guard")),"missing guard retained");
+        c.tecelEntity("binary_sensor","123","guard");c.tecelState("binary_sensor","123","guard","off","",java.time.Instant.now().toString());c.syncDisplay();require("off".equals(c.displayValue("binary_sensor","guard")),"new guard replaces cache");
+        require(CloudScreen.oldSpeed(c.obj("last_updated","2020-01-01T00:00:00Z"),System.currentTimeMillis()),"old speed is not fresh");
+        require(VehicleProfiles.remove(p,id)&&original.equals(VehicleProfiles.active(p)),"restore fixture profile");VehicleProfiles.clearProfileCaches(a,id);
+    }
     private static void newVehicleChoices(MainActivity a)throws Exception {
         SharedPreferences p=a.prefs;String original=VehicleProfiles.active(p),before=VehicleProfiles.token(p),cipher=p.getString("rak_pair_cipher","");
         int count=VehicleProfiles.ids(p).size();
@@ -306,7 +320,7 @@ final class RakPresentationProbe {
                 SharedPreferences cache=context.getSharedPreferences(VehicleWidgets.CACHE,0);
                 require(cache.getString("cmd_autolaunch_on","").isEmpty(),"widget command cleared on downgrade");
                 require(cache.getString("speed","").isEmpty(),"widget telemetry cleared on downgrade");
-                if(!restricted)newVehicleChoices(a);
+                if(!restricted){lastKnownDirect(a);newVehicleChoices(a);}
             });
         }finally{
             instrumentation.runOnMainSync(a::finish);

@@ -18,24 +18,25 @@ final class ExternalSettings {
   this.a=a;this.provider=provider;profile=VehicleProfiles.token(a.prefs);config=ProviderConfig.load(a);
   a.base("external_settings",OnlineSettings.label(provider),"Экспериментальное подключение");screen=a.root;a.settingsBack(()->OnlineSettings.show(a));
   a.root.addView(a.text("Неофициальный независимый клиент. Используйте только свою учётную запись и разрешённые ключи. Команды могут не выполняться; проверяйте состояние автомобиля. При успешном сохранении другое прямое подключение этого профиля будет заменено. HA и SMS не меняются.",14,MainActivity.WARN));
-  login=field("Логин",false);password=field("Пароль",true);
+  int from=a.root.getChildCount();login=field("Логин",false);password=field("Пароль",true);
   boolean star="starline".equals(provider),zont="zont".equals(provider);
   appId=star?field("Свой App ID",false):null;appSecret=star?field("Свой App Secret",true):null;
   a.root.addView(a.text(star?"Введите App ID и App Secret своего приложения StarLine Open API, а также логин и пароль той же учётной записи. При необходимости сервис запросит CAPTCHA или SMS-код.":zont?"Введите логин и пароль ZONT. Токен запрашивается автоматически.":"Введите логин и пароль Pandora. Токен получается автоматически через экспериментальное подключение, как в HA.",13,MainActivity.MUTED));
+  a.wrapCard(from,"Авторизация",R.drawable.ic_signal);
   if(!config.configured(provider))a.root.addView(a.text("В этой сборке отсутствуют данные приложения RAK для производителя. Установите настроенный предрелиз.",13,MainActivity.WARN));
   if(star){Button portal=a.button("Получить App ID и App Secret",false);a.root.addView(portal);portal.setOnClickListener(v->OnlineSettings.openPolicy(a,"https://my.starline.ru/developer"));Button docs=a.button("Документация StarLine Open API",false);a.root.addView(docs);docs.setOnClickListener(v->OnlineSettings.openPolicy(a,"https://developer.starline.ru/"));}
   submit=a.button("Проверить и выбрать автомобиль",true);a.root.addView(submit);submit.setEnabled(config.configured(provider));submit.setOnClickListener(v->start());
   progress=new ProgressBar(a,null,android.R.attr.progressBarStyleHorizontal);progress.setIndeterminate(true);progress.setIndeterminateTintList(android.content.res.ColorStateList.valueOf(MainActivity.ACCENT));progress.setVisibility(View.GONE);a.root.addView(progress,new LinearLayout.LayoutParams(-1,a.dp(4)));
   feedback=a.text("",14,MainActivity.MUTED);feedback.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);feedback.setVisibility(View.GONE);a.root.addView(feedback);
   if(OnlineSettings.externalSaved(a.prefs)&&provider.equals(OnlineSettings.directProvider(a.prefs))){
-   Button forget=a.button("Удалить подключение",false);a.root.addView(forget);forget.setOnClickListener(v->new UiDialog(a).setTitle("Удалить прямое подключение?").setNegativeButton("Отмена",null).setPositiveButton("Удалить",(d,k)->forget()).show());
+   Button forget=a.destructive("Удалить подключение");a.root.addView(forget);forget.setOnClickListener(v->new UiDialog(a).setTitle("Удалить прямое подключение?").setNegativeButton("Отмена",null).setPositiveButton("Удалить",(d,k)->forget()).show());
   }
  }
- EditText field(String hint,boolean secret){EditText e=new EditText(a);e.setSingleLine(true);e.setHint(hint);e.setInputType(InputType.TYPE_CLASS_TEXT|(secret?InputType.TYPE_TEXT_VARIATION_PASSWORD:InputType.TYPE_TEXT_VARIATION_NORMAL));e.setSaveEnabled(false);e.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);e.setImeOptions(android.view.inputmethod.EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING);a.styleField(e);a.root.addView(e);return e;}
+ EditText field(String hint,boolean secret){a.root.addView(a.text(hint,14,MainActivity.TEXT));if(secret){SecretField entry=SecretField.themed(a,"Введите "+hint,false);a.root.addView(entry);return entry.input;}EditText e=new EditText(a);e.setSingleLine(true);e.setHint(hint);e.setInputType(InputType.TYPE_CLASS_TEXT|(secret?InputType.TYPE_TEXT_VARIATION_PASSWORD:InputType.TYPE_TEXT_VARIATION_NORMAL));e.setSaveEnabled(false);e.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);e.setImeOptions(android.view.inputmethod.EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING);a.styleField(e);a.root.addView(e);return e;}
  boolean current(){return VehicleProfiles.allowed(a)&&VehicleProfiles.current(a.prefs,profile)&&"external_settings".equals(a.page)&&screen==a.root&&!a.isFinishing();}
  void clear(){if(api!=null){api.close();api=null;}pass="";user="";appToken="";challenges=0;}
- void waiting(String message){submit.setEnabled(false);progress.setVisibility(View.VISIBLE);feedback.setTextColor(MainActivity.MUTED);feedback.setText(message);feedback.setVisibility(View.VISIBLE);}
- void stopWaiting(String message,boolean error,boolean enable){progress.setVisibility(View.GONE);feedback.setTextColor(error?MainActivity.WARN:MainActivity.MUTED);feedback.setText(message);feedback.setVisibility(message.isEmpty()?View.GONE:View.VISIBLE);submit.setEnabled(enable&&config.configured(provider));}
+ void waiting(String message){submit.setText("Проверяем…");submit.setEnabled(false);progress.setVisibility(View.VISIBLE);feedback.setTextColor(MainActivity.MUTED);feedback.setText(message);feedback.setVisibility(View.VISIBLE);}
+ void stopWaiting(String message,boolean error,boolean enable){submit.setText("Проверить и выбрать автомобиль");progress.setVisibility(View.GONE);feedback.setTextColor(error?MainActivity.WARN:MainActivity.MUTED);feedback.setText(message);feedback.setVisibility(message.isEmpty()?View.GONE:View.VISIBLE);submit.setEnabled(enable&&config.configured(provider));}
  void stage(String message){a.runOnUiThread(()->{if(current())waiting(message);});}
  static boolean validKey(String value){return value!=null&&!value.isEmpty()&&value.length()<=1024&&value.matches("[!-~]+");}
  void start(){if(!current()||!OnlineSettings.canSwitch(a)||!config.configured(provider)||!busy.compareAndSet(false,true))return;

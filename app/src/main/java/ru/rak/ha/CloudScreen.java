@@ -109,7 +109,7 @@ final class CloudScreen {
   if(rakLive!=null)rakLive.refresh();}
 
 
- final Runnable networkWatch=new Runnable(){public void run(){if(!active)return;checkRoute();if(OnlineSettings.direct(p)&&ready){String next=tecelFreshnessSignature();if(!next.equals(freshnessSignature)){freshnessSignature=next;queue();}}ui.postDelayed(this,3000);}};
+ final Runnable networkWatch=new Runnable(){public void run(){if(!active)return;checkRoute();if(ready){String next=OnlineSettings.direct(p)?tecelFreshnessSignature():"ha";JSONObject speed=slotEntity("speed");if(speed!=null)next+=":"+displayStale(speed.optString("entity_id"));if(!next.equals(freshnessSignature)){freshnessSignature=next;queue();}}ui.postDelayed(this,3000);}};
  static final String[] KEYS={"guard_on","guard_off","autolaunch_on","autolaunch_off"}, LABELS={"Закрыть","Открыть","Автозапуск / продлить","Остановить автозапуск"};
  CloudScreen(MainActivity activity){a=activity;p=a.prefs;selected=p.getString("cloud_device","");}
  android.widget.ProgressBar connectionProgress;
@@ -369,9 +369,11 @@ final class CloudScreen {
  final DashboardSnapshot snapshot=new DashboardSnapshot();
  void syncDisplay(){snapshot.sync(this);}
  boolean hasDisplayCache(){snapshot.load(this);return !snapshot.values.isEmpty();}
- Collection<JSONObject> displayEntities(){snapshot.load(this);return ready||a.demo()?entities.values():snapshot.entities.isEmpty()?entities.values():snapshot.entities.values();}
- JSONObject displayState(String id){JSONObject s=states.get(id);if(ready&&!a.demo()&&!OnlineSettings.direct(p))return RakApiVehicle.displayProjection(s);if((ready||a.demo())&&s!=null)return s;snapshot.load(this);JSONObject saved=snapshot.values.get(id);return saved!=null?saved:s;}
- boolean displayStale(String id){JSONObject s=states.get(id);if(metricStale()||s==null||"stale".equals(s.optString("quality"))||!valid(s.optString("state","")))return true;if(!a.demo()&&OnlineSettings.direct(p)){JSONObject e=entities.get(id);String[] m=e==null?null:metric(e);if(e!=null&&RakSensorCatalog.extra(id))return !fieldFresh(e.optString("catalog_key"));if(m!=null)return !fieldFresh(m[0]);}return false;}
+ Collection<JSONObject> displayEntities(){snapshot.load(this);if(a.demo()||ready&&!OnlineSettings.direct(p))return entities.values();if(ready&&!devices.containsKey(selected))return entities.values();LinkedHashMap<String,JSONObject> shown=new LinkedHashMap<>(snapshot.entities);shown.putAll(entities);return shown.values();}
+ JSONObject displayState(String id){JSONObject s=states.get(id);if(ready&&!a.demo()&&!OnlineSettings.direct(p))return RakApiVehicle.displayProjection(s);if(a.demo())return s;if(ready&&OnlineSettings.direct(p)&&!devices.containsKey(selected))return s;snapshot.load(this);JSONObject saved=snapshot.values.get(id);if(ready&&s!=null&&valid(s.optString("state",""))){if(pandoraSpeed(id)&&saved!=null)return saved;return s;}return saved!=null?saved:s;}
+ boolean pandoraSpeed(String id){return !a.demo()&&"pandora".equals(OnlineSettings.source(p))&&id.equals(tecelId("sensor",selected,"speed"));}
+ static boolean oldSpeed(JSONObject s,long now){if(s==null)return false;try{return now-java.time.Instant.parse(s.optString("last_updated")).toEpochMilli()>120000;}catch(Exception invalid){return false;}}
+ boolean displayStale(String id){JSONObject s=states.get(id);if(!a.demo()&&(pandoraSpeed(id)||!OnlineSettings.direct(p)&&id.equals(RakApiVehicle.id("speed")))&&oldSpeed(displayState(id),System.currentTimeMillis()))return true;if(metricStale()||s==null||"stale".equals(s.optString("quality"))||!valid(s.optString("state","")))return true;if(!a.demo()&&OnlineSettings.direct(p)){JSONObject e=entities.get(id);String[] m=e==null?null:metric(e);if(e!=null&&RakSensorCatalog.extra(id))return !fieldFresh(e.optString("catalog_key"));if(m!=null)return !fieldFresh(m[0]);}return false;}
  String displayValue(String domain,String key){String found=null;for(JSONObject e:displayEntities()){String[] m=metric(e);if(belongs(e)&&m!=null&&domain.equals(m[3])&&key.equals(m[0])){if(found!=null)return "";JSONObject s=displayState(e.optString("entity_id"));if(s!=null)found=s.optString("state","");}}return found==null?"":found;}
  String metricScope(){return (a.demo()?"":VehicleProfiles.scope(p))+(a.demo()?"demo":OnlineSettings.source(p))+":"+selected+":";}
  // Read-only visibility preference scoped to the paired vehicle. Never used by stateOf, commands, map or widgets.
@@ -395,7 +397,7 @@ final class CloudScreen {
    for(String key:RakApiVehicle.LOCATION)ids.add(RakApiVehicle.id(key));
    ArrayList<String> extraIds=new ArrayList<>();for(JSONObject e:entities.values())if(belongs(e)&&RakSensorCatalog.extra(e.optString("entity_id")))extraIds.add(e.optString("entity_id"));Collections.sort(extraIds);ids.addAll(extraIds);
   }else{for(JSONObject e:displayEntities())if(dashboardSensor(e))ids.add(e.optString("entity_id"));Collections.sort(ids);}
-  boolean[] checked=new boolean[ids.size()+1];labels.add("Скрывать датчики без текущих показаний");checked[0]=p.getBoolean(pref+":hide_missing",false);
+  boolean[] checked=new boolean[ids.size()+1];labels.add("Скрывать датчики без известных показаний");checked[0]=p.getBoolean(pref+":hide_missing",false);
   for(int i=0;i<ids.size();i++){String id=ids.get(i);boolean extra=RakSensorCatalog.extra(id);JSONObject e=entities.get(id);
    if(e==null)e=snapshot.entities.get(id);
    String key=rakPresentation()&&!extra?RakApiVehicle.field(id):id;String[] spec=extra?null:rakPresentation()?metricSpec(key):e==null?null:metric(e);

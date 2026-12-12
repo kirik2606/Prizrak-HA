@@ -287,7 +287,7 @@ for job, end in (("build", "safety-and-lint"), ("android-api-v2", "signed-upgrad
 assert "needs: [release-needed, safety-and-lint]" in workflow
 
 # Full release gates are mandatory; no skipped-job workaround or cross-run APK reuse.
-assert "needs: [release-needed, history-secrets, safety-and-lint, dependency-review, android-api-v2, signed-upgrade]" in workflow
+assert "needs: [release-needed, history-secrets, safety-and-lint, dependency-review, android-api-v2, signed-upgrade, visual-smoke]" in workflow
 assert "needs: [release-needed, safety-and-lint, history-secrets]" in workflow
 assert "needs.release-needed.outputs.publish == 'true' || needs.release-needed.outputs.scope == 'full'" in workflow
 assert "python3 tests/test_ci_scope.py" in workflow

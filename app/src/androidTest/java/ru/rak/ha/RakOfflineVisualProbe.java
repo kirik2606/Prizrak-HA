@@ -72,6 +72,7 @@ final class RakOfflineVisualProbe {
             ui("settings",()->{
                 a.settings();
                 require("settings".equals(a.page)&&a.root.getChildCount()>0);
+                require(a.hasInternalBack());
             });
             instrumentation.waitForIdleSync();
             ui(()->safeFrame(a));

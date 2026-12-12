@@ -24,19 +24,25 @@ final class DashboardSnapshot {
    for(int i=0;i<rows.length();i++){JSONObject row=rows.getJSONObject(i),e=row.getJSONObject("entity"),s=row.optJSONObject("state");String id=e.optString("entity_id");if(!id.isEmpty()&&!RakSensorCatalog.extra(id)&&c.dashboardSensor(e)){entities.put(id,e);if(s!=null&&!id.equals(RakApiVehicle.id("serial_no"))&&c.valid(s.optString("state","")))values.put(id,s);}}
   }catch(Exception ignored){entities.clear();values.clear();name="";time=0;serialized="";}
  }
+ static boolean retainDirect(CloudScreen c,JSONObject e){String id=e.optString("entity_id");return !RakSensorCatalog.extra(id)&&c.belongs(e)&&!id.equals(c.tecelId("sensor",c.selected,"serial_no"));}
  void sync(CloudScreen c){
   load(c);if(scope.isEmpty()||!c.ready)return;
-  // A ready registry is complete; only its user-visible members can survive.
+  // HA registry is permission-bound; direct provider snapshots can omit previously observed sensors.
   LinkedHashMap<String,JSONObject> next=new LinkedHashMap<>();
-  try{for(JSONObject e:c.entities.values())if(c.dashboardSensor(e)){
+  try{boolean direct=OnlineSettings.direct(c.p);if(direct&&c.devices.containsKey(c.selected))for(JSONObject e:entities.values())if(c.dashboardSensor(e)&&retainDirect(c,e))next.put(e.optString("entity_id"),e);
+  for(JSONObject e:c.entities.values())if(c.dashboardSensor(e)){
    String id=e.optString("entity_id");if(RakSensorCatalog.extra(id))continue;JSONObject clean=c.obj("entity_id",id,"device_id",e.optString("device_id"),"unique_id",e.optString("unique_id"),"platform",e.optString("platform"),"name",e.optString("name",""),"original_name",e.optString("original_name",""));next.put(id,clean);
    JSONObject s=c.states.get(id);if("rak_v1".equals(e.optString("platform")))s=RakApiVehicle.displayProjection(s);
    // Only the server-authorized display projection may retain last-known values; no fallback for missing fields.
    if("rak_v1".equals(e.optString("platform"))&&(id.equals(RakApiVehicle.id("serial_no"))||s==null||!c.valid(s.optString("state","")))){values.remove(id);continue;}
-   if(s!=null&&!c.valid(s.optString("state",""))){values.remove(id);continue;}
+   if(s!=null&&!c.valid(s.optString("state",""))){if(!direct||!retainDirect(c,e))values.remove(id);continue;}
    if(s==null)continue;
+   if(direct&&!retainDirect(c,e)){values.remove(id);continue;}
    JSONObject at=s.optJSONObject("attributes");JSONObject attr=c.obj("unit_of_measurement",at==null?"":at.optString("unit_of_measurement",""),"friendly_name",at==null?"":at.optString("friendly_name",""));
-   values.put(id,c.obj("entity_id",id,"state",s.optString("state"),"last_updated",s.optString("last_updated",""),"attributes",attr));
+   JSONObject previous=values.get(id);String observed=s.optString("last_updated","");
+   // Repeated Pandora snapshots do not establish a new speed measurement.
+   if(direct&&"pandora".equals(OnlineSettings.source(c.p))&&id.equals(c.tecelId("sensor",c.selected,"speed"))&&previous!=null&&s.optString("state").equals(previous.optString("state")))observed=previous.optString("last_updated",observed);
+   values.put(id,c.obj("entity_id",id,"state",s.optString("state"),"last_updated",observed,"attributes",attr));
   }
   entities.clear();entities.putAll(next);values.keySet().retainAll(next.keySet());name=c.display(c.selected);if(c.last>0&&!values.isEmpty())time=c.last;
   JSONArray rows=new JSONArray();for(Map.Entry<String,JSONObject> entry:entities.entrySet()){JSONObject row=c.obj("entity",entry.getValue());JSONObject state=values.get(entry.getKey());if(state!=null)row.put("state",state);rows.put(row);}
