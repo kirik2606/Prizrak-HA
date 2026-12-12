@@ -35,6 +35,42 @@ final class RakPresentationProbe {
         });
         if(error.get()!=null)throw new AssertionError("Presentation assertion",error.get());
     }
+    private static android.widget.Button findButton(View view,String text){
+        if(view instanceof android.widget.Button&&text.contentEquals(((android.widget.Button)view).getText()))return (android.widget.Button)view;
+        if(view instanceof android.view.ViewGroup){android.view.ViewGroup group=(android.view.ViewGroup)view;for(int i=0;i<group.getChildCount();i++){android.widget.Button found=findButton(group.getChildAt(i),text);if(found!=null)return found;}}
+        return null;
+    }
+    private static android.app.Dialog activeDialog(MainActivity a){
+        for(android.app.Dialog d:a.dialogs)if(d.isShowing())return d;
+        throw new AssertionError("Missing new-vehicle dialog");
+    }
+    private static void pressDialog(MainActivity a,String label){
+        android.widget.Button b=findButton(activeDialog(a).getWindow().getDecorView(),label);
+        require(b!=null&&b.isEnabled(),"new-vehicle choice: "+label);
+        b.performClick();
+    }
+    private static void newVehicleChoices(MainActivity a)throws Exception {
+        SharedPreferences p=a.prefs;String original=VehicleProfiles.active(p),before=VehicleProfiles.token(p),cipher=p.getString("rak_pair_cipher","");
+        int count=VehicleProfiles.ids(p).size();
+        a.cloud.pause();a.dismissBanner();
+        String[] providers={"pandora","starline","zont"};
+        String[] names={"Pandora","StarLine","ZONT"};
+        for(int i=0;i<providers.length;i++){
+            // Exercise the real two-dialog flow with no sign-in or cloud requests.
+            VehicleProfiles.add(a);
+            pressDialog(a,"Далее");
+            View dialog=activeDialog(a).getWindow().getDecorView();
+            for(String label:new String[]{"Home Assistant","Tecel · экспериментально","Pandora · экспериментально","StarLine · экспериментально","ZONT · экспериментально"})
+                require(findButton(dialog,label)!=null,"visible new-vehicle row "+label);
+            pressDialog(a,names[i]+" · экспериментально");
+            require("external_settings".equals(a.page),"provider settings opened: "+providers[i]);
+            require(providers[i].equals(OnlineSettings.source(p))&&providers[i].equals(OnlineSettings.directProvider(p)),"provider bound to new profile");
+            require(!OnlineSettings.saved(p)&&!RakApiProfiles.configured(p)&&!p.contains("external_cipher")&&!p.contains("tecel_cipher")&&!p.contains("rak_pair_cipher"),"new profile isolated");
+            require(!VehicleProfiles.current(p,before)&&VehicleProfiles.ids(p).size()==count+i+1,"distinct profile");
+        }
+        VehicleProfiles.switchTo(a,original,null,null);
+        require(original.equals(VehicleProfiles.active(p))&&cipher.equals(p.getString("rak_pair_cipher",""))&&RakApiProfiles.configured(p),"original HA preserved");
+    }
     void run(boolean restricted)throws Exception {
         // Pairing and legal acceptance have already been established by the synthetic harness.
         require(RakApiProfiles.configured(SecureStorage.prefs(context)),"paired");
@@ -225,6 +261,7 @@ final class RakPresentationProbe {
                 SharedPreferences cache=context.getSharedPreferences(VehicleWidgets.CACHE,0);
                 require(cache.getString("cmd_autolaunch_on","").isEmpty(),"widget command cleared on downgrade");
                 require(cache.getString("speed","").isEmpty(),"widget telemetry cleared on downgrade");
+                if(!restricted)newVehicleChoices(a);
             });
         }finally{
             instrumentation.runOnMainSync(a::finish);

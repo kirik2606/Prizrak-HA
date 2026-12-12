@@ -25,7 +25,7 @@ final class VehicleProfiles {
  static ArrayList<String> ids(SharedPreferences p){TreeSet<String> list=new TreeSet<>(p.getStringSet(IDS,Collections.emptySet()));list.add(PRIMARY);list.add(active(p));list.removeIf(id->!validId(id));ArrayList<String> result=new ArrayList<>(list);result.remove(PRIMARY);result.add(0,PRIMARY);return result;}
  static String key(SharedPreferences p,String id,String name){return active(p).equals(id)?name:prefix(id)+name;}
  static String source(SharedPreferences p,String id){return p.getString(key(p,id,"online_source"),"ha");}
- static String label(SharedPreferences p,String id){String name=p.getString(key(p,id,TITLE),"");if(name.isEmpty())name=p.getString(key(p,id,"tecel".equals(source(p,id))?"tecel_name":"cloud_name"),"");return name.isEmpty()?(PRIMARY.equals(id)?"Автомобиль 1":"Автомобиль"):name;}
+ static String label(SharedPreferences p,String id){String name=p.getString(key(p,id,TITLE),"");if(name.isEmpty()){String source=source(p,id);name=p.getString(key(p,id,OnlineSettings.external(source)?"external_name":"tecel".equals(source)?"tecel_name":"cloud_name"),"");}return name.isEmpty()?(PRIMARY.equals(id)?"Автомобиль 1":"Автомобиль"):name;}
  static String scope(SharedPreferences p){String id=active(p);return PRIMARY.equals(id)?"":"profile:"+id+":";}
  static List<String> credentialPrefixes(SharedPreferences p){ArrayList<String> out=new ArrayList<>();out.add("");for(String id:ids(p))if(!id.equals(active(p)))out.add(prefix(id));return out;}
  static boolean anyCredential(SharedPreferences p,SecureStorage.Kind k){for(String pre:credentialPrefixes(p))if(p.contains(pre+k.cipher)||p.contains(pre+k.iv))return true;return false;}
@@ -35,10 +35,10 @@ final class VehicleProfiles {
  /** Single commit; no plaintext is read or copied. Existing primary profile stays backward compatible. */
  static boolean swap(SharedPreferences p,String target,String newName,String newSource){
   String old=active(p);ArrayList<String> known=ids(p);boolean create=newName!=null;
-  if(!validId(target)||target.equals(old)||create&&(known.contains(target)||known.size()>=LIMIT||newName.trim().isEmpty()||!Arrays.asList("ha","tecel").contains(newSource))||!create&&!known.contains(target))return false;
+  if(!validId(target)||target.equals(old)||create&&(known.contains(target)||known.size()>=LIMIT||newName.trim().isEmpty()||!OnlineSettings.validSource(newSource))||!create&&!known.contains(target))return false;
   Map<String,?> all=p.getAll();SharedPreferences.Editor ed=p.edit();
   for(String k:KEYS){put(ed,prefix(old)+k,all.get(k));put(ed,k,create?null:all.get(prefix(target)+k));ed.remove(prefix(target)+k);}
-  if(create){known.add(target);ed.putString(TITLE,newName.trim()).putString("online_source",newSource);}
+  if(create){known.add(target);ed.putString(TITLE,newName.trim()).putString("online_source",newSource);if(!"ha".equals(newSource))ed.putString("direct_provider",newSource);}
   return ed.putStringSet(IDS,new HashSet<>(known)).putString(ACTIVE,target).putLong(EPOCH,p.getLong(EPOCH,0)+1).putBoolean("onboarding_seen",true).commit();
  }
  static boolean allowed(MainActivity a){return a.resumed&&a.gate!=null&&!a.gate.locked&&!a.demo()&&LegalScreen.accepted(a.prefs);}
@@ -60,7 +60,7 @@ final class VehicleProfiles {
   String before=token(a.prefs);EditText name=new EditText(a);name.setSingleLine(true);name.setHint("Название автомобиля");name.setText("Автомобиль "+(ids(a.prefs).size()+1));a.styleField(name);LinearLayout form=a.vertical();form.addView(name);
   new UiDialog(a).setTitle("Новый автомобиль").setView(form).setNegativeButton("Отмена",null).setPositiveButton("Далее",(d,k)->{
    if(!allowed(a)||!current(a.prefs,before))return;String n=name.getText().toString().trim();if(n.isEmpty()||n.length()>80){a.notice("Введите название до 80 символов");return;}
-   new UiDialog(a).setTitle("Способ подключения").setItems(new String[]{"Home Assistant","Tecel"},(dd,i)->{if(!allowed(a)||!current(a.prefs,before))return;Runnable create=()->{if(allowed(a)&&current(a.prefs,before))switchTo(a,UUID.randomUUID().toString(),n,i==0?"ha":"tecel");};if(i==1)OnlineSettings.confirmTecel(a,create);else create.run();}).setNegativeButton("Отмена",null).show();
+   String[] sources=OnlineSettings.connectionSources(true);new UiDialog(a).setTitle("Способ подключения").setItems(OnlineSettings.connectionLabels(sources),(dd,i)->{if(!allowed(a)||!current(a.prefs,before)||i<0||i>=sources.length)return;String source=sources[i];Runnable create=()->{if(allowed(a)&&current(a.prefs,before))switchTo(a,UUID.randomUUID().toString(),n,source);};if("tecel".equals(source))OnlineSettings.confirmTecel(a,create);else create.run();}).setNegativeButton("Отмена",null).show();
   }).show();
  }
  static void switchTo(MainActivity a,String target,String name,String source){

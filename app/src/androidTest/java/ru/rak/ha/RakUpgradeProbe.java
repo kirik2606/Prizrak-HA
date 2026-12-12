@@ -31,7 +31,7 @@ public final class RakUpgradeProbe extends Instrumentation {
         return new RakApiIdentity.Profile(SERVER,RakApiWire.b64(der),"https://127.0.0.1:49152","https://ha.example.org",CLIENT,ALIAS);
     }
     private void seed(Context c)throws Exception{
-        require("5.2.5-rc.1".equals(AppUpdates.version(c)),"old version");
+        require("5.3.0-rc.1".equals(AppUpdates.version(c)),"old version");
         SharedPreferences.Editor ed=SecureStorage.prefs(c).edit();
         for(SecureStorage.Kind k:new SecureStorage.Kind[]{SecureStorage.Kind.HA,SecureStorage.Kind.TECEL,SecureStorage.Kind.SMS})
             SecureStorage.write(c,ed,k,bytes(sample(k)));
@@ -49,12 +49,19 @@ public final class RakUpgradeProbe extends Instrumentation {
         ServiceReminders.Item item=new ServiceReminders.Item();item.name="Synthetic service";item.date=LocalDate.of(2030,1,1);
         require(new ServiceReminders(c,"vehicle:local:").save(Collections.singletonList(item)),"seed service reminder");
         String archived="77777777-7777-4777-8777-777777777777";require(VehicleProfiles.swap(SecureStorage.prefs(c),archived,"Existing car","tecel"),"seed existing second profile");SharedPreferences.Editor other=SecureStorage.prefs(c).edit();SecureStorage.write(c,other,SecureStorage.Kind.TECEL,bytes("synthetic-existing-profile"));require(other.putString("cloud_device","123").commit(),"seed archive");require(VehicleProfiles.swap(SecureStorage.prefs(c),VehicleProfiles.PRIMARY,null,null),"restore primary before upgrade");
+        String external="88888888-8888-4888-8888-888888888888";
+        // Old RC1 cannot create external profiles directly; reproduce the former two-step HA -> provider setup.
+        require(VehicleProfiles.swap(SecureStorage.prefs(c),external,"Existing Pandora","ha"),"seed existing Pandora profile");
+        SharedPreferences.Editor direct=SecureStorage.prefs(c).edit();
+        SecureStorage.write(c,direct,SecureStorage.Kind.EXTERNAL,bytes("{\"provider\":\"pandora\",\"account\":\"1\",\"token\":\"synthetic-existing-pandora\"}"));
+        require(direct.putString("online_source","pandora").putString("direct_provider","pandora").putString("external_device","123").putString("cloud_device","123").commit(),"seed existing external credentials");
+        require(VehicleProfiles.swap(SecureStorage.prefs(c),VehicleProfiles.PRIMARY,null,null),"restore primary before upgrade");
         require(c.getExternalFilesDir(null)!=null,"candidate directory");
         providers(c);
     }
     @SuppressWarnings("deprecation")
     private void validateCandidate(Context c)throws Exception{
-        require("5.2.5-rc.1".equals(AppUpdates.version(c)),"old verifier");
+        require("5.3.0-rc.1".equals(AppUpdates.version(c)),"old verifier");
         File pushed=new File(c.getExternalFilesDir(null),"rak-candidate.apk");
         File folder=AppUpdates.folder(c);require(folder.isDirectory()||folder.mkdirs(),"private update directory");
         File apk=new File(folder,"upgrade-probe.apk");
@@ -67,19 +74,19 @@ public final class RakUpgradeProbe extends Instrumentation {
         int flags=android.content.pm.PackageManager.GET_SIGNING_CERTIFICATES;
         android.content.pm.PackageInfo own=pm.getPackageInfo(c.getPackageName(),flags);
         android.content.pm.PackageInfo candidate=pm.getPackageArchiveInfo(apk.getAbsolutePath(),flags|android.content.pm.PackageManager.GET_SIGNATURES);
-        require(candidate!=null&&c.getPackageName().equals(candidate.packageName)&&"5.3.0-rc.1".equals(candidate.versionName)
-                &&AppUpdates.code(candidate)==104&&AppUpdates.code(own)==103,"candidate identity/version");
+        require(candidate!=null&&c.getPackageName().equals(candidate.packageName)&&"5.3.0-rc.2".equals(candidate.versionName)
+                &&AppUpdates.code(candidate)==105&&AppUpdates.code(own)==104,"candidate identity/version");
         require(AppUpdates.signed(candidate)&&AppUpdates.signed(own),"both packages have the pinned current signer");
-        if(AppUpdates.verified(c,apk,"5.3.0-rc.1"))legacyVerifier="PASS";
-        else throw new AssertionError("5.2.5-rc.1 updater rejected signed candidate");
-        require(!AppUpdates.verified(c,apk,"5.2.5-rc.1"),"wrong version rejected");
+        if(AppUpdates.verified(c,apk,"5.3.0-rc.2"))legacyVerifier="PASS";
+        else throw new AssertionError("5.3.0-rc.1 updater rejected signed candidate");
+        require(!AppUpdates.verified(c,apk,"5.3.0-rc.1"),"wrong version rejected");
         File bad=new File(c.getCacheDir(),"invalid.apk");
         try(FileOutputStream out=new FileOutputStream(bad)){out.write(bytes("not an APK"));}
-        require(!AppUpdates.verified(c,bad,"5.3.0-rc.1"),"invalid APK rejected");
+        require(!AppUpdates.verified(c,bad,"5.3.0-rc.2"),"invalid APK rejected");
         bad.delete();
     }
     private void after(Context c)throws Exception{
-        require("5.3.0-rc.1".equals(AppUpdates.version(c)),"upgraded version");
+        require("5.3.0-rc.2".equals(AppUpdates.version(c)),"upgraded version");
         for(SecureStorage.Kind k:new SecureStorage.Kind[]{SecureStorage.Kind.HA,SecureStorage.Kind.TECEL,SecureStorage.Kind.SMS})
             require(sample(k).equals(SecureStorage.readText(c,k)),"preserved encrypted "+k.name());
         SharedPreferences p=SecureStorage.prefs(c);
@@ -96,11 +103,15 @@ public final class RakUpgradeProbe extends Instrumentation {
         require(new ServiceReminders(c,"vehicle:local:").read().stream().anyMatch(i->"Synthetic service".equals(i.name)),"service reminder");
         providers(c);
         String archived="77777777-7777-4777-8777-777777777777";require(VehicleProfiles.swap(p,archived,null,null),"existing second profile survives upgrade");require("synthetic-existing-profile".equals(SecureStorage.readText(c,SecureStorage.Kind.TECEL))&&"123".equals(p.getString("cloud_device","")),"existing profile credentials preserved");require(VehicleProfiles.swap(p,VehicleProfiles.PRIMARY,null,null),"restore original after migration");
+        String existingExternal="88888888-8888-4888-8888-888888888888";
+        require(VehicleProfiles.swap(p,existingExternal,null,null),"existing Pandora survives upgrade");
+        require("pandora".equals(OnlineSettings.source(p))&&OnlineSettings.saved(p)&&SecureStorage.readText(c,SecureStorage.Kind.EXTERNAL).contains("synthetic-existing-pandora"),"existing encrypted Pandora preserved");
+        require(VehicleProfiles.swap(p,VehicleProfiles.PRIMARY,null,null),"restore primary after checking Pandora");
         exerciseProfiles(c,paired);
         require(VehicleProfiles.swap(p,archived,null,null),"select archived car for provider isolation");SharedPreferences.Editor ed=p.edit();SecureStorage.write(c,ed,SecureStorage.Kind.EXTERNAL,bytes("{\"provider\":\"zont\",\"token\":\"synthetic-fixture\"}"));require(ed.putString("direct_provider","zont").putString("online_source","zont").putString("external_device","123").putString("cloud_device","123").remove("tecel_cipher").remove("tecel_iv").commit(),"store new provider");require(OnlineSettings.external(p)&&OnlineSettings.saved(p),"external selected");require(VehicleProfiles.swap(p,VehicleProfiles.PRIMARY,null,null)&&!p.contains("external_cipher"),"external credential isolated from primary");require(VehicleProfiles.swap(p,archived,null,null)&&SecureStorage.readText(c,SecureStorage.Kind.EXTERNAL).contains("synthetic-fixture"),"external archive preserved");require(VehicleProfiles.swap(p,VehicleProfiles.PRIMARY,null,null),"restore primary");
         File apk=new File(AppUpdates.folder(c),"upgrade-probe.apk");
         require(apk.isFile()&&AppUpdates.signed(AppUpdates.archiveInfo(c,apk)),"new archive parser verifies pinned signer");
-        require(!AppUpdates.verified(c,apk,"5.3.0-rc.1"),"same version rejected");
+        require(!AppUpdates.verified(c,apk,"5.3.0-rc.2"),"same version rejected");
         apk.delete();new File(c.getExternalFilesDir(null),"rak-candidate.apk").delete();
     }
     /** Isolated emulator: no connections, no command dispatch, real encrypted envelopes and signing keys. */

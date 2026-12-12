@@ -394,3 +394,9 @@ assert "UpdatePolicy.candidate(version(c))" in updates
 assert 'api.pandoraLogin(user,pass);' in (java / 'ExternalSettings.java').read_text()
 assert 'JSONObject pandoraLogin(String username,String password)' in (java / 'DirectCloudApi.java').read_text()
 assert 'appId.setVisibility(star?View.VISIBLE:View.GONE)' in (java / 'ExternalSettings.java').read_text()
+
+# Both source pickers must use the same validated catalog, and the real UI probe must exercise all new providers.
+assert 'OnlineSettings.connectionSources(true)' in vehicles and 'OnlineSettings.validSource(newSource)' in vehicles
+assert 'OnlineSettings.connectionLabels(sources)' in vehicles
+assert 'ed.putString("direct_provider",newSource)' in vehicles
+assert 'connectionSources(false)' in (java/'OnlineSettings.java').read_text()
