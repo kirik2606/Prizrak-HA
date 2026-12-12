@@ -8,10 +8,10 @@ RAK — Remote Access Key (ключ удалённого доступа). HA —
 
 Без рекламы, подписок и платных функций.
 
-В экспериментальном предрелизе 5.3.0-rc.2: Настройки → Автомобили → Добавить автомобиль позволяет сразу выбрать Home Assistant, Tecel, Pandora, StarLine или ZONT. Для каждого автомобиля сохраняются отдельные настройки; все прямые подключения экспериментальны. См. [заметки выпуска](docs/RELEASE_5.3.0-rc.2.md).
+В версии 5.3.0: Настройки → Автомобили → Добавить автомобиль позволяет сразу выбрать Home Assistant, Tecel, Pandora, StarLine или ZONT. Для каждого автомобиля сохраняются отдельные настройки; все прямые подключения экспериментальны. См. [заметки выпуска](docs/RELEASE_5.3.0.md).
  Три способа управления: Home Assistant, прямое подключение Tecel и SMS.
 
-[**Скачать актуальный подписанный APK**](https://github.com/kirik2606/RAK-HA/releases/latest) · [История версий](CHANGELOG.md) · [Сообщить об ошибке](https://github.com/kirik2606/RAK-HA/issues)
+[**Скачать актуальный подписанный APK**](https://github.com/kirik2606/RAK-HA/releases/latest) · [История версий](CHANGELOG.md) · [Отзывы и пожелания без регистрации](https://rak-feedback.kirik19942606.workers.dev/?project=RAK-HA) · [GitHub Issues](https://github.com/kirik2606/RAK-HA/issues)
 
 Android 10+ (API 29). Для Android 6–9 последняя совместимая версия — [4.0.14](https://github.com/kirik2606/RAK-HA/releases/tag/v4.0.14); она больше не получает обновления.
 

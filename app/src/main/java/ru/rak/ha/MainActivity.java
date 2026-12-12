@@ -225,7 +225,7 @@ public class MainActivity extends Activity {
   settingsEntry("Оформление","Тема и акцентный цвет",R.drawable.ic_nav_settings,()->appearancePage());
   settingsEntry("Безопасность",gate.enabled()?(gate.biometricEnabled()?"PIN · биометрия":"PIN включён"):"Не включена",R.drawable.ic_guard_status,()->gate.settings());
   settingsEntry("Обновления","Версия "+AppUpdates.version(this)+" · GitHub",R.drawable.ic_nav_settings,()->AppUpdates.show(this));
-  settingsEntry("О приложении","Версия, условия использования и лицензии",R.drawable.ic_nav_settings,()->aboutPage());
+  settingsEntry("О приложении","Версия, обратная связь и лицензии",R.drawable.ic_nav_settings,()->aboutPage());
  }
  void appearancePage(){base("appearance","Оформление","Тема и акцентный цвет");settingsBack(()->settings());appearance();}
  void commandSettings(){base("command_settings","Управление командами",VehicleProfiles.label(prefs,VehicleProfiles.active(prefs)));settingsBack(()->settings());int from=root.getChildCount();
@@ -234,6 +234,8 @@ public class MainActivity extends Activity {
  }
  void aboutPage(){base("about","О приложении","Версия "+AppUpdates.version(this));settingsBack(()->settings());int from=root.getChildCount();
   TextView brandName=text(getString(R.string.app_name),24,TEXT);brandName.setTypeface(null,Typeface.BOLD);root.addView(brandName);root.addView(text("RAK — "+getString(R.string.brand_expansion)+"\nКлюч удалённого доступа",16,ACCENT));root.addView(text("HA — "+getString(R.string.brand_ha)+"\nВысокая доступность",16,ACCENT));root.addView(text("High Availability — часть названия проекта, не гарантия бесперебойной связи.",13,MUTED));root.addView(text("Версия "+AppUpdates.version(this)+" · MIT",13,MUTED));root.addView(text("Независимое приложение для удалённого управления автомобилем.",14,MUTED));wrapCard(from,"RAK HA",R.drawable.ic_nav_car);
+  settingsEntry("Обратная связь","Отзывы, пожелания и ошибки · без аккаунта GitHub",R.drawable.ic_nav_sms,()->OnlineSettings.openPolicy(this,"https://rak-feedback.kirik19942606.workers.dev/?project=RAK-HA"));
+  root.addView(text("Обращения публичны. Не указывайте пароли, токены и данные автомобиля.",13,MUTED));
   settingsEntry("Условия использования","Конфиденциальность, безопасность, лицензии",R.drawable.ic_guard_status,()->LegalScreen.show(this,false));
  }
  void settingsEntry(String title,String subtitle,int icon,Runnable open){

@@ -76,6 +76,15 @@ final class RakOfflineVisualProbe {
             });
             instrumentation.waitForIdleSync();
             ui(()->safeFrame(a));
+            ui("about-feedback",()->{
+                a.aboutPage();
+                require("about".equals(a.page));
+                java.util.ArrayList<View> found=new java.util.ArrayList<>();
+                a.root.findViewsWithText(found,"Обратная связь",View.FIND_VIEWS_WITH_TEXT);
+                require(!found.isEmpty());
+            });
+            instrumentation.waitForIdleSync();
+            ui(()->safeFrame(a));
             ui("return-dashboard",()->{
                 a.cloud.show();
                 require("cloud".equals(a.page)&&a.cloud.diagram!=null);
