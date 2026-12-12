@@ -31,6 +31,10 @@ final class DirectCloudChecks {
  }
  static void run()throws Exception{
   pandoraAuthChecks();starlineAuthChecks();
+  ProviderConfig empty=ProviderConfig.parse("{}");require(!empty.configured("starline")&&!empty.configured("zont")&&empty.configured("pandora"));
+  ProviderConfig identity=ProviderConfig.parse("{\"STARLINE_APP_ID\":\"fixture-id\",\"STARLINE_APP_SECRET\":\"fixture-secret\",\"ZONT_CLIENT_EMAIL\":\"dev@example.invalid\"}");
+  require(identity.configured("starline")&&identity.configured("zont")&&"fixture-id".equals(identity.value("STARLINE_APP_ID")));
+  require(!ProviderConfig.parse("{\"ZONT_CLIENT_EMAIL\":\"not-an-email\"}").configured("zont"));
   DirectCloudModel.Vehicle star=DirectCloudModel.starline(new JSONObject("{\"device_id\":12,\"status\":1,\"functions\":[\"state\"],\"controls\":[{\"type\":\"arm\"},{\"type\":\"ign_start\"},{\"type\":\"ign_stop\"}],\"car_state\":{\"arm\":true,\"ign\":false,\"r_start\":false},\"battery\":12.6}"),true);
   require("Close".equals(star.state.opt("central_lock"))&&"derived_from_guard".equals(star.state.opt("central_lock_source")));
   require(star.commands.contains("guard_off")&&!star.state.has("rpm")&&!star.state.has("engine_running"));
