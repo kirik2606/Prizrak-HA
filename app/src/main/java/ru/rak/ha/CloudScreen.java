@@ -74,7 +74,8 @@ final class CloudScreen {
   demoWaitEnd=()->{if(!key.equals(demoWaitingKey))return;demoWaitEnd=null;demoWaitingKey="";if(!a.demo()||!a.resumed||a.gate.locked||!attached||!"cloud".equals(a.page)){queue();return;}DemoSession.online(key);DemoSession.load(this);finishWaitingVisual(key);render();a.banner("Демо · выполнено",label,true);};
   ui.postDelayed(demoWaitEnd,1400);
  }
- final Runnable actionTimeout=()->{if(rakCommand!=null)rakCommand.close();boolean manual=pendingAction!=null&&pendingAction.manualGuard;clearAction();if(manual&&active)a.banner("Выполнение не подтверждено","Tecel не сообщил новое состояние охраны. Проверьте автомобиль.",false);};
+ final Runnable actionTimeout=this::onActionTimeout;
+ void onActionTimeout(){if(rakCommand!=null)rakCommand.close();boolean manual=pendingAction!=null&&pendingAction.manualGuard;clearAction();if(manual&&active)a.banner("Выполнение не подтверждено","Tecel не сообщил новое состояние охраны. Проверьте автомобиль.",false);}
  boolean starlineDirect(){return !a.demo()&&"starline".equals(OnlineSettings.source(p));}
  String engineEvidence(){return starlineDirect()?"remote_start":OnlineSettings.external(p)&&fieldFresh("engine_running")?"engine_running":"rpm";}
  String confirmationEntity(String key){String sensor=key.startsWith("guard_")?"guard":engineEvidence(),domain="rpm".equals(sensor)?"sensor":"binary_sensor";String found=null;for(JSONObject e:entities.values()){if(!belongs(e))continue;String id=e.optString("entity_id"),uid=e.optString("unique_id");if(id.startsWith(domain+".")&&(uid.endsWith("_"+sensor)||id.endsWith("_"+sensor))){if(found!=null)return "";found=id;}}return found==null?"":found;}

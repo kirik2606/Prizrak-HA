@@ -181,7 +181,8 @@ assert 'if(!commandWaiting&&progress>0)' in hold_button
 assert "if(group==waitingGroup){tile.setEnabled(false);tile.setAlpha(1f)" in cloud
 assert "tile.showCommandWaiting(" in cloud and "tile.showCommandCompletion(completionAt)" in cloud
 assert "pendingAction=null;if(old!=null){finishWaitingVisual(old.key)" in cloud
-timeout_body = cloud.split("final Runnable actionTimeout=()->{",1)[1].split("};",1)[0]
+assert "final Runnable actionTimeout=this::onActionTimeout;" in cloud
+timeout_body = cloud.split("void onActionTimeout(){",1)[1].split("\n",1)[0]
 assert "if(rakCommand!=null)rakCommand.close();" in timeout_body
 assert "clearAction();" in timeout_body and timeout_body.index("rakCommand.close()") < timeout_body.index("clearAction()")
 assert 'if(manual&&active)a.banner("Выполнение не подтверждено"' in timeout_body
