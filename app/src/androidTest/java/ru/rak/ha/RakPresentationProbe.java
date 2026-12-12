@@ -76,6 +76,16 @@ final class RakPresentationProbe {
         c.tecelState("binary_sensor","123","guard","unknown","",java.time.Instant.now().toString());c.syncDisplay();
         require("on".equals(c.displayValue("binary_sensor","guard"))&&c.displayStale(key),"last guard shown as stale");
         require(!"on".equals(c.stateOf("binary_sensor","guard")),"cached guard never live");
+        c.active=true;long at=android.os.SystemClock.elapsedRealtime();java.util.HashMap<String,Long> times=new java.util.HashMap<>();times.put("connection",at);times.put("rpm",at);c.tecelFields.put("123",times);
+        c.tecelEntity("binary_sensor","123","connection");c.tecelState("binary_sensor","123","connection","on","",java.time.Instant.now().toString());
+        c.tecelEntity("sensor","123","rpm");c.tecelState("sensor","123","rpm","1200","RPM",java.time.Instant.now().toString());
+        for(String action:new String[]{"guard_on","guard_off","autolaunch_off"}){c.tecelEntity("button","123",action);c.tecelState("button","123",action,"unknown","",java.time.Instant.now().toString());}
+        require(c.engineCommand()==3&&c.guardCommand()==-1,"running engine independent of unknown guard");
+        require(!c.diagramFieldOld("sensor","rpm","1200")&&c.diagramFieldOld("binary_sensor","guard","on"),"only missing guard muted");
+        require(c.manualTecelGuard(0)&&c.manualTecelGuard(1)&&!c.usableCommand(1),"explicit choice allowed, automatic toggle not allowed");
+        require(c.explicitUnknownGuard("guard_off",1,-1,false)&&!c.explicitUnknownGuard("guard_off",1,-1,true),"unknown guard requires confirmation");
+        c.tecelState("binary_sensor","123","connection","off","",java.time.Instant.now().toString());require(!c.manualTecelGuard(1),"offline cannot send");
+        c.tecelState("binary_sensor","123","connection","on","",java.time.Instant.now().toString());c.active=false;
         c.entities.clear();c.states.clear();c.syncDisplay();require("on".equals(c.displayValue("binary_sensor","guard")),"missing guard retained");
         c.tecelEntity("binary_sensor","123","guard");c.tecelState("binary_sensor","123","guard","off","",java.time.Instant.now().toString());c.syncDisplay();require("off".equals(c.displayValue("binary_sensor","guard")),"new guard replaces cache");
         require(CloudScreen.oldSpeed(c.obj("last_updated","2020-01-01T00:00:00Z"),System.currentTimeMillis()),"old speed is not fresh");

@@ -56,8 +56,8 @@ assert "outline(c,front?frontSeam():rearSeam(),seam(i),.9f)" in diagram
 assert "c.rotate(42,122,front?88:125)" in diagram
 assert "Path lamp=headlight()" in diagram and "outline(c,tail()" in diagram
 assert "ic_engine,160,37" in diagram and "160,112,stale" in diagram and "160,145,stale" in diagram
-assert 'boolean running=engine==1&&!stale' in diagram
-assert 'return !stale&&"on".equals(states[i])' in diagram
+assert 'boolean running=engine==1&&!stale&&!engineOld' in diagram
+assert 'return !stale&&!doorOld[i]&&"on".equals(states[i])' in diagram
 # Disclosure and map are different controls; both retain native button semantics.
 buttons = (java / "DashboardButtons.java").read_text()
 assert "R.drawable.ic_list" in buttons and "R.drawable.ic_chevron_up" in buttons and "R.drawable.ic_chevron_down" in buttons
@@ -413,3 +413,6 @@ assert 'if(navigation!=null)return;' in main and 'back.setContentDescription("Н
 assert 'retainDirect(c,e)' in snapshot and 'values.keySet().retainAll(next.keySet())' in snapshot
 assert 'oldSpeed(displayState(id),System.currentTimeMillis())' in cloud
 
+
+assert 'diagram.updateFields(doors,offline,doorOld,lock,lockOld,guard,guardOld' in cloud
+assert 'manualTecelGuard' in cloud and 'fieldAt(selected,"guard")<=action.started' in cloud

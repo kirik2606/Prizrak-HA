@@ -4,9 +4,10 @@ import android.graphics.*;
 import android.view.View;
 
 final class VehicleDiagram extends View {
- final Paint p=new Paint(3);final AppPalette palette;String[] states={"","","","","",""};boolean stale=true;String lock="",guard="",engineLabel="";int engine=-1;String[] telemetry={"","","",""};boolean compact=false;boolean reserveMetricSpace;String[] metricLabels={"АКБ","Обороты","Скорость","Салон"};int[] metricIcons={R.drawable.ic_battery,R.drawable.ic_engine,R.drawable.ic_gauge,R.drawable.ic_temperature};boolean[] metricMuted=new boolean[4];
+ final Paint p=new Paint(3);final AppPalette palette;String[] states={"","","","","",""};boolean stale=true,lockOld=true,guardOld=true,engineOld=true;boolean[] doorOld={true,true,true,true,true,true};String lock="",guard="",engineLabel="";int engine=-1;String[] telemetry={"","","",""};boolean compact=false;boolean reserveMetricSpace;String[] metricLabels={"АКБ","Обороты","Скорость","Салон"};int[] metricIcons={R.drawable.ic_battery,R.drawable.ic_engine,R.drawable.ic_gauge,R.drawable.ic_temperature};boolean[] metricMuted=new boolean[4];
  VehicleDiagram(Context c){super(c);palette=AppPalette.read(c);setContentDescription("Схема автомобиля: двери, капот, багажник");}
- void update(String[] s,boolean old,String l,String g,int e,String label){states=s.clone();stale=old;lock=l;guard=g;engine=e;engineLabel=label;setContentDescription("Автомобиль: "+("on".equals(l)?"замок открыт": "off".equals(l)?"замок закрыт":"")+", "+label+", "+("on".equals(g)?"под охраной":"off".equals(g)?"снят с охраны":"")+(old?", последние показания":""));invalidate();}
+ void update(String[] s,boolean old,String l,String g,int e,String label){boolean[] doors=new boolean[s.length];java.util.Arrays.fill(doors,old);updateFields(s,old,doors,l,old,g,old,e,old,label);}
+ void updateFields(String[] s,boolean offline,boolean[] doors,String l,boolean lOld,String g,boolean gOld,int e,boolean eOld,String label){states=s.clone();stale=offline;doorOld=doors.clone();lock=l;lockOld=lOld;guard=g;guardOld=gOld;engine=e;engineOld=eOld;engineLabel=label;setContentDescription("Автомобиль: "+("on".equals(l)?"замок открыт": "off".equals(l)?"замок закрыт":"")+(lOld?", последнее состояние замка":"")+", "+label+(eOld?", последнее состояние двигателя":"")+", "+("on".equals(g)?"под охраной":"off".equals(g)?"снят с охраны":"")+(gOld?", последнее состояние охраны":"")+(offline?", последние показания":""));invalidate();}
  void metrics(String[] values,boolean small){telemetry=values.clone();compact=small;invalidate();}
  void customMetrics(String[] values,String[] labels,int[] icons,boolean[] muted){metricLabels=labels.clone();metricIcons=icons.clone();metricMuted=muted.clone();metrics(values,false);StringBuilder description=new StringBuilder(getContentDescription());for(int i=0;i<values.length;i++)description.append(". ").append(labels[i]).append(": ").append(values[i]);description.append(". Удерживайте показатель для выбора датчика");setContentDescription(description.toString());}
  boolean showsMetrics(){boolean show=!compact&&getWidth()/Math.max(1f,getHeight())>=1.13f;boolean any=false;for(String s:telemetry)if(s!=null&&!s.isEmpty())any=true;return show&&(any||reserveMetricSpace);}
@@ -15,7 +16,7 @@ final class VehicleDiagram extends View {
  void rect(Canvas c,float l,float t,float r,float b,float radius,int color){p.setColor(color);p.setStyle(Paint.Style.FILL);c.drawRoundRect(l,t,r,b,radius,radius,p);}
  void tire(Canvas c,float l,float t,float r,float b){rect(c,l,t,r,b,5,0xff000000);p.setColor(0xff50565a);p.setStrokeWidth(.8f);p.setStyle(Paint.Style.STROKE);c.drawRoundRect(l+.4f,t+.4f,r-.4f,b-.4f,5,5,p);p.setStyle(Paint.Style.FILL);}
  void line(Canvas c,float x,float y,float x2,float y2,int color,float width){p.setColor(color);p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(width);p.setStrokeCap(Paint.Cap.ROUND);c.drawLine(x,y,x2,y2,p);p.setStyle(Paint.Style.FILL);}
- int color(int i){if(stale)return 0xff53616b;return "on".equals(states[i])?SYMBOL_WARN:"off".equals(states[i])?SYMBOL_GOOD:0xff53616b;}
+ int color(int i){if(stale||doorOld[i])return 0xff53616b;return "on".equals(states[i])?SYMBOL_WARN:"off".equals(states[i])?SYMBOL_GOOD:0xff53616b;}
  static final int SYMBOL_IDLE=0xff84939e,SYMBOL_GOOD=0xff69baff,SYMBOL_WARN=0xffffb366;
  void drawSymbol(Canvas c,int res,float x,float y,int color,boolean highlighted){
   // Semantic colors remain independent of the selected UI accent.
@@ -77,7 +78,7 @@ final class VehicleDiagram extends View {
   if(isOpen(5)){
    fill(c,trunk(),0xff101a22);outline(c,trunk(),SYMBOL_WARN,1.2f);metal(c,trunkLid(),SYMBOL_WARN,1.3f);
   }else outline(c,trunk(),seam(5),1);
-  boolean running=engine==1&&!stale;
+  boolean running=engine==1&&!stale&&!engineOld;
   for(int side=0;side<2;side++){
    c.save();if(side==1)c.scale(-1,1,160,0);
    Path lamp=headlight();
@@ -87,13 +88,13 @@ final class VehicleDiagram extends View {
    outline(c,tail(),running?0xffeb747b:0xff92505b,2.8f);c.restore();
   }
   if(engine>=0)drawSymbol(c,R.drawable.ic_engine,160,37,running?SYMBOL_WARN:SYMBOL_IDLE,running);
-  if("on".equals(lock)||"off".equals(lock)){boolean closed="off".equals(lock);drawSymbol(c,closed?R.drawable.ic_lock:R.drawable.ic_unlock,160,112,stale?SYMBOL_IDLE:closed?SYMBOL_GOOD:SYMBOL_WARN,!stale);}
-  if("on".equals(guard)||"off".equals(guard)){boolean armed="on".equals(guard);drawSymbol(c,armed?R.drawable.ic_guard_status:R.drawable.ic_guard_status_off,160,145,stale?SYMBOL_IDLE:armed?SYMBOL_GOOD:SYMBOL_WARN,!stale);}
+  if("on".equals(lock)||"off".equals(lock)){boolean closed="off".equals(lock);drawSymbol(c,closed?R.drawable.ic_lock:R.drawable.ic_unlock,160,112,stale||lockOld?SYMBOL_IDLE:closed?SYMBOL_GOOD:SYMBOL_WARN,!stale&&!lockOld);}
+  if("on".equals(guard)||"off".equals(guard)){boolean armed="on".equals(guard);drawSymbol(c,armed?R.drawable.ic_guard_status:R.drawable.ic_guard_status_off,160,145,stale||guardOld?SYMBOL_IDLE:armed?SYMBOL_GOOD:SYMBOL_WARN,!stale&&!guardOld);}
   c.restore();
  }
- boolean isOpen(int i){return !stale&&"on".equals(states[i]);}
+ boolean isOpen(int i){return !stale&&!doorOld[i]&&"on".equals(states[i]);}
  // A closed/unknown seam remains subdued; actual openings alone receive an amber border.
- int seam(int i){return !stale&&"off".equals(states[i])?0xff536975:0xff6d818c;}
+ int seam(int i){return !stale&&!doorOld[i]&&"off".equals(states[i])?0xff536975:0xff6d818c;}
  void fill(Canvas c,Path path,int color){p.setShader(null);p.setColor(color);p.setStyle(Paint.Style.FILL);c.drawPath(path,p);}
  void metal(Canvas c,Path path,int border,float width){p.setShader(new LinearGradient(119,0,201,0,new int[]{0xff536671,0xff879ca7,0xff768c98,0xff879ca7,0xff536671},new float[]{0,.25f,.5f,.75f,1},Shader.TileMode.CLAMP));p.setStyle(Paint.Style.FILL);c.drawPath(path,p);p.setShader(null);outline(c,path,border,width);}
  void glass(Canvas c,Path path,float top,float bottom){p.setShader(new LinearGradient(0,top,0,bottom,0xff304653,0xff172731,Shader.TileMode.CLAMP));p.setStyle(Paint.Style.FILL);c.drawPath(path,p);p.setShader(null);outline(c,path,0xff647b88,1);}
