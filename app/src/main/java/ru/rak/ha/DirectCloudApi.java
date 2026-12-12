@@ -77,13 +77,21 @@ final class DirectCloudApi implements AutoCloseable {
   if(!"200".equals(code))throw new Failure("StarLine отклонил запрос",false,false);return o;
  }
  static JSONObject starDesc(JSONObject value)throws Failure{JSONObject desc=value.optJSONObject("desc");if(desc==null)throw new Failure("StarLine отклонил авторизацию",true,false);return desc;}
+ static String starApplicationResult(JSONObject reply,String step,String field)throws Failure{
+  if(!"1".equals(String.valueOf(reply.opt("state")))){
+   JSONObject desc=reply.optJSONObject("desc");String message=desc==null?"":desc.optString("message","").trim().toLowerCase(Locale.ROOT);
+   String detail="Проверьте статус приложения и пару App ID / Secret в кабинете StarLine.";
+   if(message.equals("error secret")||message.equals("error secret."))detail="StarLine сообщает: неверный Secret. Проверьте исходный ключ и соответствие App ID.";
+   else if(message.equals("error appid")||message.equals("error appid.")||message.equals("error app id")||message.equals("error app id."))detail="StarLine сообщает: неверный App ID.";
+   throw new Failure("StarLine · "+step+": ключ приложения отклонён. "+detail,true,false);
+  }
+  return secret(starDesc(reply),field);
+ }
  String starApplication(String appId,String appSecret)throws Exception{
   JSONObject first=request(url(STAR_ID,"application/getCode","appId",appId,"secret",digest("MD5",appSecret)),null,Collections.emptyMap()).object();
-  if(!"1".equals(String.valueOf(first.opt("state"))))throw new Failure("StarLine отклонил ключ приложения",true,false);
-  String code=secret(starDesc(first),"code");
+  String code=starApplicationResult(first,"получение кода (getCode)","code");
   JSONObject second=request(url(STAR_ID,"application/getToken","appId",appId,"secret",digest("MD5",appSecret+code)),null,Collections.emptyMap()).object();
-  if(!"1".equals(String.valueOf(second.opt("state"))))throw new Failure("StarLine отклонил ключ приложения",true,false);
-  return secret(starDesc(second),"token");
+  return starApplicationResult(second,"получение токена (getToken)","token");
  }
  static final class StarChallenge {
   final String type,value,url;StarChallenge(String type,String value,String url){this.type=type;this.value=value;this.url=url;}

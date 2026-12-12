@@ -65,7 +65,7 @@ final class RakScenarioScreen {
         parent.addView(button,lp);
     }
     Button button(String label,boolean primary,Runnable task){Button b=a().button(label,primary);addSpacedButton(a(),body,b);b.setOnClickListener(v->{if(dialog!=null&&valid(generation))task.run();});return b;}
-    void loading(){clear();feedback("",false);note("Запрос к RAK HA…");}
+    void loading(){clear();feedback("",false);note("Запрос к RAK HA…");android.widget.ProgressBar progress=new android.widget.ProgressBar(a(),null,android.R.attr.progressBarStyleHorizontal);progress.setIndeterminate(true);progress.setIndeterminateTintList(android.content.res.ColorStateList.valueOf(MainActivity.ACCENT));body.addView(progress,new LinearLayout.LayoutParams(-1,a().dp(4)));}
     interface Operation{JSONObject run(RakApiSession s,JSONObject current)throws Exception;}
     interface Completed{void result(JSONObject data);}
     void request(boolean mutation,String permission,Operation op,Completed done){

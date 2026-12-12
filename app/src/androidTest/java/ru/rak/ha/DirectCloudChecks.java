@@ -19,6 +19,9 @@ final class DirectCloudChecks {
   final int[] denied={0};try{PandoraAuth.login((path,body,headers)->{denied[0]++;throw new DirectCloudApi.Failure("synthetic rejection",true,false);},"user","pass");throw new AssertionError("denial accepted");}catch(DirectCloudApi.Failure expected){require(denied[0]==1);}
  }
  static void starlineAuthChecks()throws Exception{
+  require("fixture-code".equals(DirectCloudApi.starApplicationResult(new JSONObject().put("state",1).put("desc",new JSONObject().put("code","fixture-code")),"getCode","code")));
+  try{DirectCloudApi.starApplicationResult(new JSONObject().put("state",0).put("desc",new JSONObject().put("message","Error secret.")),"getCode","code");throw new AssertionError("invalid application key accepted");}catch(DirectCloudApi.Failure expected){require(expected.getMessage().contains("getCode")&&expected.getMessage().contains("Secret"));}
+  try{DirectCloudApi.starApplicationResult(new JSONObject().put("state",0).put("desc",new JSONObject().put("message","fixture-private-response")),"getToken","token");throw new AssertionError("invalid application token accepted");}catch(DirectCloudApi.Failure expected){require(expected.getMessage().contains("getToken")&&!expected.getMessage().contains("fixture-private-response"));}
   okhttp3.Request request=DirectCloudApi.starLoginRequest("synthetic-app-token","user","password","1234","fixture-sid","abc");
   require("POST".equals(request.method())&&"https://id.starline.ru/apiV3/user/login".equals(request.url().toString())&&"synthetic-app-token".equals(request.header("token"))&&request.url().query()==null);
   okhttp3.FormBody body=(okhttp3.FormBody)request.body();java.util.Map<String,String> fields=new java.util.HashMap<>();

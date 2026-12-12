@@ -50,7 +50,8 @@ final class RakPairingScreen {
     void work(Button button,Operation operation,Runnable success,TextView status,ProgressBar progress,Runnable finished){
         if(!busy.compareAndSet(false,true)){a().notice("Дождитесь завершения предыдущей операции");return;}
         int g=++generation;
-        button.setEnabled(false);
+        CharSequence originalLabel=button.getText();
+        button.setText("Выполняется…");button.setEnabled(false);
         if(progress!=null)progress.setVisibility(View.VISIBLE);
         new Thread(()->{
             Exception error=null;
@@ -66,7 +67,7 @@ final class RakPairingScreen {
                     if(a().resumed&&c.active&&!busy.get())c.connect();
                     return;
                 }
-                button.setEnabled(true);
+                button.setText(originalLabel);button.setEnabled(true);
                 if(progress!=null)progress.setVisibility(View.GONE);
                 finished.run();
                 if(failure==null)success.run();
