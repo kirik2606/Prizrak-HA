@@ -31,7 +31,7 @@ final class DirectCloudChecks {
  }
  static void run()throws Exception{
   pandoraAuthChecks();starlineAuthChecks();
-  DirectCloudModel.Vehicle star=DirectCloudModel.starline(new JSONObject("{\"device_id\":12,\"status\":1,\"functions\":[\"state\"],\"car_state\":{\"arm\":true,\"ign\":false},\"battery\":12.6}"),true);
+  DirectCloudModel.Vehicle star=DirectCloudModel.starline(new JSONObject("{\"device_id\":12,\"status\":1,\"functions\":[\"state\"],\"controls\":[{\"type\":\"arm\"},{\"type\":\"ign_start\"},{\"type\":\"ign_stop\"}],\"car_state\":{\"arm\":true,\"ign\":false,\"r_start\":false},\"battery\":12.6}"),true);
   require("Close".equals(star.state.opt("central_lock"))&&"derived_from_guard".equals(star.state.opt("central_lock_source")));
   require(star.commands.contains("guard_off")&&!star.state.has("rpm")&&!star.state.has("engine_running"));
   require(DirectCloudModel.starline(new JSONObject("{\"device_id\":12,\"status\":1,\"functions\":[\"state\"],\"car_state\":{\"arm\":true}}"),false).commands.isEmpty());
@@ -42,7 +42,11 @@ final class DirectCloudChecks {
   require("Close".equals(pandora.state.opt("central_lock"))&&"Open".equals(pandora.state.opt("driver_door"))&&pandora.state.getDouble("rpm")==800);
   require(pandora.commands.contains("autolaunch_off")&&!pandora.state.has("hood")==false);
   require(!DirectCloudModel.pandora(new JSONObject("{\"id\":12,\"type\":\"alarm\"}"),new JSONObject("{\"online\":1}")).state.has("guard"));
-  require(DirectCloudModel.starlineCommand("guard_off").getInt("arm")==0);
+  require(DirectCloudModel.starlineCommand(star,"guard_off").getInt("arm")==0);
+  require(DirectCloudModel.starlineCommand(star,"autolaunch_on").getInt("ign_start")==1&&DirectCloudModel.starlineCommand(star,"autolaunch_off").getInt("ign_stop")==1);
+  require(Boolean.FALSE.equals(star.state.opt("remote_start"))&&!star.state.has("engine_running"));
+  require(DirectCloudModel.starlineFresh(1000000,1100000)&&!DirectCloudModel.starlineFresh(1000000,1800000)&&!DirectCloudModel.starlineFresh(0,1100000));
+  JSONObject raw=new JSONObject("{\"functions\":[\"state\"],\"car_state\":{\"arm\":false},\"controls\":{\"arm_stop\":{\"title\":\"fixture\"}}}");require(DirectCloudModel.starlineControls(raw,true).size()==1&&"arm_stop".equals(DirectCloudModel.starlineControls(raw,true).get("guard_off"))&&DirectCloudModel.starlineControls(raw,false).isEmpty());raw.remove("controls");require(DirectCloudModel.starlineControls(raw,true).isEmpty());
   require("enabled".equals(DirectCloudModel.zontCommand("12","guard_on").getString("value")));
   require(DirectCloudModel.pandoraCommand("autolaunch_off")==8);
  }
