@@ -109,7 +109,7 @@ public final class RakUpgradeProbe extends Instrumentation {
         providers(c);
         String archived="77777777-7777-4777-7777-777777777777";
         if(!legacyStable()){
-        String archived="77777777-7777-4777-8777-777777777777";require(VehicleProfiles.swap(p,archived,null,null),"existing second profile survives upgrade");require("synthetic-existing-profile".equals(SecureStorage.readText(c,SecureStorage.Kind.TECEL))&&"123".equals(p.getString("cloud_device","")),"existing profile credentials preserved");require(VehicleProfiles.swap(p,VehicleProfiles.PRIMARY,null,null),"restore original after migration");
+        require(VehicleProfiles.swap(p,archived,null,null),"existing second profile survives upgrade");require("synthetic-existing-profile".equals(SecureStorage.readText(c,SecureStorage.Kind.TECEL))&&"123".equals(p.getString("cloud_device","")),"existing profile credentials preserved");require(VehicleProfiles.swap(p,VehicleProfiles.PRIMARY,null,null),"restore original after migration");
         String existingExternal="88888888-8888-4888-8888-888888888888";
         require(VehicleProfiles.swap(p,existingExternal,null,null),"existing Pandora survives upgrade");
         require("pandora".equals(OnlineSettings.source(p))&&OnlineSettings.saved(p)&&SecureStorage.readText(c,SecureStorage.Kind.EXTERNAL).contains("synthetic-existing-pandora"),"existing encrypted Pandora preserved");
